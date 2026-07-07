@@ -4559,7 +4559,7 @@ def list_employees(
             f"""
             {employee_select_sql()}
             WHERE {" AND ".join(clauses)}
-            GROUP BY employee.tenant_id, employee.id
+            GROUP BY employee.tenant_id, employee.id, department.name, manager.first_name, manager.last_name
             ORDER BY employee.is_active DESC, department.name ASC, employee.first_name ASC
             """,
             values,
@@ -4573,7 +4573,7 @@ def get_employee(tenant_id: str, employee_id: str) -> dict | None:
             f"""
             {employee_select_sql()}
             WHERE employee.tenant_id = ? AND employee.id = ?
-            GROUP BY employee.tenant_id, employee.id
+            GROUP BY employee.tenant_id, employee.id, department.name, manager.first_name, manager.last_name
             """,
             (tenant_id, employee_id),
         ).fetchone()
@@ -5224,7 +5224,7 @@ def get_current_user_from_header(tenant_id: str, authorization: str = "") -> dic
 async def require_api_login(request: Request, call_next):
     if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/auth/"):
         parts = request.url.path.strip("/").split("/")
-        tenant_id = parts[2] if len(parts) > 2 else "tenant_001"
+        tenant_id = next((part for part in parts[1:] if part.startswith("tenant_")), "tenant_001")
         try:
             get_current_user_from_header(tenant_id, request.headers.get("authorization", ""))
         except HTTPException as exc:
