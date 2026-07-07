@@ -4835,10 +4835,10 @@ def get_user_access(connection: sqlite3.Connection, tenant_id: str, user_id: str
 def get_user_row(connection: sqlite3.Connection, tenant_id: str, user_id: str) -> sqlite3.Row | None:
     return connection.execute(
         """
-        SELECT user.*, employee.first_name || ' ' || employee.last_name AS employee_name
-        FROM users user
-        LEFT JOIN employees employee ON employee.tenant_id = user.tenant_id AND employee.id = user.employee_id
-        WHERE user.tenant_id = ? AND user.id = ?
+        SELECT app_user.*, employee.first_name || ' ' || employee.last_name AS employee_name
+        FROM users app_user
+        LEFT JOIN employees employee ON employee.tenant_id = app_user.tenant_id AND employee.id = app_user.employee_id
+        WHERE app_user.tenant_id = ? AND app_user.id = ?
         """,
         (tenant_id, user_id),
     ).fetchone()
@@ -4860,15 +4860,15 @@ def enrich_user(connection: sqlite3.Connection, tenant_id: str, row: sqlite3.Row
 
 
 def list_users(tenant_id: str, include_inactive: bool = True) -> list[dict]:
-    active_clause = "" if include_inactive else "AND user.is_active = 1"
+    active_clause = "" if include_inactive else "AND app_user.is_active = 1"
     with get_db_connection() as connection:
         rows = connection.execute(
             f"""
-            SELECT user.*, employee.first_name || ' ' || employee.last_name AS employee_name
-            FROM users user
-            LEFT JOIN employees employee ON employee.tenant_id = user.tenant_id AND employee.id = user.employee_id
-            WHERE user.tenant_id = ? {active_clause}
-            ORDER BY user.is_active DESC, user.username ASC
+            SELECT app_user.*, employee.first_name || ' ' || employee.last_name AS employee_name
+            FROM users app_user
+            LEFT JOIN employees employee ON employee.tenant_id = app_user.tenant_id AND employee.id = app_user.employee_id
+            WHERE app_user.tenant_id = ? {active_clause}
+            ORDER BY app_user.is_active DESC, app_user.username ASC
             """,
             (tenant_id,),
         ).fetchall()
