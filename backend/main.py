@@ -1789,9 +1789,27 @@ def seed_default_recipes(connection: sqlite3.Connection, tenant_id: str):
     if existing_count:
         return
 
+    product_ids = {
+        row["id"]
+        for row in connection.execute(
+            "SELECT id FROM products WHERE tenant_id = ?",
+            (tenant_id,),
+        ).fetchall()
+    }
+    inventory_item_ids = {
+        row["id"]
+        for row in connection.execute(
+            "SELECT id FROM inventory_items WHERE tenant_id = ?",
+            (tenant_id,),
+        ).fetchall()
+    }
     recipe_rows = []
     for product_id, ingredients in DEFAULT_RECIPE_INGREDIENTS.items():
+        if product_id not in product_ids:
+            continue
         for ingredient in ingredients:
+            if ingredient["inventory_item_id"] not in inventory_item_ids:
+                continue
             recipe_rows.append(
                 (
                     tenant_id,
@@ -1800,6 +1818,9 @@ def seed_default_recipes(connection: sqlite3.Connection, tenant_id: str):
                     ingredient["quantity"],
                 )
             )
+
+    if not recipe_rows:
+        return
 
     connection.executemany(
         """
