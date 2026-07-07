@@ -953,7 +953,11 @@ class PostgresConnection:
     def __init__(self):
         if psycopg is None:
             raise RuntimeError("DATABASE_URL is set, but psycopg is not installed. Run: pip install -r requirements.txt")
-        self._connection = psycopg.connect(DATABASE_URL, row_factory=postgres_row_factory)
+        self._connection = psycopg.connect(
+            DATABASE_URL,
+            row_factory=postgres_row_factory,
+            prepare_threshold=None,
+        )
 
     def __enter__(self):
         self._connection.__enter__()
