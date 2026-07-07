@@ -1,0 +1,6312 @@
+from datetime import datetime, timedelta, timezone
+from enum import Enum
+from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+from pydantic import BaseModel, Field
+from typing import Any, Dict, List
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sqlite3
+
+try:
+    import psycopg
+    from psycopg.rows import RowMaker
+except ImportError:  # Local SQLite-only installs do not need psycopg.
+    psycopg = None
+    RowMaker = Any
+
+app = FastAPI(title="MOKA GRAND - Cloud Core")
+DB_PATH = Path(__file__).with_name("gezi.db")
+FRONTEND_PATH = Path(__file__).resolve().parent.parent / "frontend"
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+AUTH_SECRET = os.environ.get("GEZI_AUTH_SECRET", "gezi-dev-auth-secret-change-me")
+TOKEN_TTL_HOURS = 12
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"], 
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+class KDSManager:
+    def __init__(self):
+        self.active_connections: Dict[str, List[WebSocket]] = {}
+
+    async def connect(self, tenant_id: str, websocket: WebSocket):
+        await websocket.accept()
+        if tenant_id not in self.active_connections:
+            self.active_connections[tenant_id] = []
+        self.active_connections[tenant_id].append(websocket)
+        print(f"📡 Kitchen Screen connected for Restaurant: {tenant_id}")
+
+    def disconnect(self, tenant_id: str, websocket: WebSocket):
+        if tenant_id in self.active_connections:
+            self.active_connections[tenant_id].remove(websocket)
+            print(f"❌ Kitchen Screen disconnected from Restaurant: {tenant_id}")
+
+    async def broadcast_order(self, tenant_id: str, order_data: dict):
+        if tenant_id in self.active_connections:
+            payload = json.dumps(order_data)
+            for connection in self.active_connections[tenant_id]:
+                await connection.send_text(payload)
+
+kds_hub = KDSManager()
+
+
+class OrderStatus(str, Enum):
+    queued = "queued"
+    draft = "draft"
+    held = "held"
+    ready = "ready"
+    completed = "completed"
+    archived = "archived"
+    cancelled = "cancelled"
+    refunded = "refunded"
+
+
+class PosSessionStatus(str, Enum):
+    opening = "opening"
+    active = "active"
+    closing = "closing"
+    closed = "closed"
+
+
+class SyncStatus(str, Enum):
+    pending = "pending"
+    processing = "processing"
+    synced = "synced"
+    failed = "failed"
+    conflict = "conflict"
+
+
+class ItemStatus(str, Enum):
+    queued = "queued"
+    ready = "ready"
+    completed = "completed"
+
+
+class OrderItem(BaseModel):
+    product_id: str | None = None
+    name: str
+    price: float = Field(ge=0)
+    qty: float = Field(gt=0)
+    discount: float = Field(default=0, ge=0, le=100)
+    recipe: str = ""
+    status: ItemStatus = ItemStatus.queued
+
+
+class OrderCreate(BaseModel):
+    id: int
+    table_number: int | str
+    waiter_name: str = "Unassigned"
+    items: List[OrderItem]
+    session_id: str = ""
+    client_order_uid: str = ""
+    order_ref: str = ""
+    payment_method: str = "Cash"
+    guest_count: int = Field(default=1, ge=1)
+    order_discount: float = Field(default=0, ge=0, le=100)
+    service_charge_rate: float = Field(default=0, ge=0, le=100)
+    vat_rate: float = Field(default=15, ge=0, le=100)
+    priority: str = "normal"
+    kitchen_station: str = "Main Kitchen"
+    source: str = "pos"
+    fulfillment_type: str = "dine_in"
+    notes: str = ""
+    payments: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class PosSessionOpen(BaseModel):
+    cashier_name: str = "Main Cashier"
+    opening_balance: float = Field(default=0, ge=0)
+    business_date: str = ""
+
+
+class PosSessionClose(BaseModel):
+    counted_cash: float = Field(ge=0)
+    note: str = ""
+
+
+class PosCashMovementCreate(BaseModel):
+    session_id: str
+    amount: float
+    movement_type: str = "cash_in"
+    note: str = ""
+
+
+class OrderStatusUpdate(BaseModel):
+    status: OrderStatus
+
+
+class OrderPaymentCreate(BaseModel):
+    method: str
+    amount: float = Field(gt=0)
+    reference: str = ""
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class OrderActionRequest(BaseModel):
+    reason: str = ""
+    authorized_by: str = ""
+    target_order_id: int | None = None
+    table_number: str = ""
+    guest_count: int | None = Field(default=None, ge=1)
+    item_indexes: list[int] = Field(default_factory=list)
+    payment: OrderPaymentCreate | None = None
+
+
+class RestaurantTableUpsert(BaseModel):
+    id: str
+    name: str
+    zone: str = "Main Floor"
+    status: str = "available"
+    seats: int = Field(default=4, ge=1)
+    guest_count: int = Field(default=0, ge=0)
+    current_order_id: int | None = None
+    estimated_wait_minutes: int = Field(default=0, ge=0)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ReservationCreate(BaseModel):
+    id: str = ""
+    customer_name: str
+    phone: str = ""
+    email: str = ""
+    party_size: int = Field(default=1, ge=1)
+    reservation_time: str
+    status: str = "reserved"
+    table_id: str = ""
+    deposit_amount: float = Field(default=0, ge=0)
+    source: str = "walk_in"
+    notes: str = ""
+
+
+class NotificationCreate(BaseModel):
+    module: str
+    title: str
+    message: str = ""
+    severity: str = "info"
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class OrderItemStatusUpdate(BaseModel):
+    status: ItemStatus
+
+
+class ProductUpdate(BaseModel):
+    category: str | None = None
+    category_label: str | None = None
+    name: str | None = None
+    description: str | None = None
+    price: float | None = Field(default=None, ge=0)
+    image_url: str | None = None
+    sort_order: int | None = None
+    is_active: bool | None = None
+
+
+class ProductCreate(BaseModel):
+    id: str
+    category: str
+    category_label: str
+    name: str
+    description: str = ""
+    price: float = Field(ge=0)
+    image_url: str = ""
+    sort_order: int = 100
+    is_active: bool = True
+
+
+class InventoryItemCreate(BaseModel):
+    id: str
+    name: str
+    category: str = "General"
+    unit: str = "unit"
+    quantity_on_hand: float = Field(default=0, ge=0)
+    par_level: float = Field(default=0, ge=0)
+    reorder_point: float = Field(default=0, ge=0)
+    reorder_qty: float = Field(default=0, ge=0)
+    unit_cost: float = Field(default=0, ge=0)
+    supplier: str = ""
+    storage_location: str = ""
+    is_active: bool = True
+
+
+class InventoryItemUpdate(BaseModel):
+    name: str | None = None
+    category: str | None = None
+    unit: str | None = None
+    par_level: float | None = Field(default=None, ge=0)
+    reorder_point: float | None = Field(default=None, ge=0)
+    reorder_qty: float | None = Field(default=None, ge=0)
+    unit_cost: float | None = Field(default=None, ge=0)
+    supplier: str | None = None
+    storage_location: str | None = None
+    is_active: bool | None = None
+
+
+class InventoryAdjustment(BaseModel):
+    item_id: str
+    quantity_delta: float
+    reason: str = "Manual adjustment"
+    reference: str = ""
+    location_id: str = "stock"
+
+
+class RecipeIngredientUpsert(BaseModel):
+    inventory_item_id: str
+    quantity: float = Field(gt=0)
+
+
+class StockLocationCreate(BaseModel):
+    id: str
+    name: str
+    usage: str = "internal"
+    parent_id: str = ""
+    is_active: bool = True
+
+
+class StockTransferLine(BaseModel):
+    item_id: str
+    quantity: float = Field(gt=0)
+
+
+class StockTransferCreate(BaseModel):
+    source_location_id: str
+    destination_location_id: str
+    reason: str = "Internal transfer"
+    reference: str = ""
+    lines: list[StockTransferLine]
+
+
+class StockReservationCreate(BaseModel):
+    item_id: str
+    quantity: float = Field(gt=0)
+    source_location_id: str = "stock"
+    reference: str = ""
+    expires_at: str = ""
+
+
+class DepartmentCreate(BaseModel):
+    id: str
+    name: str
+    code: str
+    parent_id: str = ""
+    manager_employee_id: str = ""
+    description: str = ""
+    is_active: bool = True
+
+
+class DepartmentUpdate(BaseModel):
+    name: str | None = None
+    code: str | None = None
+    parent_id: str | None = None
+    manager_employee_id: str | None = None
+    description: str | None = None
+    is_active: bool | None = None
+
+
+class EmployeeCreate(BaseModel):
+    id: str
+    employee_id: str
+    first_name: str
+    middle_name: str = ""
+    last_name: str
+    preferred_name: str = ""
+    profile_photo: str = ""
+    gender: str = ""
+    date_of_birth: str = ""
+    nationality: str = ""
+    marital_status: str = ""
+    work_email: str = ""
+    personal_email: str = ""
+    work_phone: str = ""
+    mobile_phone: str = ""
+    emergency_contact: str = ""
+    emergency_contact_relationship: str = ""
+    employee_number: str = ""
+    department_id: str = ""
+    position: str = ""
+    job_title: str = ""
+    manager_employee_id: str = ""
+    employment_type: str = "Full-time"
+    employment_status: str = "Active"
+    joining_date: str = ""
+    probation_end_date: str = ""
+    termination_date: str = ""
+    work_location: str = ""
+    company: str = ""
+    branch: str = ""
+    address: str = ""
+    city: str = ""
+    state: str = ""
+    country: str = ""
+    postal_code: str = ""
+    national_id: str = ""
+    passport_number: str = ""
+    tax_number: str = ""
+    bank_name: str = ""
+    account_number: str = ""
+    account_holder: str = ""
+    payment_method: str = "Bank Transfer"
+    linked_user_account: str = ""
+    roles: list[str] = Field(default_factory=list)
+    permissions: list[str] = Field(default_factory=list)
+    is_active: bool = True
+
+
+class EmployeeUpdate(BaseModel):
+    employee_id: str | None = None
+    first_name: str | None = None
+    middle_name: str | None = None
+    last_name: str | None = None
+    preferred_name: str | None = None
+    profile_photo: str | None = None
+    gender: str | None = None
+    date_of_birth: str | None = None
+    nationality: str | None = None
+    marital_status: str | None = None
+    work_email: str | None = None
+    personal_email: str | None = None
+    work_phone: str | None = None
+    mobile_phone: str | None = None
+    emergency_contact: str | None = None
+    emergency_contact_relationship: str | None = None
+    employee_number: str | None = None
+    department_id: str | None = None
+    position: str | None = None
+    job_title: str | None = None
+    manager_employee_id: str | None = None
+    employment_type: str | None = None
+    employment_status: str | None = None
+    joining_date: str | None = None
+    probation_end_date: str | None = None
+    termination_date: str | None = None
+    work_location: str | None = None
+    company: str | None = None
+    branch: str | None = None
+    address: str | None = None
+    city: str | None = None
+    state: str | None = None
+    country: str | None = None
+    postal_code: str | None = None
+    national_id: str | None = None
+    passport_number: str | None = None
+    tax_number: str | None = None
+    bank_name: str | None = None
+    account_number: str | None = None
+    account_holder: str | None = None
+    payment_method: str | None = None
+    linked_user_account: str | None = None
+    roles: list[str] | None = None
+    permissions: list[str] | None = None
+    is_active: bool | None = None
+
+
+class EmployeeSkillCreate(BaseModel):
+    employee_id: str
+    category: str
+    skill_name: str
+    proficiency_level: str = "Intermediate"
+    experience_years: float = Field(default=0, ge=0)
+    certification: str = ""
+    expiration_date: str = ""
+
+
+class EmployeeDocumentCreate(BaseModel):
+    employee_id: str
+    document_type: str
+    title: str
+    file_name: str
+    file_url: str = ""
+    version: int = Field(default=1, ge=1)
+    access_level: str = "HR"
+
+
+class UserCreate(BaseModel):
+    username: str
+    email: str = ""
+    password: str = Field(min_length=6)
+    employee_id: str = ""
+    is_active: bool = True
+
+
+class UserUpdate(BaseModel):
+    username: str | None = None
+    email: str | None = None
+    employee_id: str | None = None
+    is_active: bool | None = None
+
+
+class PasswordReset(BaseModel):
+    password: str = Field(min_length=6)
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=6)
+
+
+class RoleCreate(BaseModel):
+    name: str
+    description: str = ""
+    level: int = 10
+
+
+class RoleUpdate(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    level: int | None = None
+
+
+class PermissionCreate(BaseModel):
+    code: str
+    name: str
+    module: str = "general"
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class UserRoleAssignment(BaseModel):
+    user_id: str
+    role_id: str
+
+
+class RolePermissionAssignment(BaseModel):
+    role_id: str
+    permission_id: str
+
+
+class EmployeeUserCreate(BaseModel):
+    username: str = ""
+    email: str = ""
+    password: str = Field(default="ChangeMe123", min_length=6)
+    role_ids: list[str] = Field(default_factory=list)
+
+
+class ErpRecordCreate(BaseModel):
+    id: str = ""
+    name: str
+    status: str = "active"
+    amount: float = 0
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ErpRecordUpdate(BaseModel):
+    name: str | None = None
+    status: str | None = None
+    amount: float | None = None
+    metadata: dict[str, Any] | None = None
+
+
+DEFAULT_DATA_SCOPES = ["SELF", "TEAM", "DEPARTMENT", "BRANCH", "COMPANY", "ALL"]
+
+DEFAULT_SECURITY_ROLES = [
+    {
+        "id": "employee",
+        "name": "EMPLOYEE",
+        "description": "Own profile access",
+        "level": 10,
+        "permissions": ["employee.view.self", "employee.edit.self"],
+        "scope": "SELF",
+    },
+    {
+        "id": "supervisor",
+        "name": "SUPERVISOR",
+        "description": "Team supervisor access",
+        "level": 20,
+        "permissions": ["employee.view", "attendance.view"],
+        "scope": "TEAM",
+    },
+    {
+        "id": "department-manager",
+        "name": "DEPARTMENT_MANAGER",
+        "description": "Department employee approval access",
+        "level": 30,
+        "permissions": ["employee.view", "employee.edit", "employee.approve"],
+        "scope": "DEPARTMENT",
+    },
+    {
+        "id": "hr-officer",
+        "name": "HR_OFFICER",
+        "description": "Company employee administration",
+        "level": 40,
+        "permissions": ["employee.create", "employee.view", "employee.edit"],
+        "scope": "COMPANY",
+    },
+    {
+        "id": "hr-manager",
+        "name": "HR_MANAGER",
+        "description": "Full HR and department management",
+        "level": 50,
+        "permissions": ["employee.create", "employee.view", "employee.edit", "employee.delete", "department.manage"],
+        "scope": "ALL",
+    },
+    {
+        "id": "system-admin",
+        "name": "SYSTEM_ADMIN",
+        "description": "System administration",
+        "level": 100,
+        "permissions": ["*"],
+        "scope": "ALL",
+    },
+]
+
+
+DEFAULT_MODULE_SETTINGS = {
+    "pos": {
+        "enabled": True,
+        "default_waiter_name": "Main Cashier",
+        "default_table": "1",
+        "require_waiter_name": False,
+        "allow_customer_selection": True,
+        "allow_discounts": True,
+    },
+    "kds": {
+        "enabled": True,
+        "sound_alerts": True,
+        "auto_refresh_seconds": 15,
+        "show_archived_orders": False,
+        "group_items_by_status": True,
+    },
+    "menu": {
+        "enabled": True,
+        "allow_thumbnail_uploads": True,
+        "show_hidden_items_to_admin": True,
+        "default_sort_step": 10,
+        "require_category_label": True,
+    },
+    "dashboard": {
+        "enabled": True,
+        "default_tab": "reports",
+        "auto_refresh_seconds": 30,
+        "show_recent_orders": True,
+        "show_hourly_sales": True,
+    },
+    "inventory": {"enabled": True, "low_stock_threshold": 10, "track_recipe_usage": True},
+    "employee": {"enabled": True, "require_pin_login": False, "track_waiter_sales": True},
+    "accounting": {"enabled": False, "daily_close_required": False, "export_format": "CSV"},
+    "customers": {"enabled": False, "loyalty_points": False, "customer_credit": False},
+    "suppliers": {"enabled": False, "purchase_approval_required": False},
+    "purchasing": {"enabled": False, "approval_limit": 0, "auto_create_supplier_bill": False},
+    "reports": {"enabled": True, "default_range": "Today", "include_archived_orders": False},
+}
+
+ALLOWED_PAYMENT_METHODS = ["Cash", "CBE Birr", "Telebirr", "Visa", "Mastercard"]
+KITCHEN_STATIONS = ["Grill", "Bar", "Coffee", "Bakery", "Dessert", "Main Kitchen"]
+TABLE_STATUSES = {"available", "occupied", "reserved", "cleaning"}
+
+
+class PaymentAdapter:
+    method = ""
+
+    def authorize(self, amount: float, reference: str = "", metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        if amount <= 0:
+            raise HTTPException(status_code=422, detail="Payment amount must be greater than zero")
+        return {
+            "provider": self.method,
+            "status": "authorized",
+            "reference": reference,
+            "metadata": metadata or {},
+        }
+
+    def refund(self, amount: float, reference: str = "", metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+        if amount <= 0:
+            raise HTTPException(status_code=422, detail="Refund amount must be greater than zero")
+        return {
+            "provider": self.method,
+            "status": "refund_authorized",
+            "reference": reference,
+            "metadata": metadata or {},
+        }
+
+
+PAYMENT_ADAPTERS = {
+    method: type(f"{method.replace(' ', '')}Adapter", (PaymentAdapter,), {"method": method})()
+    for method in ALLOWED_PAYMENT_METHODS
+}
+
+
+class TenantSettings(BaseModel):
+    restaurant_name: str = "MOKA GRAND"
+    currency: str = "Br"
+    tax_rate: float = Field(default=15, ge=0, le=100)
+    service_charge: float = Field(default=0, ge=0, le=100)
+    receipt_footer: str = "Thank you for dining with us."
+    auto_print_kitchen: bool = True
+    allow_discount: bool = True
+    low_stock_alerts: bool = False
+    module_settings: Dict[str, Dict[str, Any]] = Field(default_factory=lambda: json.loads(json.dumps(DEFAULT_MODULE_SETTINGS)))
+
+
+MENU_SECTIONS = [
+    ("breakfast", "Breakfast", [("Moka Full Breakfast", 680), ("Normal Omelet", 390), ("Special Omelet", 450), ("Fried Egg", 260), ("Scrambled Eggs", 280), ("Pancake", 250)]),
+    ("soups", "Soups", [("Fisherman's Soup", 670), ("Tomato Soup", 540), ("Chicken Cream Soup", 730), ("Vegetable Soup", 550)]),
+    ("pasta-rice", "Pasta & Rice", [("Spaghetti With Tuna Sauce", 655), ("Spaghetti With Chicken", 800), ("Rice With Chicken", 775), ("Spaghetti With Tomato Sauce", 500), ("Spaghetti With Meat", 600), ("Rice With Tuna", 625), ("Rice With Meat", 600), ("Spaghetti With Vegetables", 500), ("Rice With Vegetables", 495), ("Spaghetti Carbonara", 580), ("Rice With Tomato Sauce", 480), ("Stir-Fried Chicken / Beef / Fish", 900)]),
+    ("traditional-breakfast", "Traditional Breakfast", [("Special Fetera", 520), ("Normal Fetera", 390), ("Special Chechebsa", 480), ("Normal Chechebsa", 350)]),
+    ("salad", "Salad", [("Moka Mexican Salad", 785), ("Mixed Salad", 580), ("Avocado Salad", 640), ("Tuna Salad", 790), ("Chicken Salad", 590)]),
+    ("fish", "Fish", [("Grilled Fish", 1080), ("Fish Cutlet", 980), ("Fish Goulash", 860), ("Fish Fingers", 850)]),
+    ("european-dishes", "European Dishes", [("Roasted Lamb", 2250), ("Special Shawarma", 1050), ("Normal Shawarma", 790), ("Vegetable Wrap", 590), ("Chicken Wrap", 885), ("Beef Wrap", 775), ("Lasagna", 1140)]),
+    ("pizza", "Pizza", [("Family Size Pizza", 2350), ("Moka Special Pizza", 995), ("Margherita Pizza", 780), ("Tuna Pizza", 860), ("Fasting Tuna Pizza", 720), ("Beef Pizza", 830), ("Chicken Pizza", 890), ("Vegetable Pizza", 610), ("Calzone Pizza", 1080)]),
+    ("burger", "Burger", [("Moka Special Burger", 850), ("Cheeseburger", 725), ("Beef Burger", 695), ("Double Burger", 1080), ("Chicken Club Sandwich", 780), ("Beef Club Sandwich", 730), ("Tuna Club Sandwich", 690), ("Fasting Tuna Sandwich", 560), ("Egg Sandwich", 465), ("Vegetable Sandwich", 395), ("French Fries", 395)]),
+    ("chicken", "Chicken", [("Full Roasted Chicken", 3550), ("Half Roasted Chicken", 1900), ("Chicken Crisps (3 pcs)", 1300), ("Chicken Tibs", 1250), ("Chicken Breast", 1300), ("Chicken Nuggets", 1080)]),
+    ("juices-shakes", "Juices & Shakes", [("Special Juice", 380), ("Mango Juice", 320), ("Avocado Juice", 320), ("Strawberry Juice", 360), ("Chocolate Shake", 420), ("Strawberry Shake", 440), ("Special Fasting Juice", 330), ("Milk Shake", 320), ("Papaya Juice", 320), ("Pineapple Juice", 350), ("Watermelon Juice", 320), ("Orange Juice", 380), ("Mixed Juice", 330), ("Mint (Nana) With Lemon", 330), ("Mint (Nana) Shake", 400)]),
+    ("cold-drinks", "Cold Drinks", [("Moka Frappe", 240), ("Caramel Frappe", 260), ("Iced Coffee", 200), ("Iced Latte", 220), ("Iced Mocha", 250), ("Iced Caramel Latte", 270), ("Mocha Coffee", 250), ("Caramel Macchiato", 350)]),
+    ("hot-drinks", "Hot Drinks", [("Macchiato", 140), ("Special Tea", 200), ("Caffe Latte", 150), ("Fasting Macchiato", 200), ("Spris Tea", 100), ("Lemon Tea", 55), ("Milk (Big)", 180), ("Tea", 50), ("Mango Tea", 95), ("Pineapple Tea", 95), ("Peanut Tea", 185), ("Cappuccino", 260), ("Double Macchiato", 280), ("Ginger Tea", 80), ("Green Tea", 80), ("Tosign Tea", 80), ("Hot Chocolate", 260)]),
+    ("cakes", "Cakes", [("English Cake", 245), ("Millefeuille Cake", 280), ("Boksegna Cake", 250), ("Orange Cake", 230), ("Cheesecake", 230), ("Mini Cake", 280), ("Torta Cake 1 Kg", 1850), ("Torta Cake 2 Kg", 3700), ("Cookies 1 Kg", 1000), ("Cookies 1/2 Kg", 500)]),
+    ("soft-drinks", "Soft Drinks", [("Soft Drink", 70), ("Ambo Water", 70), ("1 Liter Water", 50), ("1/2 Liter Water", 40)]),
+]
+
+
+def build_default_products() -> list[dict]:
+    def menu_slug(value: str) -> str:
+        slug = "".join(char.lower() if char.isalnum() else "-" for char in value).strip("-")
+        while "--" in slug:
+            slug = slug.replace("--", "-")
+        return slug or secrets.token_hex(3)
+
+    products = []
+    sort_order = 10
+    for category, category_label, items in MENU_SECTIONS:
+        for name, price in items:
+            product_id = f"{category}-{menu_slug(name)}"
+            products.append(
+                {
+                    "id": product_id,
+                    "category": category,
+                    "category_label": category_label,
+                    "name": name,
+                    "description": category_label,
+                    "price": price,
+                    "image_url": "",
+                    "sort_order": sort_order,
+                    "is_active": True,
+                }
+            )
+            sort_order += 10
+    return products
+
+
+DEFAULT_PRODUCTS = build_default_products()
+
+DEFAULT_INVENTORY_ITEMS = [
+    {
+        "id": "angus-beef-patty",
+        "name": "Angus Beef Patty",
+        "category": "Protein",
+        "unit": "portion",
+        "quantity_on_hand": 42,
+        "par_level": 60,
+        "reorder_point": 18,
+        "reorder_qty": 40,
+        "unit_cost": 120,
+        "supplier": "Addis Prime Meats",
+        "storage_location": "Freezer A",
+    },
+    {
+        "id": "brioche-bun",
+        "name": "Brioche Bun",
+        "category": "Bakery",
+        "unit": "piece",
+        "quantity_on_hand": 54,
+        "par_level": 80,
+        "reorder_point": 24,
+        "reorder_qty": 60,
+        "unit_cost": 18,
+        "supplier": "Morning Bakery",
+        "storage_location": "Dry Rack",
+    },
+    {
+        "id": "chicken-fillet",
+        "name": "Chicken Fillet",
+        "category": "Protein",
+        "unit": "portion",
+        "quantity_on_hand": 34,
+        "par_level": 50,
+        "reorder_point": 16,
+        "reorder_qty": 35,
+        "unit_cost": 95,
+        "supplier": "Addis Prime Meats",
+        "storage_location": "Chiller 2",
+    },
+    {
+        "id": "potatoes",
+        "name": "Hand-cut Potatoes",
+        "category": "Produce",
+        "unit": "kg",
+        "quantity_on_hand": 22,
+        "par_level": 35,
+        "reorder_point": 10,
+        "reorder_qty": 25,
+        "unit_cost": 45,
+        "supplier": "Mercato Produce",
+        "storage_location": "Prep Room",
+    },
+    {
+        "id": "matcha-powder",
+        "name": "Matcha Powder",
+        "category": "Beverage",
+        "unit": "g",
+        "quantity_on_hand": 950,
+        "par_level": 1400,
+        "reorder_point": 350,
+        "reorder_qty": 1000,
+        "unit_cost": 1.8,
+        "supplier": "Highland Tea Co.",
+        "storage_location": "Bar Shelf",
+    },
+    {
+        "id": "espresso-beans",
+        "name": "Espresso Beans",
+        "category": "Beverage",
+        "unit": "g",
+        "quantity_on_hand": 1800,
+        "par_level": 2500,
+        "reorder_point": 700,
+        "reorder_qty": 2000,
+        "unit_cost": 1.2,
+        "supplier": "House Roaster",
+        "storage_location": "Bar Shelf",
+    },
+    {
+        "id": "oat-milk",
+        "name": "Oat Milk",
+        "category": "Dairy",
+        "unit": "ml",
+        "quantity_on_hand": 6200,
+        "par_level": 9000,
+        "reorder_point": 2500,
+        "reorder_qty": 6000,
+        "unit_cost": 0.08,
+        "supplier": "Fresh Dairy ET",
+        "storage_location": "Bar Chiller",
+    },
+]
+
+DEFAULT_RECIPE_INGREDIENTS = {
+    "moka-grand-signature-burger": [
+        {"inventory_item_id": "angus-beef-patty", "quantity": 1},
+        {"inventory_item_id": "brioche-bun", "quantity": 1},
+    ],
+    "crispy-chicken-sando": [
+        {"inventory_item_id": "chicken-fillet", "quantity": 1},
+        {"inventory_item_id": "brioche-bun", "quantity": 1},
+    ],
+    "large-hand-cut-fries": [
+        {"inventory_item_id": "potatoes", "quantity": 0.35},
+    ],
+    "iced-matcha-latte": [
+        {"inventory_item_id": "matcha-powder", "quantity": 8},
+        {"inventory_item_id": "oat-milk", "quantity": 220},
+    ],
+    "classic-espresso": [
+        {"inventory_item_id": "espresso-beans", "quantity": 18},
+    ],
+}
+
+DEFAULT_STOCK_LOCATIONS = [
+    {"id": "vendor", "name": "Vendor", "usage": "supplier", "parent_id": ""},
+    {"id": "stock", "name": "Main Stock", "usage": "internal", "parent_id": ""},
+    {"id": "kitchen", "name": "Kitchen Prep", "usage": "internal", "parent_id": "stock"},
+    {"id": "bar", "name": "Bar", "usage": "internal", "parent_id": "stock"},
+    {"id": "customer", "name": "Customer", "usage": "customer", "parent_id": ""},
+    {"id": "inventory-adjustment", "name": "Inventory Adjustment", "usage": "inventory", "parent_id": ""},
+    {"id": "scrap", "name": "Scrap", "usage": "scrap", "parent_id": ""},
+]
+
+DEFAULT_SETTINGS = TenantSettings().model_dump()
+
+DEFAULT_DEPARTMENTS = [
+    {"id": "operations", "name": "Operations", "code": "OPS", "parent_id": "", "description": "Restaurant operations and guest service"},
+    {"id": "kitchen", "name": "Kitchen", "code": "KIT", "parent_id": "operations", "description": "Kitchen production and food quality"},
+    {"id": "finance-admin", "name": "Finance & Admin", "code": "FIN", "parent_id": "", "description": "Finance, HR administration, and compliance"},
+]
+
+DEFAULT_EMPLOYEES = [
+    {
+        "id": "selam-tadesse",
+        "employee_id": "EMP-001",
+        "first_name": "Selam",
+        "last_name": "Tadesse",
+        "preferred_name": "Selam",
+        "work_email": "selam.tadesse@mokagrand.local",
+        "mobile_phone": "+251 911 000 101",
+        "employee_number": "GZ-001",
+        "department_id": "operations",
+        "position": "Operations Manager",
+        "job_title": "Restaurant Manager",
+        "employment_type": "Full-time",
+        "employment_status": "Active",
+        "joining_date": "2024-01-15",
+        "work_location": "Main Restaurant",
+        "company": "MOKA GRAND",
+        "branch": "Bole",
+        "roles": ["HR", "Manager"],
+        "permissions": ["employees:read", "employees:write", "departments:write"],
+    },
+    {
+        "id": "dawit-mekonnen",
+        "employee_id": "EMP-002",
+        "first_name": "Dawit",
+        "last_name": "Mekonnen",
+        "preferred_name": "Dawit",
+        "work_email": "dawit.mekonnen@mokagrand.local",
+        "mobile_phone": "+251 911 000 102",
+        "employee_number": "GZ-002",
+        "department_id": "kitchen",
+        "position": "Head Chef",
+        "job_title": "Kitchen Manager",
+        "manager_employee_id": "selam-tadesse",
+        "employment_type": "Full-time",
+        "employment_status": "Active",
+        "joining_date": "2024-02-01",
+        "work_location": "Kitchen",
+        "company": "MOKA GRAND",
+        "branch": "Bole",
+        "roles": ["Manager"],
+        "permissions": ["employees:read", "team:write"],
+    },
+    {
+        "id": "hana-bekele",
+        "employee_id": "EMP-003",
+        "first_name": "Hana",
+        "last_name": "Bekele",
+        "preferred_name": "Hana",
+        "work_email": "hana.bekele@mokagrand.local",
+        "mobile_phone": "+251 911 000 103",
+        "employee_number": "GZ-003",
+        "department_id": "operations",
+        "position": "Cashier",
+        "job_title": "POS Cashier",
+        "manager_employee_id": "selam-tadesse",
+        "employment_type": "Full-time",
+        "employment_status": "Active",
+        "joining_date": "2024-03-10",
+        "work_location": "Front Counter",
+        "company": "MOKA GRAND",
+        "branch": "Bole",
+        "roles": ["Employee"],
+        "permissions": ["profile:read", "documents:read"],
+    },
+]
+
+DEFAULT_SKILLS = [
+    {"employee_id": "selam-tadesse", "category": "Leadership", "skill_name": "Team Leadership", "proficiency_level": "Expert", "experience_years": 7, "certification": "", "expiration_date": ""},
+    {"employee_id": "dawit-mekonnen", "category": "Technical", "skill_name": "Menu Engineering", "proficiency_level": "Advanced", "experience_years": 6, "certification": "Food Safety", "expiration_date": "2027-05-31"},
+    {"employee_id": "hana-bekele", "category": "Functional", "skill_name": "POS Operations", "proficiency_level": "Advanced", "experience_years": 3, "certification": "", "expiration_date": ""},
+]
+
+DEFAULT_DOCUMENTS = [
+    {"employee_id": "selam-tadesse", "document_type": "Contract", "title": "Employment Contract", "file_name": "selam-contract.pdf", "file_url": "", "version": 1, "access_level": "HR"},
+    {"employee_id": "dawit-mekonnen", "document_type": "Certificate", "title": "Food Safety Certificate", "file_name": "dawit-food-safety.pdf", "file_url": "", "version": 1, "access_level": "Manager"},
+    {"employee_id": "hana-bekele", "document_type": "National ID", "title": "National ID", "file_name": "hana-national-id.pdf", "file_url": "", "version": 1, "access_level": "HR"},
+]
+
+
+class DbRow(dict):
+    def __init__(self, columns: list[str], values: tuple[Any, ...]):
+        super().__init__(zip(columns, values))
+        self._values = values
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+def postgres_row_factory(cursor) -> RowMaker[DbRow]:
+    if cursor.description is None:
+        return psycopg.rows.no_result
+    columns = [column.name for column in cursor.description]
+    return lambda values: DbRow(columns, values)
+
+
+class PostgresCursor:
+    def __init__(self, cursor):
+        self._cursor = cursor
+        self.lastrowid = None
+
+    @property
+    def rowcount(self):
+        return self._cursor.rowcount
+
+    def fetchone(self):
+        return self._cursor.fetchone()
+
+    def fetchall(self):
+        return self._cursor.fetchall()
+
+
+class PostgresConnection:
+    def __init__(self):
+        if psycopg is None:
+            raise RuntimeError("DATABASE_URL is set, but psycopg is not installed. Run: pip install -r requirements.txt")
+        self._connection = psycopg.connect(DATABASE_URL, row_factory=postgres_row_factory)
+
+    def __enter__(self):
+        self._connection.__enter__()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return self._connection.__exit__(exc_type, exc, traceback)
+
+    def close(self):
+        self._connection.close()
+
+    def execute(self, sql: str, params: tuple | list | None = None):
+        sql, params = translate_postgres_sql(sql, params)
+        if sql is None:
+            return StaticCursor([])
+        cursor = self._connection.execute(sql, params or ())
+        wrapped = PostgresCursor(cursor)
+        if (
+            wrapped.lastrowid is None
+            and re.match(r"\s*INSERT\s+INTO\s+pos_cash_movements\b", sql, re.IGNORECASE)
+        ):
+            row = cursor.fetchone()
+            wrapped.lastrowid = row["id"] if row else None
+        return wrapped
+
+    def executemany(self, sql: str, params_seq):
+        sql, _ = translate_postgres_sql(sql, None)
+        if sql is None:
+            return StaticCursor([])
+        cursor = self._connection.cursor()
+        cursor.executemany(sql, params_seq)
+        return PostgresCursor(cursor)
+
+
+class StaticCursor:
+    def __init__(self, rows: list[dict]):
+        self._rows = rows
+        self.rowcount = len(rows)
+        self.lastrowid = None
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self):
+        return self._rows
+
+
+def translate_postgres_sql(sql: str, params: tuple | list | None):
+    stripped = sql.strip()
+    upper = stripped.upper()
+    if upper.startswith("PRAGMA "):
+        if upper.startswith("PRAGMA TABLE_INFO"):
+            table_name = stripped[stripped.find("(") + 1:stripped.rfind(")")].strip().strip("'\"")
+            return (
+                """
+                SELECT column_name AS name
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = %s
+                ORDER BY ordinal_position
+                """,
+                (table_name,),
+            )
+        return None, params
+
+    uses_insert_or_ignore = bool(re.search(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", translated := sql, re.IGNORECASE))
+    translated = translated.replace("INSERT OR IGNORE INTO", "INSERT INTO")
+    translated = re.sub(
+        r"\bid\s+INTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b",
+        "id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY",
+        translated,
+        flags=re.IGNORECASE,
+    )
+    translated = re.sub(r"\bREAL\b", "DOUBLE PRECISION", translated, flags=re.IGNORECASE)
+    translated = translated.replace("?", "%s")
+
+    if uses_insert_or_ignore and "ON CONFLICT" not in translated:
+        translated = translated.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+
+    if re.match(r"\s*INSERT\s+INTO\s+pos_cash_movements\b", translated, re.IGNORECASE) and "RETURNING" not in translated.upper():
+        translated = translated.rstrip().rstrip(";") + " RETURNING id"
+
+    return translated, params
+
+
+def get_db_connection():
+    if DATABASE_URL:
+        return PostgresConnection()
+    connection = sqlite3.connect(DB_PATH, timeout=15)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout = 15000")
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def init_db():
+    with get_db_connection() as connection:
+        connection.execute("PRAGMA journal_mode = WAL")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS orders (
+                tenant_id TEXT NOT NULL,
+                id INTEGER NOT NULL,
+                table_number TEXT NOT NULL,
+                items_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        ensure_order_columns(connection)
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pos_sessions (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                cashier_name TEXT NOT NULL,
+                business_date TEXT NOT NULL,
+                status TEXT NOT NULL,
+                opening_balance REAL NOT NULL DEFAULT 0,
+                expected_cash REAL NOT NULL DEFAULT 0,
+                counted_cash REAL NOT NULL DEFAULT 0,
+                discrepancy REAL NOT NULL DEFAULT 0,
+                opened_at TEXT NOT NULL,
+                closed_at TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pos_cash_movements (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                movement_type TEXT NOT NULL,
+                amount REAL NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (tenant_id, session_id) REFERENCES pos_sessions(tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pos_sync_events (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_uid TEXT NOT NULL,
+                entity TEXT NOT NULL,
+                entity_id TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                payload_json TEXT NOT NULL,
+                error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_pos_sync_uid ON pos_sync_events (tenant_id, client_uid)"
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS products (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                category TEXT NOT NULL,
+                category_label TEXT NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL,
+                price REAL NOT NULL,
+                image_url TEXT NOT NULL,
+                sort_order INTEGER NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+                tenant_id TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value_json TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, key)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS inventory_items (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                category TEXT NOT NULL,
+                unit TEXT NOT NULL,
+                quantity_on_hand REAL NOT NULL DEFAULT 0,
+                par_level REAL NOT NULL DEFAULT 0,
+                reorder_point REAL NOT NULL DEFAULT 0,
+                reorder_qty REAL NOT NULL DEFAULT 0,
+                unit_cost REAL NOT NULL DEFAULT 0,
+                supplier TEXT NOT NULL DEFAULT '',
+                storage_location TEXT NOT NULL DEFAULT '',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS product_recipes (
+                tenant_id TEXT NOT NULL,
+                product_id TEXT NOT NULL,
+                inventory_item_id TEXT NOT NULL,
+                quantity REAL NOT NULL,
+                PRIMARY KEY (tenant_id, product_id, inventory_item_id),
+                FOREIGN KEY (tenant_id, product_id) REFERENCES products(tenant_id, id),
+                FOREIGN KEY (tenant_id, inventory_item_id) REFERENCES inventory_items(tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS inventory_movements (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_id TEXT NOT NULL,
+                quantity_delta REAL NOT NULL,
+                balance_after REAL NOT NULL,
+                reason TEXT NOT NULL,
+                reference TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        ensure_inventory_movement_columns(connection)
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS stock_locations (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                usage TEXT NOT NULL,
+                parent_id TEXT NOT NULL DEFAULT '',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS stock_quants (
+                tenant_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                location_id TEXT NOT NULL,
+                quantity REAL NOT NULL DEFAULT 0,
+                reserved_quantity REAL NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, item_id, location_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS stock_reservations (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_id TEXT NOT NULL,
+                location_id TEXT NOT NULL,
+                quantity REAL NOT NULL,
+                reference TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'active',
+                expires_at TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS inventory_lots (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                lot_number TEXT NOT NULL,
+                expiration_date TEXT NOT NULL DEFAULT '',
+                quantity REAL NOT NULL DEFAULT 0,
+                location_id TEXT NOT NULL DEFAULT 'stock',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS departments (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                code TEXT NOT NULL,
+                parent_id TEXT NOT NULL DEFAULT '',
+                manager_employee_id TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS employees (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                employee_id TEXT NOT NULL,
+                first_name TEXT NOT NULL,
+                middle_name TEXT NOT NULL DEFAULT '',
+                last_name TEXT NOT NULL,
+                preferred_name TEXT NOT NULL DEFAULT '',
+                profile_photo TEXT NOT NULL DEFAULT '',
+                gender TEXT NOT NULL DEFAULT '',
+                date_of_birth TEXT NOT NULL DEFAULT '',
+                nationality TEXT NOT NULL DEFAULT '',
+                marital_status TEXT NOT NULL DEFAULT '',
+                work_email TEXT NOT NULL DEFAULT '',
+                personal_email TEXT NOT NULL DEFAULT '',
+                work_phone TEXT NOT NULL DEFAULT '',
+                mobile_phone TEXT NOT NULL DEFAULT '',
+                emergency_contact TEXT NOT NULL DEFAULT '',
+                emergency_contact_relationship TEXT NOT NULL DEFAULT '',
+                employee_number TEXT NOT NULL DEFAULT '',
+                department_id TEXT NOT NULL DEFAULT '',
+                position TEXT NOT NULL DEFAULT '',
+                job_title TEXT NOT NULL DEFAULT '',
+                manager_employee_id TEXT NOT NULL DEFAULT '',
+                employment_type TEXT NOT NULL DEFAULT 'Full-time',
+                employment_status TEXT NOT NULL DEFAULT 'Active',
+                joining_date TEXT NOT NULL DEFAULT '',
+                probation_end_date TEXT NOT NULL DEFAULT '',
+                termination_date TEXT NOT NULL DEFAULT '',
+                work_location TEXT NOT NULL DEFAULT '',
+                company TEXT NOT NULL DEFAULT '',
+                branch TEXT NOT NULL DEFAULT '',
+                address TEXT NOT NULL DEFAULT '',
+                city TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL DEFAULT '',
+                country TEXT NOT NULL DEFAULT '',
+                postal_code TEXT NOT NULL DEFAULT '',
+                national_id TEXT NOT NULL DEFAULT '',
+                passport_number TEXT NOT NULL DEFAULT '',
+                tax_number TEXT NOT NULL DEFAULT '',
+                bank_name TEXT NOT NULL DEFAULT '',
+                account_number TEXT NOT NULL DEFAULT '',
+                account_holder TEXT NOT NULL DEFAULT '',
+                payment_method TEXT NOT NULL DEFAULT 'Bank Transfer',
+                linked_user_account TEXT NOT NULL DEFAULT '',
+                roles_json TEXT NOT NULL DEFAULT '[]',
+                permissions_json TEXT NOT NULL DEFAULT '[]',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id),
+                UNIQUE (tenant_id, employee_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS employee_skills (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                employee_id TEXT NOT NULL,
+                category TEXT NOT NULL,
+                skill_name TEXT NOT NULL,
+                proficiency_level TEXT NOT NULL,
+                experience_years REAL NOT NULL DEFAULT 0,
+                certification TEXT NOT NULL DEFAULT '',
+                expiration_date TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS employee_documents (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                employee_id TEXT NOT NULL,
+                document_type TEXT NOT NULL,
+                title TEXT NOT NULL,
+                file_name TEXT NOT NULL,
+                file_url TEXT NOT NULL DEFAULT '',
+                version INTEGER NOT NULL DEFAULT 1,
+                access_level TEXT NOT NULL DEFAULT 'HR',
+                uploaded_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                username TEXT NOT NULL,
+                email TEXT NOT NULL DEFAULT '',
+                password_hash TEXT NOT NULL,
+                employee_id TEXT NOT NULL DEFAULT '',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id),
+                UNIQUE (tenant_id, username)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS roles (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                level INTEGER NOT NULL DEFAULT 10,
+                PRIMARY KEY (tenant_id, id),
+                UNIQUE (tenant_id, name)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS permissions (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                code TEXT NOT NULL,
+                name TEXT NOT NULL,
+                module TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id),
+                UNIQUE (tenant_id, code)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS role_permissions (
+                tenant_id TEXT NOT NULL,
+                role_id TEXT NOT NULL,
+                permission_id TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, role_id, permission_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_roles (
+                tenant_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                role_id TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, user_id, role_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS data_scopes (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id),
+                UNIQUE (tenant_id, name)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS role_scopes (
+                tenant_id TEXT NOT NULL,
+                role_id TEXT NOT NULL,
+                scope_id TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, role_id, scope_id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL DEFAULT '',
+                action TEXT NOT NULL,
+                entity TEXT NOT NULL,
+                entity_id TEXT NOT NULL DEFAULT '',
+                timestamp TEXT NOT NULL,
+                old_values TEXT NOT NULL DEFAULT '{}',
+                new_values TEXT NOT NULL DEFAULT '{}'
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS erp_records (
+                tenant_id TEXT NOT NULL,
+                module TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                amount REAL NOT NULL DEFAULT 0,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, module, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS order_payments (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL,
+                method TEXT NOT NULL,
+                amount REAL NOT NULL,
+                reference TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'authorized',
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS receipt_reprints (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL,
+                printed_by TEXT NOT NULL DEFAULT '',
+                channel TEXT NOT NULL DEFAULT 'thermal',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS restaurant_tables (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                zone TEXT NOT NULL DEFAULT 'Main Floor',
+                status TEXT NOT NULL DEFAULT 'available',
+                seats INTEGER NOT NULL DEFAULT 4,
+                guest_count INTEGER NOT NULL DEFAULT 0,
+                current_order_id INTEGER,
+                estimated_wait_minutes INTEGER NOT NULL DEFAULT 0,
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS restaurant_reservations (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                customer_name TEXT NOT NULL,
+                phone TEXT NOT NULL DEFAULT '',
+                email TEXT NOT NULL DEFAULT '',
+                party_size INTEGER NOT NULL DEFAULT 1,
+                reservation_time TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'reserved',
+                table_id TEXT NOT NULL DEFAULT '',
+                deposit_amount REAL NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'walk_in',
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS notifications (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                module TEXT NOT NULL,
+                title TEXT NOT NULL,
+                message TEXT NOT NULL DEFAULT '',
+                severity TEXT NOT NULL DEFAULT 'info',
+                status TEXT NOT NULL DEFAULT 'unread',
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL,
+                read_at TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_lookup ON orders (tenant_id, status, table_number, created_at)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_order_payments_order ON order_payments (tenant_id, order_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_restaurant_tables_status ON restaurant_tables (tenant_id, status)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_reservations_time ON restaurant_reservations (tenant_id, reservation_time, status)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications (tenant_id, status, created_at)")
+        seed_default_products(connection, "tenant_001")
+        seed_default_locations(connection, "tenant_001")
+        seed_default_inventory(connection, "tenant_001")
+        backfill_stock_quants(connection, "tenant_001")
+        seed_default_recipes(connection, "tenant_001")
+        seed_default_settings(connection, "tenant_001")
+        clear_seeded_menu_images_once(connection, "tenant_001")
+        seed_default_hr(connection, "tenant_001")
+        seed_default_security(connection, "tenant_001")
+        seed_default_restaurant_tables(connection, "tenant_001")
+
+
+def ensure_order_columns(connection: sqlite3.Connection):
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(orders)").fetchall()
+    }
+    if "waiter_name" not in columns:
+        connection.execute(
+            "ALTER TABLE orders ADD COLUMN waiter_name TEXT NOT NULL DEFAULT 'Unassigned'"
+        )
+    additions = {
+        "session_id": "TEXT NOT NULL DEFAULT ''",
+        "client_order_uid": "TEXT NOT NULL DEFAULT ''",
+        "order_ref": "TEXT NOT NULL DEFAULT ''",
+        "payment_method": "TEXT NOT NULL DEFAULT 'Cash'",
+        "guest_count": "INTEGER NOT NULL DEFAULT 1",
+        "order_discount": "REAL NOT NULL DEFAULT 0",
+        "service_charge_rate": "REAL NOT NULL DEFAULT 0",
+        "vat_rate": "REAL NOT NULL DEFAULT 15",
+        "priority": "TEXT NOT NULL DEFAULT 'normal'",
+        "kitchen_station": "TEXT NOT NULL DEFAULT 'Main Kitchen'",
+        "source": "TEXT NOT NULL DEFAULT 'pos'",
+        "fulfillment_type": "TEXT NOT NULL DEFAULT 'dine_in'",
+        "notes": "TEXT NOT NULL DEFAULT ''",
+        "metadata_json": "TEXT NOT NULL DEFAULT '{}'",
+        "finalized_at": "TEXT NOT NULL DEFAULT ''",
+    }
+    for column_name, definition in additions.items():
+        if column_name not in columns:
+            connection.execute(
+                f"ALTER TABLE orders ADD COLUMN {column_name} {definition}"
+            )
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_uid ON orders (tenant_id, client_order_uid) WHERE client_order_uid != ''"
+    )
+
+
+def ensure_inventory_movement_columns(connection: sqlite3.Connection):
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(inventory_movements)").fetchall()
+    }
+    additions = {
+        "source_location_id": "TEXT NOT NULL DEFAULT ''",
+        "destination_location_id": "TEXT NOT NULL DEFAULT ''",
+        "operation_type": "TEXT NOT NULL DEFAULT 'adjustment'",
+        "state": "TEXT NOT NULL DEFAULT 'done'",
+        "unit_cost": "REAL NOT NULL DEFAULT 0",
+        "value_delta": "REAL NOT NULL DEFAULT 0",
+        "balance_before": "REAL NOT NULL DEFAULT 0",
+    }
+    for column_name, definition in additions.items():
+        if column_name not in columns:
+            connection.execute(
+                f"ALTER TABLE inventory_movements ADD COLUMN {column_name} {definition}"
+            )
+
+
+def seed_default_locations(connection: sqlite3.Connection, tenant_id: str):
+    timestamp = datetime.now(timezone.utc).isoformat()
+    connection.executemany(
+        """
+        INSERT INTO stock_locations (
+            tenant_id, id, name, usage, parent_id, is_active, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(tenant_id, id) DO NOTHING
+        """,
+        [
+            (
+                tenant_id,
+                location["id"],
+                location["name"],
+                location["usage"],
+                location["parent_id"],
+                1,
+                timestamp,
+                timestamp,
+            )
+            for location in DEFAULT_STOCK_LOCATIONS
+        ],
+    )
+
+
+def backfill_stock_quants(connection: sqlite3.Connection, tenant_id: str):
+    timestamp = datetime.now(timezone.utc).isoformat()
+    items = connection.execute(
+        "SELECT id, quantity_on_hand FROM inventory_items WHERE tenant_id = ?",
+        (tenant_id,),
+    ).fetchall()
+    for item in items:
+        existing = connection.execute(
+            """
+            SELECT 1 FROM stock_quants
+            WHERE tenant_id = ? AND item_id = ? AND location_id = 'stock'
+            """,
+            (tenant_id, item["id"]),
+        ).fetchone()
+        if existing is None:
+            connection.execute(
+                """
+                INSERT INTO stock_quants (
+                    tenant_id, item_id, location_id, quantity, reserved_quantity, updated_at
+                )
+                VALUES (?, ?, 'stock', ?, 0, ?)
+                """,
+                (tenant_id, item["id"], item["quantity_on_hand"], timestamp),
+            )
+
+
+def seed_default_products(connection: sqlite3.Connection, tenant_id: str):
+    connection.executemany(
+        """
+        INSERT OR IGNORE INTO products (
+            tenant_id, id, category, category_label, name, description,
+            price, image_url, sort_order, is_active
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            (
+                tenant_id,
+                product["id"],
+                product["category"],
+                product["category_label"],
+                product["name"],
+                product["description"],
+                product["price"],
+                product["image_url"],
+                product["sort_order"],
+                1 if product["is_active"] else 0,
+            )
+            for product in DEFAULT_PRODUCTS
+        ],
+    )
+
+
+def clear_seeded_menu_images_once(connection: sqlite3.Connection, tenant_id: str):
+    migration_key = "menu_images_cleared_to_empty_v1"
+    existing = connection.execute(
+        "SELECT 1 FROM settings WHERE tenant_id = ? AND key = ?",
+        (tenant_id, migration_key),
+    ).fetchone()
+    if existing:
+        return
+    timestamp = datetime.now(timezone.utc).isoformat()
+    connection.execute(
+        "UPDATE products SET image_url = '' WHERE tenant_id = ?",
+        (tenant_id,),
+    )
+    connection.execute(
+        """
+        INSERT INTO settings (tenant_id, key, value_json)
+        VALUES (?, ?, ?)
+        ON CONFLICT(tenant_id, key) DO NOTHING
+        """,
+        (tenant_id, migration_key, json.dumps({"applied_at": timestamp})),
+    )
+
+
+def seed_default_inventory(connection: sqlite3.Connection, tenant_id: str):
+    existing_count = connection.execute(
+        "SELECT COUNT(*) FROM inventory_items WHERE tenant_id = ?",
+        (tenant_id,),
+    ).fetchone()[0]
+    if existing_count:
+        return
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+    connection.executemany(
+        """
+        INSERT INTO inventory_items (
+            tenant_id, id, name, category, unit, quantity_on_hand, par_level,
+            reorder_point, reorder_qty, unit_cost, supplier, storage_location,
+            is_active, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            (
+                tenant_id,
+                item["id"],
+                item["name"],
+                item["category"],
+                item["unit"],
+                item["quantity_on_hand"],
+                item["par_level"],
+                item["reorder_point"],
+                item["reorder_qty"],
+                item["unit_cost"],
+                item["supplier"],
+                item["storage_location"],
+                1,
+                timestamp,
+                timestamp,
+            )
+            for item in DEFAULT_INVENTORY_ITEMS
+        ],
+    )
+
+
+def seed_default_recipes(connection: sqlite3.Connection, tenant_id: str):
+    existing_count = connection.execute(
+        "SELECT COUNT(*) FROM product_recipes WHERE tenant_id = ?",
+        (tenant_id,),
+    ).fetchone()[0]
+    if existing_count:
+        return
+
+    recipe_rows = []
+    for product_id, ingredients in DEFAULT_RECIPE_INGREDIENTS.items():
+        for ingredient in ingredients:
+            recipe_rows.append(
+                (
+                    tenant_id,
+                    product_id,
+                    ingredient["inventory_item_id"],
+                    ingredient["quantity"],
+                )
+            )
+
+    connection.executemany(
+        """
+        INSERT INTO product_recipes (tenant_id, product_id, inventory_item_id, quantity)
+        VALUES (?, ?, ?, ?)
+        """,
+        recipe_rows,
+    )
+
+
+def seed_default_settings(connection: sqlite3.Connection, tenant_id: str):
+    existing_count = connection.execute(
+        "SELECT COUNT(*) FROM settings WHERE tenant_id = ?",
+        (tenant_id,),
+    ).fetchone()[0]
+    if existing_count:
+        return
+
+    connection.executemany(
+        "INSERT INTO settings (tenant_id, key, value_json) VALUES (?, ?, ?)",
+        [
+            (tenant_id, key, json.dumps(value))
+            for key, value in DEFAULT_SETTINGS.items()
+        ],
+    )
+
+
+def seed_default_hr(connection: sqlite3.Connection, tenant_id: str):
+    existing_count = connection.execute(
+        "SELECT COUNT(*) FROM employees WHERE tenant_id = ?",
+        (tenant_id,),
+    ).fetchone()[0]
+    if existing_count:
+        return
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+    connection.executemany(
+        """
+        INSERT INTO departments (
+            tenant_id, id, name, code, parent_id, manager_employee_id,
+            description, is_active, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, '', ?, 1, ?, ?)
+        """,
+        [
+            (
+                tenant_id,
+                department["id"],
+                department["name"],
+                department["code"],
+                department["parent_id"],
+                department["description"],
+                timestamp,
+                timestamp,
+            )
+            for department in DEFAULT_DEPARTMENTS
+        ],
+    )
+    for employee in DEFAULT_EMPLOYEES:
+        payload = EmployeeCreate(**employee).model_dump()
+        insert_employee_payload(connection, tenant_id, payload, timestamp)
+    connection.execute(
+        "UPDATE departments SET manager_employee_id = ? WHERE tenant_id = ? AND id = ?",
+        ("selam-tadesse", tenant_id, "operations"),
+    )
+    connection.execute(
+        "UPDATE departments SET manager_employee_id = ? WHERE tenant_id = ? AND id = ?",
+        ("dawit-mekonnen", tenant_id, "kitchen"),
+    )
+    for skill in DEFAULT_SKILLS:
+        insert_employee_skill(connection, tenant_id, EmployeeSkillCreate(**skill), timestamp)
+    for document in DEFAULT_DOCUMENTS:
+        insert_employee_document(connection, tenant_id, EmployeeDocumentCreate(**document), timestamp)
+
+
+def slug_id(value: str) -> str:
+    return "-".join(part for part in value.lower().replace("_", "-").split("-") if part)
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000)
+    return f"pbkdf2_sha256$120000${salt}${digest.hex()}"
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    try:
+        algorithm, rounds, salt, expected = password_hash.split("$", 3)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), int(rounds))
+        return hmac.compare_digest(digest.hex(), expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def seed_default_security(connection: sqlite3.Connection, tenant_id: str):
+    timestamp = datetime.now(timezone.utc).isoformat()
+    default_admin_email = "tekabe91@gmail.com"
+    default_admin_password = "Teku@2026"
+    permissions = sorted({permission for role in DEFAULT_SECURITY_ROLES for permission in role["permissions"]})
+    connection.executemany(
+        """
+        INSERT INTO data_scopes (tenant_id, id, name)
+        VALUES (?, ?, ?)
+        ON CONFLICT(tenant_id, id) DO NOTHING
+        """,
+        [(tenant_id, scope.lower(), scope) for scope in DEFAULT_DATA_SCOPES],
+    )
+    connection.executemany(
+        """
+        INSERT INTO permissions (tenant_id, id, code, name, module)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(tenant_id, id) DO UPDATE SET
+            code = excluded.code,
+            name = excluded.name,
+            module = excluded.module
+        """,
+        [
+            (
+                tenant_id,
+                slug_id(permission.replace("*", "all")),
+                permission,
+                "All Permissions" if permission == "*" else permission.replace(".", " ").title(),
+                "system" if permission == "*" else permission.split(".", 1)[0],
+            )
+            for permission in permissions
+        ],
+    )
+    for role in DEFAULT_SECURITY_ROLES:
+        connection.execute(
+            """
+            INSERT INTO roles (tenant_id, id, name, description, level)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(tenant_id, id) DO UPDATE SET
+                name = excluded.name,
+                description = excluded.description,
+                level = excluded.level
+            """,
+            (tenant_id, role["id"], role["name"], role["description"], role["level"]),
+        )
+        permission_rows = connection.execute(
+            f"""
+            SELECT id FROM permissions
+            WHERE tenant_id = ? AND code IN ({",".join(["?"] * len(role["permissions"]))})
+            """,
+            [tenant_id, *role["permissions"]],
+        ).fetchall()
+        connection.executemany(
+            """
+            INSERT INTO role_permissions (tenant_id, role_id, permission_id)
+            VALUES (?, ?, ?)
+            ON CONFLICT(tenant_id, role_id, permission_id) DO NOTHING
+            """,
+            [(tenant_id, role["id"], row["id"]) for row in permission_rows],
+        )
+        connection.execute(
+            """
+            INSERT INTO role_scopes (tenant_id, role_id, scope_id)
+            VALUES (?, ?, ?)
+            ON CONFLICT(tenant_id, role_id, scope_id) DO NOTHING
+            """,
+            (tenant_id, role["id"], role["scope"].lower()),
+        )
+
+    existing_admin = connection.execute(
+        "SELECT * FROM users WHERE tenant_id = ? AND username = 'admin'",
+        (tenant_id,),
+    ).fetchone()
+    admin_employee_id = existing_admin["employee_id"] if existing_admin else ""
+    if existing_admin is None:
+        employee = connection.execute(
+            "SELECT id, work_email FROM employees WHERE tenant_id = ? ORDER BY employee_id ASC LIMIT 1",
+            (tenant_id,),
+        ).fetchone()
+        admin_employee_id = employee["id"] if employee else ""
+        connection.execute(
+            """
+            INSERT INTO users (
+                tenant_id, id, username, email, password_hash, employee_id,
+                is_active, created_at, updated_at
+            )
+            VALUES (?, 'admin', 'admin', ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                tenant_id,
+                default_admin_email,
+                hash_password(default_admin_password),
+                admin_employee_id,
+                timestamp,
+                timestamp,
+            ),
+        )
+    else:
+        updates = {"email": default_admin_email, "updated_at": timestamp}
+        if verify_password("admin123", existing_admin["password_hash"]):
+            updates["password_hash"] = hash_password(default_admin_password)
+        assignments = ", ".join(f"{key} = ?" for key in updates)
+        connection.execute(
+            f"UPDATE users SET {assignments} WHERE tenant_id = ? AND id = ?",
+            [*updates.values(), tenant_id, existing_admin["id"]],
+        )
+    connection.execute(
+        """
+        INSERT INTO user_roles (tenant_id, user_id, role_id)
+        VALUES (?, 'admin', 'system-admin')
+        ON CONFLICT(tenant_id, user_id, role_id) DO NOTHING
+        """,
+        (tenant_id,),
+    )
+    if admin_employee_id:
+        sync_employee_security_fields(connection, tenant_id, admin_employee_id, "admin")
+
+
+def insert_employee_payload(connection: sqlite3.Connection, tenant_id: str, payload: dict, timestamp: str):
+    columns = [
+        "tenant_id", "id", "employee_id", "first_name", "middle_name", "last_name",
+        "preferred_name", "profile_photo", "gender", "date_of_birth", "nationality",
+        "marital_status", "work_email", "personal_email", "work_phone", "mobile_phone",
+        "emergency_contact", "emergency_contact_relationship", "employee_number",
+        "department_id", "position", "job_title", "manager_employee_id", "employment_type",
+        "employment_status", "joining_date", "probation_end_date", "termination_date",
+        "work_location", "company", "branch", "address", "city", "state", "country",
+        "postal_code", "national_id", "passport_number", "tax_number", "bank_name",
+        "account_number", "account_holder", "payment_method", "linked_user_account",
+        "roles_json", "permissions_json", "is_active", "created_at", "updated_at",
+    ]
+    values = [
+        tenant_id,
+        payload["id"],
+        payload["employee_id"],
+        payload["first_name"],
+        payload.get("middle_name", ""),
+        payload["last_name"],
+        payload.get("preferred_name", ""),
+        payload.get("profile_photo", ""),
+        payload.get("gender", ""),
+        payload.get("date_of_birth", ""),
+        payload.get("nationality", ""),
+        payload.get("marital_status", ""),
+        payload.get("work_email", ""),
+        payload.get("personal_email", ""),
+        payload.get("work_phone", ""),
+        payload.get("mobile_phone", ""),
+        payload.get("emergency_contact", ""),
+        payload.get("emergency_contact_relationship", ""),
+        payload.get("employee_number", ""),
+        payload.get("department_id", ""),
+        payload.get("position", ""),
+        payload.get("job_title", ""),
+        payload.get("manager_employee_id", ""),
+        payload.get("employment_type", "Full-time"),
+        payload.get("employment_status", "Active"),
+        payload.get("joining_date", ""),
+        payload.get("probation_end_date", ""),
+        payload.get("termination_date", ""),
+        payload.get("work_location", ""),
+        payload.get("company", ""),
+        payload.get("branch", ""),
+        payload.get("address", ""),
+        payload.get("city", ""),
+        payload.get("state", ""),
+        payload.get("country", ""),
+        payload.get("postal_code", ""),
+        payload.get("national_id", ""),
+        payload.get("passport_number", ""),
+        payload.get("tax_number", ""),
+        payload.get("bank_name", ""),
+        payload.get("account_number", ""),
+        payload.get("account_holder", ""),
+        payload.get("payment_method", "Bank Transfer"),
+        payload.get("linked_user_account", ""),
+        json.dumps(payload.get("roles", [])),
+        json.dumps(payload.get("permissions", [])),
+        1 if payload.get("is_active", True) else 0,
+        timestamp,
+        timestamp,
+    ]
+    placeholders = ", ".join(["?"] * len(columns))
+    connection.execute(
+        f"INSERT INTO employees ({', '.join(columns)}) VALUES ({placeholders})",
+        values,
+    )
+
+
+def insert_employee_skill(connection: sqlite3.Connection, tenant_id: str, skill: EmployeeSkillCreate, timestamp: str) -> sqlite3.Row:
+    employee_exists = connection.execute(
+        "SELECT 1 FROM employees WHERE tenant_id = ? AND id = ?",
+        (tenant_id, skill.employee_id),
+    ).fetchone()
+    if employee_exists is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    return connection.execute(
+        """
+        INSERT INTO employee_skills (
+            tenant_id, employee_id, category, skill_name, proficiency_level,
+            experience_years, certification, expiration_date, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        RETURNING *
+        """,
+        (
+            tenant_id,
+            skill.employee_id,
+            skill.category,
+            skill.skill_name,
+            skill.proficiency_level,
+            skill.experience_years,
+            skill.certification,
+            skill.expiration_date,
+            timestamp,
+            timestamp,
+        ),
+    ).fetchone()
+
+
+def insert_employee_document(connection: sqlite3.Connection, tenant_id: str, document: EmployeeDocumentCreate, timestamp: str) -> sqlite3.Row:
+    employee_exists = connection.execute(
+        "SELECT 1 FROM employees WHERE tenant_id = ? AND id = ?",
+        (tenant_id, document.employee_id),
+    ).fetchone()
+    if employee_exists is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    return connection.execute(
+        """
+        INSERT INTO employee_documents (
+            tenant_id, employee_id, document_type, title, file_name,
+            file_url, version, access_level, uploaded_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        RETURNING *
+        """,
+        (
+            tenant_id,
+            document.employee_id,
+            document.document_type,
+            document.title,
+            document.file_name,
+            document.file_url,
+            document.version,
+            document.access_level,
+            timestamp,
+            timestamp,
+        ),
+    ).fetchone()
+
+
+def normalize_order_items(items: list[dict]) -> list[dict]:
+    normalized_items = []
+    for item in items:
+        item_record = dict(item)
+        item_record.setdefault("recipe", "")
+        item_record.setdefault("status", ItemStatus.queued.value)
+        normalized_items.append(item_record)
+    return normalized_items
+
+
+def row_to_order(row: sqlite3.Row) -> dict:
+    metadata = {}
+    if "metadata_json" in row.keys():
+        try:
+            metadata = json.loads(row["metadata_json"] or "{}")
+        except json.JSONDecodeError:
+            metadata = {}
+    return {
+        "id": row["id"],
+        "table_number": row["table_number"],
+        "waiter_name": row["waiter_name"] if "waiter_name" in row.keys() else "Unassigned",
+        "items": normalize_order_items(json.loads(row["items_json"])),
+        "status": row["status"],
+        "session_id": row["session_id"] if "session_id" in row.keys() else "",
+        "client_order_uid": row["client_order_uid"] if "client_order_uid" in row.keys() else "",
+        "order_ref": row["order_ref"] if "order_ref" in row.keys() else "",
+        "payment_method": row["payment_method"] if "payment_method" in row.keys() else "Cash",
+        "guest_count": int(row["guest_count"]) if "guest_count" in row.keys() else 1,
+        "order_discount": float(row["order_discount"]) if "order_discount" in row.keys() else 0,
+        "service_charge_rate": float(row["service_charge_rate"]) if "service_charge_rate" in row.keys() else 0,
+        "vat_rate": float(row["vat_rate"]) if "vat_rate" in row.keys() else 15,
+        "priority": row["priority"] if "priority" in row.keys() else "normal",
+        "kitchen_station": row["kitchen_station"] if "kitchen_station" in row.keys() else "Main Kitchen",
+        "source": row["source"] if "source" in row.keys() else "pos",
+        "fulfillment_type": row["fulfillment_type"] if "fulfillment_type" in row.keys() else "dine_in",
+        "notes": row["notes"] if "notes" in row.keys() else "",
+        "metadata": metadata,
+        "finalized_at": row["finalized_at"] if "finalized_at" in row.keys() else "",
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_payment(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "order_id": row["order_id"],
+        "method": row["method"],
+        "amount": float(row["amount"]),
+        "reference": row["reference"],
+        "status": row["status"],
+        "metadata": json.loads(row["metadata_json"] or "{}"),
+        "created_at": row["created_at"],
+    }
+
+
+def row_to_restaurant_table(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "zone": row["zone"],
+        "status": row["status"],
+        "seats": int(row["seats"]),
+        "guest_count": int(row["guest_count"]),
+        "current_order_id": row["current_order_id"],
+        "estimated_wait_minutes": int(row["estimated_wait_minutes"]),
+        "metadata": json.loads(row["metadata_json"] or "{}"),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_restaurant_reservation(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "customer_name": row["customer_name"],
+        "phone": row["phone"],
+        "email": row["email"],
+        "party_size": int(row["party_size"]),
+        "reservation_time": row["reservation_time"],
+        "status": row["status"],
+        "table_id": row["table_id"],
+        "deposit_amount": float(row["deposit_amount"]),
+        "source": row["source"],
+        "notes": row["notes"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_notification(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "module": row["module"],
+        "title": row["title"],
+        "message": row["message"],
+        "severity": row["severity"],
+        "status": row["status"],
+        "metadata": json.loads(row["metadata_json"] or "{}"),
+        "created_at": row["created_at"],
+        "read_at": row["read_at"],
+    }
+
+
+def row_to_pos_session(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "cashier_name": row["cashier_name"],
+        "business_date": row["business_date"],
+        "status": row["status"],
+        "opening_balance": float(row["opening_balance"]),
+        "expected_cash": float(row["expected_cash"]),
+        "counted_cash": float(row["counted_cash"]),
+        "discrepancy": float(row["discrepancy"]),
+        "opened_at": row["opened_at"],
+        "closed_at": row["closed_at"],
+        "note": row["note"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_pos_cash_movement(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "session_id": row["session_id"],
+        "movement_type": row["movement_type"],
+        "amount": float(row["amount"]),
+        "note": row["note"],
+        "created_at": row["created_at"],
+    }
+
+
+def row_to_product(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "category": row["category"],
+        "category_label": row["category_label"],
+        "name": row["name"],
+        "description": row["description"],
+        "price": row["price"],
+        "image_url": row["image_url"],
+        "sort_order": row["sort_order"],
+        "is_active": bool(row["is_active"]),
+    }
+
+
+def row_to_inventory_item(row: sqlite3.Row) -> dict:
+    quantity = float(row["quantity_on_hand"])
+    reserved_quantity = float(row["reserved_quantity"]) if "reserved_quantity" in row.keys() else 0
+    incoming_quantity = float(row["incoming_quantity"]) if "incoming_quantity" in row.keys() else 0
+    outgoing_quantity = float(row["outgoing_quantity"]) if "outgoing_quantity" in row.keys() else 0
+    available_quantity = quantity - reserved_quantity
+    forecasted_quantity = quantity + incoming_quantity - outgoing_quantity - reserved_quantity
+    reorder_point = float(row["reorder_point"])
+    par_level = float(row["par_level"])
+    unit_cost = float(row["unit_cost"])
+    if forecasted_quantity <= reorder_point:
+        status = "critical"
+    elif par_level and forecasted_quantity < par_level:
+        status = "low"
+    else:
+        status = "healthy"
+
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "category": row["category"],
+        "unit": row["unit"],
+        "quantity_on_hand": round(quantity, 3),
+        "available_quantity": round(available_quantity, 3),
+        "reserved_quantity": round(reserved_quantity, 3),
+        "incoming_quantity": round(incoming_quantity, 3),
+        "outgoing_quantity": round(outgoing_quantity, 3),
+        "forecasted_quantity": round(forecasted_quantity, 3),
+        "par_level": round(par_level, 3),
+        "reorder_point": round(reorder_point, 3),
+        "reorder_qty": round(float(row["reorder_qty"]), 3),
+        "unit_cost": round(unit_cost, 2),
+        "stock_value": round(quantity * unit_cost, 2),
+        "supplier": row["supplier"],
+        "storage_location": row["storage_location"],
+        "is_active": bool(row["is_active"]),
+        "status": status,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_recipe_ingredient(row: sqlite3.Row) -> dict:
+    return {
+        "product_id": row["product_id"],
+        "inventory_item_id": row["inventory_item_id"],
+        "inventory_item_name": row["inventory_item_name"],
+        "unit": row["unit"],
+        "quantity": round(float(row["quantity"]), 3),
+        "unit_cost": round(float(row["unit_cost"]), 2),
+        "line_cost": round(float(row["quantity"]) * float(row["unit_cost"]), 2),
+    }
+
+
+def row_to_inventory_movement(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "item_id": row["item_id"],
+        "item_name": row["item_name"] if "item_name" in row.keys() else row["item_id"],
+        "quantity_delta": round(float(row["quantity_delta"]), 3),
+        "balance_after": round(float(row["balance_after"]), 3),
+        "balance_before": round(float(row["balance_before"]), 3) if "balance_before" in row.keys() else 0,
+        "reason": row["reason"],
+        "reference": row["reference"],
+        "source_location_id": row["source_location_id"] if "source_location_id" in row.keys() else "",
+        "source_location_name": row["source_location_name"] if "source_location_name" in row.keys() else "",
+        "destination_location_id": row["destination_location_id"] if "destination_location_id" in row.keys() else "",
+        "destination_location_name": row["destination_location_name"] if "destination_location_name" in row.keys() else "",
+        "operation_type": row["operation_type"] if "operation_type" in row.keys() else "adjustment",
+        "state": row["state"] if "state" in row.keys() else "done",
+        "unit_cost": round(float(row["unit_cost"]), 2) if "unit_cost" in row.keys() else 0,
+        "value_delta": round(float(row["value_delta"]), 2) if "value_delta" in row.keys() else 0,
+        "created_at": row["created_at"],
+    }
+
+
+def row_to_stock_location(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "usage": row["usage"],
+        "parent_id": row["parent_id"],
+        "is_active": bool(row["is_active"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_stock_quant(row: sqlite3.Row) -> dict:
+    quantity = float(row["quantity"])
+    reserved = float(row["reserved_quantity"])
+    return {
+        "item_id": row["item_id"],
+        "item_name": row["item_name"] if "item_name" in row.keys() else row["item_id"],
+        "location_id": row["location_id"],
+        "location_name": row["location_name"] if "location_name" in row.keys() else row["location_id"],
+        "location_usage": row["location_usage"] if "location_usage" in row.keys() else "internal",
+        "quantity": round(quantity, 3),
+        "reserved_quantity": round(reserved, 3),
+        "available_quantity": round(quantity - reserved, 3),
+        "updated_at": row["updated_at"],
+    }
+
+
+def safe_json_list(value: str) -> list[str]:
+    try:
+        loaded = json.loads(value or "[]")
+        return loaded if isinstance(loaded, list) else []
+    except json.JSONDecodeError:
+        return []
+
+
+def row_to_department(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "code": row["code"],
+        "parent_id": row["parent_id"],
+        "manager_employee_id": row["manager_employee_id"],
+        "manager_name": row["manager_name"] if "manager_name" in row.keys() and row["manager_name"] else "",
+        "description": row["description"],
+        "is_active": bool(row["is_active"]),
+        "employee_count": int(row["employee_count"]) if "employee_count" in row.keys() else 0,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_employee(row: sqlite3.Row) -> dict:
+    first_name = row["first_name"]
+    middle_name = row["middle_name"]
+    last_name = row["last_name"]
+    full_name = " ".join(part for part in [first_name, middle_name, last_name] if part).strip()
+    return {
+        "id": row["id"],
+        "employee_id": row["employee_id"],
+        "first_name": first_name,
+        "middle_name": middle_name,
+        "last_name": last_name,
+        "full_name": full_name,
+        "preferred_name": row["preferred_name"],
+        "profile_photo": row["profile_photo"],
+        "gender": row["gender"],
+        "date_of_birth": row["date_of_birth"],
+        "nationality": row["nationality"],
+        "marital_status": row["marital_status"],
+        "work_email": row["work_email"],
+        "personal_email": row["personal_email"],
+        "work_phone": row["work_phone"],
+        "mobile_phone": row["mobile_phone"],
+        "emergency_contact": row["emergency_contact"],
+        "emergency_contact_relationship": row["emergency_contact_relationship"],
+        "employee_number": row["employee_number"],
+        "department_id": row["department_id"],
+        "department_name": row["department_name"] if "department_name" in row.keys() else "",
+        "position": row["position"],
+        "job_title": row["job_title"],
+        "manager_employee_id": row["manager_employee_id"],
+        "manager_name": row["manager_name"] if "manager_name" in row.keys() and row["manager_name"] else "",
+        "employment_type": row["employment_type"],
+        "employment_status": row["employment_status"],
+        "joining_date": row["joining_date"],
+        "probation_end_date": row["probation_end_date"],
+        "termination_date": row["termination_date"],
+        "work_location": row["work_location"],
+        "company": row["company"],
+        "branch": row["branch"],
+        "address": row["address"],
+        "city": row["city"],
+        "state": row["state"],
+        "country": row["country"],
+        "postal_code": row["postal_code"],
+        "national_id": row["national_id"],
+        "passport_number": row["passport_number"],
+        "tax_number": row["tax_number"],
+        "bank_name": row["bank_name"],
+        "account_number": row["account_number"],
+        "account_holder": row["account_holder"],
+        "payment_method": row["payment_method"],
+        "linked_user_account": row["linked_user_account"],
+        "roles": safe_json_list(row["roles_json"]),
+        "permissions": safe_json_list(row["permissions_json"]),
+        "is_active": bool(row["is_active"]),
+        "direct_reports": int(row["direct_reports"]) if "direct_reports" in row.keys() else 0,
+        "skill_count": int(row["skill_count"]) if "skill_count" in row.keys() else 0,
+        "document_count": int(row["document_count"]) if "document_count" in row.keys() else 0,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_employee_skill(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "employee_id": row["employee_id"],
+        "category": row["category"],
+        "skill_name": row["skill_name"],
+        "proficiency_level": row["proficiency_level"],
+        "experience_years": round(float(row["experience_years"]), 1),
+        "certification": row["certification"],
+        "expiration_date": row["expiration_date"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_employee_document(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "employee_id": row["employee_id"],
+        "document_type": row["document_type"],
+        "title": row["title"],
+        "file_name": row["file_name"],
+        "file_url": row["file_url"],
+        "version": row["version"],
+        "access_level": row["access_level"],
+        "uploaded_at": row["uploaded_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_user(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "email": row["email"],
+        "employee_id": row["employee_id"],
+        "employee_name": row["employee_name"] if "employee_name" in row.keys() and row["employee_name"] else "",
+        "is_active": bool(row["is_active"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "roles": safe_json_list(row["roles_json"]) if "roles_json" in row.keys() else [],
+        "permissions": safe_json_list(row["permissions_json"]) if "permissions_json" in row.keys() else [],
+        "scopes": safe_json_list(row["scopes_json"]) if "scopes_json" in row.keys() else [],
+    }
+
+
+def row_to_role(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "description": row["description"],
+        "level": row["level"],
+        "permissions": safe_json_list(row["permissions_json"]) if "permissions_json" in row.keys() else [],
+        "scopes": safe_json_list(row["scopes_json"]) if "scopes_json" in row.keys() else [],
+    }
+
+
+def row_to_permission(row: sqlite3.Row) -> dict:
+    return {"id": row["id"], "code": row["code"], "name": row["name"], "module": row["module"]}
+
+
+def row_to_scope(row: sqlite3.Row) -> dict:
+    return {"id": row["id"], "name": row["name"]}
+
+
+def row_to_audit_log(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "user_id": row["user_id"],
+        "action": row["action"],
+        "entity": row["entity"],
+        "entity_id": row["entity_id"],
+        "timestamp": row["timestamp"],
+        "old_values": json.loads(row["old_values"] or "{}"),
+        "new_values": json.loads(row["new_values"] or "{}"),
+    }
+
+
+def row_to_erp_record(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "module": row["module"],
+        "name": row["name"],
+        "status": row["status"],
+        "amount": float(row["amount"]),
+        "metadata": json.loads(row["metadata_json"] or "{}"),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def row_to_reservation(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "item_id": row["item_id"],
+        "item_name": row["item_name"] if "item_name" in row.keys() else row["item_id"],
+        "location_id": row["location_id"],
+        "location_name": row["location_name"] if "location_name" in row.keys() else row["location_id"],
+        "quantity": round(float(row["quantity"]), 3),
+        "reference": row["reference"],
+        "status": row["status"],
+        "expires_at": row["expires_at"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def save_order(tenant_id: str, order_record: dict):
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO orders (
+                tenant_id, id, table_number, waiter_name, items_json, status,
+                session_id, client_order_uid, order_ref, payment_method,
+                guest_count, order_discount, service_charge_rate, vat_rate,
+                priority, kitchen_station, source, fulfillment_type, notes,
+                metadata_json, finalized_at, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(tenant_id, id) DO UPDATE SET
+                table_number = excluded.table_number,
+                waiter_name = excluded.waiter_name,
+                items_json = excluded.items_json,
+                status = excluded.status,
+                session_id = excluded.session_id,
+                client_order_uid = excluded.client_order_uid,
+                order_ref = excluded.order_ref,
+                payment_method = excluded.payment_method,
+                guest_count = excluded.guest_count,
+                order_discount = excluded.order_discount,
+                service_charge_rate = excluded.service_charge_rate,
+                vat_rate = excluded.vat_rate,
+                priority = excluded.priority,
+                kitchen_station = excluded.kitchen_station,
+                source = excluded.source,
+                fulfillment_type = excluded.fulfillment_type,
+                notes = excluded.notes,
+                metadata_json = excluded.metadata_json,
+                finalized_at = excluded.finalized_at,
+                updated_at = excluded.updated_at
+            """,
+            (
+                tenant_id,
+                order_record["id"],
+                str(order_record["table_number"]),
+                order_record.get("waiter_name", "Unassigned"),
+                json.dumps(order_record["items"]),
+                order_record["status"],
+                order_record.get("session_id", ""),
+                order_record.get("client_order_uid", ""),
+                order_record.get("order_ref", ""),
+                order_record.get("payment_method", "Cash"),
+                int(order_record.get("guest_count", 1) or 1),
+                float(order_record.get("order_discount", 0) or 0),
+                float(order_record.get("service_charge_rate", 0) or 0),
+                float(order_record.get("vat_rate", 15) or 15),
+                order_record.get("priority", "normal"),
+                order_record.get("kitchen_station", "Main Kitchen"),
+                order_record.get("source", "pos"),
+                order_record.get("fulfillment_type", "dine_in"),
+                order_record.get("notes", ""),
+                json.dumps(order_record.get("metadata", {})),
+                order_record.get("finalized_at", ""),
+                order_record["created_at"],
+                order_record["updated_at"],
+            ),
+        )
+
+
+def seed_default_restaurant_tables(connection: sqlite3.Connection, tenant_id: str):
+    existing_count = connection.execute(
+        "SELECT COUNT(*) AS count FROM restaurant_tables WHERE tenant_id = ?",
+        (tenant_id,),
+    ).fetchone()["count"]
+    if existing_count:
+        return
+    timestamp = datetime.now(timezone.utc).isoformat()
+    rows = []
+    for number in range(1, 13):
+        rows.append((tenant_id, str(number), f"Table {number}", "Main Floor", "available", 4, 0, None, 0, "{}", timestamp, timestamp))
+    rows.append((tenant_id, "Walk-in", "Walk-in", "Counter", "available", 1, 0, None, 0, "{}", timestamp, timestamp))
+    connection.executemany(
+        """
+        INSERT INTO restaurant_tables (
+            tenant_id, id, name, zone, status, seats, guest_count,
+            current_order_id, estimated_wait_minutes, metadata_json, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        rows,
+    )
+
+
+def validate_payment_method(method: str) -> str:
+    for allowed_method in ALLOWED_PAYMENT_METHODS:
+        if allowed_method.lower() == (method or "").strip().lower():
+            return allowed_method
+    raise HTTPException(
+        status_code=422,
+        detail=f"Unsupported payment method. Allowed methods: {', '.join(ALLOWED_PAYMENT_METHODS)}",
+    )
+
+
+def list_order_payments(tenant_id: str, order_id: int) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM order_payments
+            WHERE tenant_id = ? AND order_id = ?
+            ORDER BY created_at ASC, id ASC
+            """,
+            (tenant_id, order_id),
+        ).fetchall()
+    return [row_to_payment(row) for row in rows]
+
+
+def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate) -> dict:
+    order_record = get_stored_order(tenant_id, order_id)
+    if order_record is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    method = validate_payment_method(payment.method)
+    adapter_result = PAYMENT_ADAPTERS[method].authorize(payment.amount, payment.reference, payment.metadata)
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute(
+            """
+            INSERT INTO order_payments (
+                tenant_id, order_id, method, amount, reference, status, metadata_json, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING *
+            """,
+            (
+                tenant_id,
+                order_id,
+                method,
+                payment.amount,
+                payment.reference,
+                adapter_result["status"],
+                json.dumps(adapter_result["metadata"]),
+                timestamp,
+            ),
+        ).fetchone()
+    return row_to_payment(row)
+
+
+def create_notification_record(tenant_id: str, notification: NotificationCreate) -> dict:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute(
+            """
+            INSERT INTO notifications (
+                tenant_id, module, title, message, severity, status, metadata_json, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'unread', ?, ?)
+            RETURNING *
+            """,
+            (
+                tenant_id,
+                notification.module,
+                notification.title,
+                notification.message,
+                notification.severity,
+                json.dumps(notification.metadata),
+                timestamp,
+            ),
+        ).fetchone()
+    return row_to_notification(row)
+
+
+def get_order_payment_summary(tenant_id: str, order_id: int) -> dict:
+    payments = list_order_payments(tenant_id, order_id)
+    paid = round(sum(payment["amount"] for payment in payments if payment["status"] in {"authorized", "captured"}), 2)
+    return {"payments": payments, "paid_total": paid}
+
+
+def list_restaurant_tables(tenant_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM restaurant_tables
+            WHERE tenant_id = ?
+            ORDER BY zone ASC, CASE WHEN id GLOB '[0-9]*' THEN CAST(id AS INTEGER) ELSE 9999 END ASC, id ASC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_restaurant_table(row) for row in rows]
+
+
+def upsert_restaurant_table(tenant_id: str, table: RestaurantTableUpsert) -> dict:
+    if table.status not in TABLE_STATUSES:
+        raise HTTPException(status_code=422, detail=f"Unsupported table status. Allowed statuses: {', '.join(sorted(TABLE_STATUSES))}")
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute(
+            """
+            INSERT INTO restaurant_tables (
+                tenant_id, id, name, zone, status, seats, guest_count,
+                current_order_id, estimated_wait_minutes, metadata_json, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(tenant_id, id) DO UPDATE SET
+                name = excluded.name,
+                zone = excluded.zone,
+                status = excluded.status,
+                seats = excluded.seats,
+                guest_count = excluded.guest_count,
+                current_order_id = excluded.current_order_id,
+                estimated_wait_minutes = excluded.estimated_wait_minutes,
+                metadata_json = excluded.metadata_json,
+                updated_at = excluded.updated_at
+            RETURNING *
+            """,
+            (
+                tenant_id,
+                table.id,
+                table.name,
+                table.zone,
+                table.status,
+                table.seats,
+                table.guest_count,
+                table.current_order_id,
+                table.estimated_wait_minutes,
+                json.dumps(table.metadata),
+                timestamp,
+                timestamp,
+            ),
+        ).fetchone()
+    return row_to_restaurant_table(row)
+
+
+def list_restaurant_reservations(tenant_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM restaurant_reservations
+            WHERE tenant_id = ?
+            ORDER BY reservation_time ASC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_restaurant_reservation(row) for row in rows]
+
+
+def create_restaurant_reservation(tenant_id: str, reservation: ReservationCreate) -> dict:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    reservation_id = reservation.id or f"res-{secrets.token_hex(5)}"
+    table_id = reservation.table_id
+    if not table_id:
+        tables = [table for table in list_restaurant_tables(tenant_id) if table["status"] == "available" and table["seats"] >= reservation.party_size]
+        table_id = tables[0]["id"] if tables else ""
+    with get_db_connection() as connection:
+        row = connection.execute(
+            """
+            INSERT INTO restaurant_reservations (
+                tenant_id, id, customer_name, phone, email, party_size,
+                reservation_time, status, table_id, deposit_amount, source,
+                notes, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING *
+            """,
+            (
+                tenant_id,
+                reservation_id,
+                reservation.customer_name,
+                reservation.phone,
+                reservation.email,
+                reservation.party_size,
+                reservation.reservation_time,
+                reservation.status,
+                table_id,
+                reservation.deposit_amount,
+                reservation.source,
+                reservation.notes,
+                timestamp,
+                timestamp,
+            ),
+        ).fetchone()
+        if table_id:
+            set_restaurant_table_state(connection, tenant_id, table_id, "reserved", reservation.party_size, None)
+    return row_to_restaurant_reservation(row)
+
+
+def list_notifications(tenant_id: str, unread_only: bool = False) -> list[dict]:
+    status_clause = "AND status = 'unread'" if unread_only else ""
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            f"""
+            SELECT * FROM notifications
+            WHERE tenant_id = ? {status_clause}
+            ORDER BY created_at DESC, id DESC
+            LIMIT 200
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_notification(row) for row in rows]
+
+
+def copy_order_with_updates(order: dict, **updates) -> dict:
+    copied = dict(order)
+    copied["metadata"] = dict(order.get("metadata", {}))
+    copied.update(updates)
+    copied["updated_at"] = datetime.now(timezone.utc).isoformat()
+    return copied
+
+
+def run_order_action(tenant_id: str, order_id: int, action: str, payload: OrderActionRequest) -> dict:
+    order = get_stored_order(tenant_id, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+    metadata = dict(order.get("metadata", {}))
+    metadata.setdefault("actions", []).append(
+        {
+            "action": action,
+            "reason": payload.reason,
+            "authorized_by": payload.authorized_by,
+            "created_at": timestamp,
+        }
+    )
+
+    if action == "hold":
+        updated = copy_order_with_updates(order, status=OrderStatus.held.value, metadata=metadata)
+        save_order(tenant_id, updated)
+        return updated
+
+    if action == "resume":
+        updated = copy_order_with_updates(order, status=OrderStatus.queued.value, metadata=metadata)
+        save_order(tenant_id, updated)
+        return updated
+
+    if action == "void":
+        if not payload.authorized_by:
+            raise HTTPException(status_code=403, detail="Void transaction requires authorization")
+        updated = copy_order_with_updates(order, status=OrderStatus.cancelled.value, metadata=metadata)
+        save_order(tenant_id, updated)
+        return updated
+
+    if action == "refund":
+        if payload.payment is None:
+            payload.payment = OrderPaymentCreate(method=order.get("payment_method", "Cash"), amount=calculate_order_total(order))
+        method = validate_payment_method(payload.payment.method)
+        refund_result = PAYMENT_ADAPTERS[method].refund(payload.payment.amount, payload.payment.reference, payload.payment.metadata)
+        metadata["refund"] = refund_result
+        updated = copy_order_with_updates(order, status=OrderStatus.refunded.value, metadata=metadata)
+        save_order(tenant_id, updated)
+        create_notification_record(
+            tenant_id,
+            NotificationCreate(
+                module="pos",
+                title=f"Refund processed for order #{order_id}",
+                severity="warning",
+                metadata={"order_id": order_id, "amount": payload.payment.amount, "method": method},
+            ),
+        )
+        return updated
+
+    if action == "transfer-table":
+        if not payload.table_number:
+            raise HTTPException(status_code=422, detail="Target table_number is required")
+        updated = copy_order_with_updates(order, table_number=payload.table_number, guest_count=payload.guest_count or order.get("guest_count", 1), metadata=metadata)
+        save_order(tenant_id, updated)
+        with get_db_connection() as connection:
+            set_restaurant_table_state(connection, tenant_id, str(order["table_number"]), "available", 0, None)
+            set_restaurant_table_state(connection, tenant_id, str(payload.table_number), "occupied", updated["guest_count"], order_id)
+        return updated
+
+    if action == "merge":
+        if payload.target_order_id is None:
+            raise HTTPException(status_code=422, detail="target_order_id is required")
+        target = get_stored_order(tenant_id, payload.target_order_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="Target order not found")
+        target_metadata = dict(target.get("metadata", {}))
+        target_metadata.setdefault("merged_order_ids", []).append(order_id)
+        updated_target = copy_order_with_updates(
+            target,
+            items=[*target["items"], *order["items"]],
+            guest_count=int(target.get("guest_count", 1)) + int(order.get("guest_count", 1)),
+            metadata=target_metadata,
+        )
+        save_order(tenant_id, updated_target)
+        save_order(tenant_id, copy_order_with_updates(order, status=OrderStatus.archived.value, metadata=metadata))
+        return updated_target
+
+    if action == "split":
+        indexes = sorted(set(payload.item_indexes))
+        if not indexes:
+            raise HTTPException(status_code=422, detail="item_indexes is required")
+        split_items = [item for index, item in enumerate(order["items"]) if index in indexes]
+        remaining_items = [item for index, item in enumerate(order["items"]) if index not in indexes]
+        if not split_items or not remaining_items:
+            raise HTTPException(status_code=422, detail="Split requires at least one item on each bill")
+        new_order_id = payload.target_order_id or int(datetime.now(timezone.utc).timestamp() * 1000)
+        new_order = copy_order_with_updates(
+            order,
+            id=new_order_id,
+            items=split_items,
+            order_ref=f"{order.get('order_ref')}-SPLIT",
+            client_order_uid="",
+            metadata={"split_from_order_id": order_id},
+            created_at=timestamp,
+        )
+        original = copy_order_with_updates(order, items=remaining_items, metadata=metadata)
+        save_order(tenant_id, original)
+        save_order(tenant_id, new_order)
+        return new_order
+
+    raise HTTPException(status_code=404, detail="Unsupported order action")
+
+
+def set_restaurant_table_state(
+    connection: sqlite3.Connection,
+    tenant_id: str,
+    table_id: str,
+    status: str,
+    guest_count: int = 0,
+    order_id: int | None = None,
+):
+    if not table_id:
+        return
+    normalized_status = status if status in TABLE_STATUSES else "available"
+    timestamp = datetime.now(timezone.utc).isoformat()
+    connection.execute(
+        """
+        INSERT INTO restaurant_tables (
+            tenant_id, id, name, zone, status, seats, guest_count,
+            current_order_id, estimated_wait_minutes, metadata_json, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(tenant_id, id) DO UPDATE SET
+            status = excluded.status,
+            guest_count = excluded.guest_count,
+            current_order_id = excluded.current_order_id,
+            updated_at = excluded.updated_at
+        """,
+        (
+            tenant_id,
+            table_id,
+            "Walk-in" if table_id == "Walk-in" else f"Table {table_id}",
+            "Counter" if table_id == "Walk-in" else "Main Floor",
+            normalized_status,
+            1 if table_id == "Walk-in" else 4,
+            guest_count,
+            order_id,
+            0,
+            "{}",
+            timestamp,
+            timestamp,
+        ),
+    )
+
+
+def list_stored_orders(tenant_id: str) -> List[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM orders
+            WHERE tenant_id = ?
+            ORDER BY created_at ASC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_order(row) for row in rows]
+
+
+def get_stored_order(tenant_id: str, order_id: int) -> dict | None:
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM orders WHERE tenant_id = ? AND id = ?",
+            (tenant_id, order_id),
+        ).fetchone()
+    return row_to_order(row) if row else None
+
+
+def get_order_by_client_uid(tenant_id: str, client_order_uid: str) -> dict | None:
+    if not client_order_uid:
+        return None
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM orders WHERE tenant_id = ? AND client_order_uid = ?",
+            (tenant_id, client_order_uid),
+        ).fetchone()
+    return row_to_order(row) if row else None
+
+
+def get_active_pos_session(tenant_id: str, cashier_name: str = "") -> dict | None:
+    params: list[Any] = [tenant_id, PosSessionStatus.active.value]
+    cashier_clause = ""
+    if cashier_name:
+        cashier_clause = "AND cashier_name = ?"
+        params.append(cashier_name)
+    with get_db_connection() as connection:
+        row = connection.execute(
+            f"""
+            SELECT * FROM pos_sessions
+            WHERE tenant_id = ? AND status = ? {cashier_clause}
+            ORDER BY opened_at DESC
+            LIMIT 1
+            """,
+            params,
+        ).fetchone()
+    return row_to_pos_session(row) if row else None
+
+
+def get_pos_session(tenant_id: str, session_id: str) -> dict | None:
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM pos_sessions WHERE tenant_id = ? AND id = ?",
+            (tenant_id, session_id),
+        ).fetchone()
+    return row_to_pos_session(row) if row else None
+
+
+def list_pos_sessions(tenant_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM pos_sessions
+            WHERE tenant_id = ?
+            ORDER BY opened_at DESC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_pos_session(row) for row in rows]
+
+
+def list_pos_cash_movements(tenant_id: str, session_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM pos_cash_movements
+            WHERE tenant_id = ? AND session_id = ?
+            ORDER BY created_at ASC, id ASC
+            """,
+            (tenant_id, session_id),
+        ).fetchall()
+    return [row_to_pos_cash_movement(row) for row in rows]
+
+
+def open_pos_session(tenant_id: str, payload: PosSessionOpen) -> dict:
+    cashier_name = payload.cashier_name.strip() or "Main Cashier"
+    active_session = get_active_pos_session(tenant_id, cashier_name)
+    if active_session:
+        return active_session
+    now = datetime.now(timezone.utc)
+    business_date = payload.business_date or now.date().isoformat()
+    session_id = f"POS-{business_date}-{slug_id(cashier_name.replace(' ', '-'))}-{now.strftime('%H%M%S')}"
+    record = {
+        "id": session_id,
+        "cashier_name": cashier_name,
+        "business_date": business_date,
+        "status": PosSessionStatus.active.value,
+        "opening_balance": payload.opening_balance,
+        "expected_cash": payload.opening_balance,
+        "counted_cash": 0,
+        "discrepancy": 0,
+        "opened_at": now.isoformat(),
+        "closed_at": "",
+        "note": "",
+        "created_at": now.isoformat(),
+        "updated_at": now.isoformat(),
+    }
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO pos_sessions (
+                tenant_id, id, cashier_name, business_date, status, opening_balance,
+                expected_cash, counted_cash, discrepancy, opened_at, closed_at, note,
+                created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                tenant_id,
+                record["id"],
+                record["cashier_name"],
+                record["business_date"],
+                record["status"],
+                record["opening_balance"],
+                record["expected_cash"],
+                record["counted_cash"],
+                record["discrepancy"],
+                record["opened_at"],
+                record["closed_at"],
+                record["note"],
+                record["created_at"],
+                record["updated_at"],
+            ),
+        )
+        log_audit(connection, tenant_id, cashier_name, "Open POS Session", "pos_sessions", session_id, {}, record)
+    return record
+
+
+def update_session_expected_cash(tenant_id: str, session_id: str, delta: float):
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            UPDATE pos_sessions
+            SET expected_cash = expected_cash + ?, updated_at = ?
+            WHERE tenant_id = ? AND id = ? AND status = ?
+            """,
+            (delta, datetime.now(timezone.utc).isoformat(), tenant_id, session_id, PosSessionStatus.active.value),
+        )
+
+
+def create_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate) -> dict:
+    session = get_pos_session(tenant_id, payload.session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="POS session not found")
+    if session["status"] != PosSessionStatus.active.value:
+        raise HTTPException(status_code=409, detail="Only active POS sessions can receive cash movements")
+
+    movement_type = payload.movement_type if payload.movement_type in {"cash_in", "cash_out"} else "cash_in"
+    signed_amount = abs(payload.amount) if movement_type == "cash_in" else -abs(payload.amount)
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO pos_cash_movements (
+                tenant_id, session_id, movement_type, amount, note, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                tenant_id,
+                payload.session_id,
+                movement_type,
+                signed_amount,
+                payload.note,
+                now,
+            ),
+        )
+        connection.execute(
+            """
+            UPDATE pos_sessions
+            SET expected_cash = expected_cash + ?, updated_at = ?
+            WHERE tenant_id = ? AND id = ?
+            """,
+            (signed_amount, now, tenant_id, payload.session_id),
+        )
+        movement_id = cursor.lastrowid
+        log_audit(
+            connection,
+            tenant_id,
+            session["cashier_name"],
+            "POS Cash Movement",
+            "pos_cash_movements",
+            str(movement_id),
+            {},
+            {"session_id": payload.session_id, "movement_type": movement_type, "amount": signed_amount, "note": payload.note},
+        )
+        row = connection.execute(
+            "SELECT * FROM pos_cash_movements WHERE tenant_id = ? AND id = ?",
+            (tenant_id, movement_id),
+        ).fetchone()
+    return row_to_pos_cash_movement(row)
+
+
+def close_pos_session(tenant_id: str, session_id: str, payload: PosSessionClose) -> dict | None:
+    existing = get_pos_session(tenant_id, session_id)
+    if existing is None:
+        return None
+    if existing["status"] != PosSessionStatus.active.value:
+        raise HTTPException(status_code=409, detail="Only active POS sessions can be closed")
+    now = datetime.now(timezone.utc).isoformat()
+    expected_cash = calculate_session_expected_cash(tenant_id, existing)
+    discrepancy = round(payload.counted_cash - expected_cash, 2)
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            UPDATE pos_sessions
+            SET status = ?, expected_cash = ?, counted_cash = ?, discrepancy = ?, closed_at = ?, note = ?, updated_at = ?
+            WHERE tenant_id = ? AND id = ?
+            """,
+            (
+                PosSessionStatus.closed.value,
+                expected_cash,
+                payload.counted_cash,
+                discrepancy,
+                now,
+                payload.note,
+                now,
+                tenant_id,
+                session_id,
+            ),
+        )
+        log_audit(connection, tenant_id, existing["cashier_name"], "Close POS Session", "pos_sessions", session_id, existing, {"expected_cash": expected_cash, "counted_cash": payload.counted_cash, "discrepancy": discrepancy})
+    return get_pos_session(tenant_id, session_id)
+
+
+def record_pos_sync_event(
+    tenant_id: str,
+    client_uid: str,
+    entity: str,
+    payload: dict,
+    status: SyncStatus,
+    entity_id: str = "",
+    error: str = "",
+):
+    if not client_uid:
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO pos_sync_events (
+                tenant_id, client_uid, entity, entity_id, status, attempts,
+                payload_json, error, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+            ON CONFLICT(tenant_id, client_uid) DO UPDATE SET
+                entity_id = excluded.entity_id,
+                status = excluded.status,
+                attempts = pos_sync_events.attempts + 1,
+                payload_json = excluded.payload_json,
+                error = excluded.error,
+                updated_at = excluded.updated_at
+            """,
+            (
+                tenant_id,
+                client_uid,
+                entity,
+                entity_id,
+                status.value,
+                json.dumps(payload),
+                error,
+                now,
+                now,
+            ),
+        )
+
+
+def list_pos_sync_events(tenant_id: str, limit: int = 50) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM pos_sync_events
+            WHERE tenant_id = ?
+            ORDER BY updated_at DESC, id DESC
+            LIMIT ?
+            """,
+            (tenant_id, limit),
+        ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "client_uid": row["client_uid"],
+            "entity": row["entity"],
+            "entity_id": row["entity_id"],
+            "status": row["status"],
+            "attempts": row["attempts"],
+            "payload": json.loads(row["payload_json"]),
+            "error": row["error"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+        for row in rows
+    ]
+
+
+def set_stored_order_status(tenant_id: str, order_id: int, status: OrderStatus) -> dict | None:
+    updated_at = datetime.now(timezone.utc).isoformat()
+    order_record = get_stored_order(tenant_id, order_id)
+    if order_record is None:
+        return None
+
+    if status == OrderStatus.ready:
+        order_record["items"] = [
+            {**item, "status": ItemStatus.ready.value}
+            for item in order_record["items"]
+        ]
+    elif status == OrderStatus.completed:
+        order_record["items"] = [
+            {**item, "status": ItemStatus.completed.value}
+            for item in order_record["items"]
+        ]
+
+    with get_db_connection() as connection:
+        cursor = connection.execute(
+            """
+            UPDATE orders
+            SET status = ?, items_json = ?, updated_at = ?
+            WHERE tenant_id = ? AND id = ?
+            """,
+            (status.value, json.dumps(order_record["items"]), updated_at, tenant_id, order_id),
+        )
+        if cursor.rowcount == 0:
+            return None
+
+    return get_stored_order(tenant_id, order_id)
+
+
+def set_stored_order_item_status(
+    tenant_id: str,
+    order_id: int,
+    item_index: int,
+    status: ItemStatus,
+) -> dict | None:
+    order_record = get_stored_order(tenant_id, order_id)
+    if order_record is None:
+        return None
+    if item_index < 0 or item_index >= len(order_record["items"]):
+        raise HTTPException(status_code=404, detail="Order item not found")
+
+    order_record["items"][item_index]["status"] = status.value
+    item_statuses = {item.get("status", ItemStatus.queued.value) for item in order_record["items"]}
+    if item_statuses == {ItemStatus.completed.value}:
+        order_record["status"] = OrderStatus.completed.value
+    elif item_statuses.issubset({ItemStatus.ready.value, ItemStatus.completed.value}):
+        order_record["status"] = OrderStatus.ready.value
+    else:
+        order_record["status"] = OrderStatus.queued.value
+
+    updated_at = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            UPDATE orders
+            SET items_json = ?, status = ?, updated_at = ?
+            WHERE tenant_id = ? AND id = ?
+            """,
+            (
+                json.dumps(order_record["items"]),
+                order_record["status"],
+                updated_at,
+                tenant_id,
+                order_id,
+            ),
+        )
+
+    return get_stored_order(tenant_id, order_id)
+
+
+def list_products(tenant_id: str, include_inactive: bool = False) -> List[dict]:
+    with get_db_connection() as connection:
+        active_clause = "" if include_inactive else "AND is_active = 1"
+        rows = connection.execute(
+            f"""
+            SELECT * FROM products
+            WHERE tenant_id = ? {active_clause}
+            ORDER BY sort_order ASC, name ASC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_product(row) for row in rows]
+
+
+def get_product(tenant_id: str, product_id: str) -> dict | None:
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM products WHERE tenant_id = ? AND id = ?",
+            (tenant_id, product_id),
+        ).fetchone()
+    return row_to_product(row) if row else None
+
+
+def create_stored_product(tenant_id: str, product: ProductCreate) -> dict:
+    product_payload = product.model_dump()
+    with get_db_connection() as connection:
+        try:
+            connection.execute(
+                """
+                INSERT INTO products (
+                    tenant_id, id, category, category_label, name, description,
+                    price, image_url, sort_order, is_active
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tenant_id,
+                    product_payload["id"],
+                    product_payload["category"],
+                    product_payload["category_label"],
+                    product_payload["name"],
+                    product_payload["description"],
+                    product_payload["price"],
+                    product_payload["image_url"],
+                    product_payload["sort_order"],
+                    1 if product_payload["is_active"] else 0,
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Product ID already exists") from exc
+
+    return get_product(tenant_id, product_payload["id"])
+
+
+def update_stored_product(tenant_id: str, product_id: str, product_update: ProductUpdate) -> dict | None:
+    existing_product = get_product(tenant_id, product_id)
+    if existing_product is None:
+        return None
+
+    updates = product_update.model_dump(exclude_unset=True)
+    if not updates:
+        return existing_product
+
+    assignments = []
+    values = []
+    for key, value in updates.items():
+        assignments.append(f"{key} = ?")
+        if key == "is_active":
+            values.append(1 if value else 0)
+        else:
+            values.append(value)
+
+    values.extend([tenant_id, product_id])
+    with get_db_connection() as connection:
+        connection.execute(
+            f"""
+            UPDATE products
+            SET {", ".join(assignments)}
+            WHERE tenant_id = ? AND id = ?
+            """,
+            values,
+        )
+
+    return get_product(tenant_id, product_id)
+
+
+def list_inventory_items(tenant_id: str, include_inactive: bool = False) -> list[dict]:
+    with get_db_connection() as connection:
+        active_clause = "" if include_inactive else "AND item.is_active = 1"
+        rows = connection.execute(
+            f"""
+            SELECT
+                item.*,
+                COALESCE(SUM(
+                    CASE WHEN location.usage = 'internal' THEN quant.quantity ELSE 0 END
+                ), item.quantity_on_hand) AS quantity_on_hand,
+                COALESCE(SUM(
+                    CASE WHEN location.usage = 'internal' THEN quant.reserved_quantity ELSE 0 END
+                ), 0) AS reserved_quantity,
+                0 AS incoming_quantity,
+                0 AS outgoing_quantity
+            FROM inventory_items item
+            LEFT JOIN stock_quants quant
+                ON quant.tenant_id = item.tenant_id
+                AND quant.item_id = item.id
+            LEFT JOIN stock_locations location
+                ON location.tenant_id = quant.tenant_id
+                AND location.id = quant.location_id
+            WHERE item.tenant_id = ? {active_clause}
+            GROUP BY item.tenant_id, item.id
+            ORDER BY
+                CASE
+                    WHEN (
+                        COALESCE(SUM(CASE WHEN location.usage = 'internal' THEN quant.quantity ELSE 0 END), item.quantity_on_hand)
+                        - COALESCE(SUM(CASE WHEN location.usage = 'internal' THEN quant.reserved_quantity ELSE 0 END), 0)
+                    ) <= item.reorder_point THEN 0
+                    WHEN item.par_level > 0 AND (
+                        COALESCE(SUM(CASE WHEN location.usage = 'internal' THEN quant.quantity ELSE 0 END), item.quantity_on_hand)
+                        - COALESCE(SUM(CASE WHEN location.usage = 'internal' THEN quant.reserved_quantity ELSE 0 END), 0)
+                    ) < item.par_level THEN 1
+                    ELSE 2
+                END,
+                item.category ASC,
+                item.name ASC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_inventory_item(row) for row in rows]
+
+
+def get_inventory_item(tenant_id: str, item_id: str) -> dict | None:
+    with get_db_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT
+                item.*,
+                COALESCE(SUM(
+                    CASE WHEN location.usage = 'internal' THEN quant.quantity ELSE 0 END
+                ), item.quantity_on_hand) AS quantity_on_hand,
+                COALESCE(SUM(
+                    CASE WHEN location.usage = 'internal' THEN quant.reserved_quantity ELSE 0 END
+                ), 0) AS reserved_quantity,
+                0 AS incoming_quantity,
+                0 AS outgoing_quantity
+            FROM inventory_items item
+            LEFT JOIN stock_quants quant
+                ON quant.tenant_id = item.tenant_id
+                AND quant.item_id = item.id
+            LEFT JOIN stock_locations location
+                ON location.tenant_id = quant.tenant_id
+                AND location.id = quant.location_id
+            WHERE item.tenant_id = ? AND item.id = ?
+            GROUP BY item.tenant_id, item.id
+            """,
+            (tenant_id, item_id),
+        ).fetchone()
+    return row_to_inventory_item(row) if row else None
+
+
+def create_inventory_item(tenant_id: str, item: InventoryItemCreate) -> dict:
+    payload = item.model_dump()
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        try:
+            connection.execute(
+                """
+                INSERT INTO inventory_items (
+                    tenant_id, id, name, category, unit, quantity_on_hand, par_level,
+                    reorder_point, reorder_qty, unit_cost, supplier, storage_location,
+                    is_active, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tenant_id,
+                    payload["id"],
+                    payload["name"],
+                    payload["category"],
+                    payload["unit"],
+                    payload["quantity_on_hand"],
+                    payload["par_level"],
+                    payload["reorder_point"],
+                    payload["reorder_qty"],
+                    payload["unit_cost"],
+                    payload["supplier"],
+                    payload["storage_location"],
+                    1 if payload["is_active"] else 0,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+            connection.execute(
+                """
+                INSERT INTO stock_quants (
+                    tenant_id, item_id, location_id, quantity, reserved_quantity, updated_at
+                )
+                VALUES (?, ?, 'stock', 0, 0, ?)
+                """,
+                (
+                    tenant_id,
+                    payload["id"],
+                    timestamp,
+                ),
+            )
+            apply_stock_move(
+                connection,
+                tenant_id,
+                payload["id"],
+                payload["quantity_on_hand"],
+                "vendor",
+                "stock",
+                "Opening balance",
+                "item-created",
+                "receipt",
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Inventory item ID already exists") from exc
+
+    return get_inventory_item(tenant_id, payload["id"])
+
+
+def update_inventory_item(tenant_id: str, item_id: str, item_update: InventoryItemUpdate) -> dict | None:
+    existing_item = get_inventory_item(tenant_id, item_id)
+    if existing_item is None:
+        return None
+
+    updates = item_update.model_dump(exclude_unset=True)
+    if not updates:
+        return existing_item
+
+    assignments = []
+    values = []
+    for key, value in updates.items():
+        assignments.append(f"{key} = ?")
+        values.append(1 if key == "is_active" and value else 0 if key == "is_active" else value)
+
+    assignments.append("updated_at = ?")
+    values.append(datetime.now(timezone.utc).isoformat())
+    values.extend([tenant_id, item_id])
+
+    with get_db_connection() as connection:
+        connection.execute(
+            f"""
+            UPDATE inventory_items
+            SET {", ".join(assignments)}
+            WHERE tenant_id = ? AND id = ?
+            """,
+            values,
+        )
+
+    return get_inventory_item(tenant_id, item_id)
+
+
+def apply_inventory_adjustment(
+    connection: sqlite3.Connection,
+    tenant_id: str,
+    item_id: str,
+    quantity_delta: float,
+    reason: str,
+    reference: str = "",
+    location_id: str = "stock",
+) -> dict:
+    if quantity_delta >= 0:
+        return apply_stock_move(
+            connection,
+            tenant_id,
+            item_id,
+            quantity_delta,
+            "inventory-adjustment",
+            location_id,
+            reason,
+            reference,
+            "adjustment",
+        )
+    return apply_stock_move(
+        connection,
+        tenant_id,
+        item_id,
+        abs(quantity_delta),
+        location_id,
+        "inventory-adjustment",
+        reason,
+        reference,
+        "adjustment",
+    )
+
+
+def create_inventory_adjustment(tenant_id: str, adjustment: InventoryAdjustment) -> dict:
+    with get_db_connection() as connection:
+        movement = apply_inventory_adjustment(
+            connection,
+            tenant_id,
+            adjustment.item_id,
+            adjustment.quantity_delta,
+            adjustment.reason,
+            adjustment.reference,
+            adjustment.location_id,
+        )
+    return movement
+
+
+def get_location(connection: sqlite3.Connection, tenant_id: str, location_id: str) -> sqlite3.Row:
+    row = connection.execute(
+        "SELECT * FROM stock_locations WHERE tenant_id = ? AND id = ?",
+        (tenant_id, location_id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Stock location not found: {location_id}")
+    return row
+
+
+def get_or_create_quant(
+    connection: sqlite3.Connection,
+    tenant_id: str,
+    item_id: str,
+    location_id: str,
+) -> sqlite3.Row:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    connection.execute(
+        """
+        INSERT INTO stock_quants (
+            tenant_id, item_id, location_id, quantity, reserved_quantity, updated_at
+        )
+        VALUES (?, ?, ?, 0, 0, ?)
+        ON CONFLICT(tenant_id, item_id, location_id) DO NOTHING
+        """,
+        (tenant_id, item_id, location_id, timestamp),
+    )
+    return connection.execute(
+        """
+        SELECT * FROM stock_quants
+        WHERE tenant_id = ? AND item_id = ? AND location_id = ?
+        """,
+        (tenant_id, item_id, location_id),
+    ).fetchone()
+
+
+def sync_inventory_item_quantity(
+    connection: sqlite3.Connection,
+    tenant_id: str,
+    item_id: str,
+):
+    timestamp = datetime.now(timezone.utc).isoformat()
+    row = connection.execute(
+        """
+        SELECT COALESCE(SUM(quant.quantity), 0) AS quantity_on_hand
+        FROM stock_quants quant
+        JOIN stock_locations location
+            ON location.tenant_id = quant.tenant_id
+            AND location.id = quant.location_id
+        WHERE quant.tenant_id = ?
+            AND quant.item_id = ?
+            AND location.usage = 'internal'
+        """,
+        (tenant_id, item_id),
+    ).fetchone()
+    connection.execute(
+        """
+        UPDATE inventory_items
+        SET quantity_on_hand = ?, updated_at = ?
+        WHERE tenant_id = ? AND id = ?
+        """,
+        (round(float(row["quantity_on_hand"]), 3), timestamp, tenant_id, item_id),
+    )
+
+
+def get_internal_balance(
+    connection: sqlite3.Connection,
+    tenant_id: str,
+    item_id: str,
+) -> float:
+    row = connection.execute(
+        """
+        SELECT COALESCE(SUM(quant.quantity), 0) AS quantity_on_hand
+        FROM stock_quants quant
+        JOIN stock_locations location
+            ON location.tenant_id = quant.tenant_id
+            AND location.id = quant.location_id
+        WHERE quant.tenant_id = ?
+            AND quant.item_id = ?
+            AND location.usage = 'internal'
+        """,
+        (tenant_id, item_id),
+    ).fetchone()
+    return round(float(row["quantity_on_hand"]), 3)
+
+
+def apply_stock_move(
+    connection: sqlite3.Connection,
+    tenant_id: str,
+    item_id: str,
+    quantity: float,
+    source_location_id: str,
+    destination_location_id: str,
+    reason: str,
+    reference: str = "",
+    operation_type: str = "internal",
+) -> dict:
+    if quantity <= 0:
+        raise HTTPException(status_code=400, detail="Move quantity must be greater than zero")
+
+    item = connection.execute(
+        "SELECT * FROM inventory_items WHERE tenant_id = ? AND id = ?",
+        (tenant_id, item_id),
+    ).fetchone()
+    if item is None:
+        raise HTTPException(status_code=404, detail=f"Inventory item not found: {item_id}")
+
+    source = get_location(connection, tenant_id, source_location_id)
+    destination = get_location(connection, tenant_id, destination_location_id)
+    source_quant = get_or_create_quant(connection, tenant_id, item_id, source_location_id)
+    destination_quant = get_or_create_quant(connection, tenant_id, item_id, destination_location_id)
+
+    timestamp = datetime.now(timezone.utc).isoformat()
+    balance_before = get_internal_balance(connection, tenant_id, item_id)
+
+    source_after = round(float(source_quant["quantity"]) - quantity, 3)
+    destination_after = round(float(destination_quant["quantity"]) + quantity, 3)
+    connection.execute(
+        """
+        UPDATE stock_quants
+        SET quantity = ?, updated_at = ?
+        WHERE tenant_id = ? AND item_id = ? AND location_id = ?
+        """,
+        (source_after, timestamp, tenant_id, item_id, source_location_id),
+    )
+    connection.execute(
+        """
+        UPDATE stock_quants
+        SET quantity = ?, updated_at = ?
+        WHERE tenant_id = ? AND item_id = ? AND location_id = ?
+        """,
+        (destination_after, timestamp, tenant_id, item_id, destination_location_id),
+    )
+
+    source_internal = source["usage"] == "internal"
+    destination_internal = destination["usage"] == "internal"
+    if source_internal and not destination_internal:
+        quantity_delta = -quantity
+    elif destination_internal and not source_internal:
+        quantity_delta = quantity
+    else:
+        quantity_delta = 0
+
+    sync_inventory_item_quantity(connection, tenant_id, item_id)
+    balance_after = get_internal_balance(connection, tenant_id, item_id)
+    unit_cost = float(item["unit_cost"])
+    movement = connection.execute(
+        """
+        INSERT INTO inventory_movements (
+            tenant_id, item_id, quantity_delta, balance_before, balance_after,
+            reason, reference, source_location_id, destination_location_id,
+            operation_type, state, unit_cost, value_delta, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'done', ?, ?, ?)
+        RETURNING *
+        """,
+        (
+            tenant_id,
+            item_id,
+            round(quantity_delta, 3),
+            balance_before,
+            balance_after,
+            reason,
+            reference,
+            source_location_id,
+            destination_location_id,
+            operation_type,
+            unit_cost,
+            round(quantity_delta * unit_cost, 2),
+            timestamp,
+        ),
+    ).fetchone()
+    return row_to_inventory_movement(movement)
+
+
+def create_stock_transfer(tenant_id: str, transfer: StockTransferCreate) -> list[dict]:
+    movements = []
+    with get_db_connection() as connection:
+        for line in transfer.lines:
+            movements.append(
+                apply_stock_move(
+                    connection,
+                    tenant_id,
+                    line.item_id,
+                    line.quantity,
+                    transfer.source_location_id,
+                    transfer.destination_location_id,
+                    transfer.reason,
+                    transfer.reference,
+                    "internal",
+                )
+            )
+    return movements
+
+
+def list_stock_locations(tenant_id: str, include_inactive: bool = False) -> list[dict]:
+    with get_db_connection() as connection:
+        active_clause = "" if include_inactive else "AND is_active = 1"
+        rows = connection.execute(
+            f"""
+            SELECT * FROM stock_locations
+            WHERE tenant_id = ? {active_clause}
+            ORDER BY
+                CASE usage
+                    WHEN 'internal' THEN 0
+                    WHEN 'supplier' THEN 1
+                    WHEN 'customer' THEN 2
+                    WHEN 'inventory' THEN 3
+                    WHEN 'scrap' THEN 4
+                    ELSE 5
+                END,
+                name ASC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_stock_location(row) for row in rows]
+
+
+def create_stock_location(tenant_id: str, location: StockLocationCreate) -> dict:
+    payload = location.model_dump()
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        try:
+            connection.execute(
+                """
+                INSERT INTO stock_locations (
+                    tenant_id, id, name, usage, parent_id, is_active, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tenant_id,
+                    payload["id"],
+                    payload["name"],
+                    payload["usage"],
+                    payload["parent_id"],
+                    1 if payload["is_active"] else 0,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Stock location ID already exists") from exc
+        row = connection.execute(
+            "SELECT * FROM stock_locations WHERE tenant_id = ? AND id = ?",
+            (tenant_id, payload["id"]),
+        ).fetchone()
+    return row_to_stock_location(row)
+
+
+def list_stock_quants(tenant_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT
+                quant.*,
+                item.name AS item_name,
+                location.name AS location_name,
+                location.usage AS location_usage
+            FROM stock_quants quant
+            JOIN inventory_items item
+                ON item.tenant_id = quant.tenant_id
+                AND item.id = quant.item_id
+            JOIN stock_locations location
+                ON location.tenant_id = quant.tenant_id
+                AND location.id = quant.location_id
+            WHERE quant.tenant_id = ?
+            ORDER BY location.name ASC, item.name ASC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_stock_quant(row) for row in rows]
+
+
+def create_stock_reservation(tenant_id: str, reservation: StockReservationCreate) -> dict:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        item = connection.execute(
+            "SELECT 1 FROM inventory_items WHERE tenant_id = ? AND id = ?",
+            (tenant_id, reservation.item_id),
+        ).fetchone()
+        if item is None:
+            raise HTTPException(status_code=404, detail="Inventory item not found")
+        get_location(connection, tenant_id, reservation.source_location_id)
+        quant = get_or_create_quant(
+            connection,
+            tenant_id,
+            reservation.item_id,
+            reservation.source_location_id,
+        )
+        available_quantity = float(quant["quantity"]) - float(quant["reserved_quantity"])
+        if reservation.quantity > available_quantity:
+            raise HTTPException(status_code=409, detail="Not enough available stock to reserve")
+
+        new_reserved = round(float(quant["reserved_quantity"]) + reservation.quantity, 3)
+        connection.execute(
+            """
+            UPDATE stock_quants
+            SET reserved_quantity = ?, updated_at = ?
+            WHERE tenant_id = ? AND item_id = ? AND location_id = ?
+            """,
+            (
+                new_reserved,
+                timestamp,
+                tenant_id,
+                reservation.item_id,
+                reservation.source_location_id,
+            ),
+        )
+        row = connection.execute(
+            """
+            INSERT INTO stock_reservations (
+                tenant_id, item_id, location_id, quantity, reference,
+                status, expires_at, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)
+            RETURNING *
+            """,
+            (
+                tenant_id,
+                reservation.item_id,
+                reservation.source_location_id,
+                reservation.quantity,
+                reservation.reference,
+                reservation.expires_at,
+                timestamp,
+                timestamp,
+            ),
+        ).fetchone()
+        enriched = connection.execute(
+            """
+            SELECT reservation.*, item.name AS item_name, location.name AS location_name
+            FROM stock_reservations reservation
+            JOIN inventory_items item
+                ON item.tenant_id = reservation.tenant_id
+                AND item.id = reservation.item_id
+            JOIN stock_locations location
+                ON location.tenant_id = reservation.tenant_id
+                AND location.id = reservation.location_id
+            WHERE reservation.tenant_id = ? AND reservation.id = ?
+            """,
+            (tenant_id, row["id"]),
+        ).fetchone()
+    return row_to_reservation(enriched)
+
+
+def release_stock_reservation(tenant_id: str, reservation_id: int) -> dict | None:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM stock_reservations WHERE tenant_id = ? AND id = ?",
+            (tenant_id, reservation_id),
+        ).fetchone()
+        if row is None:
+            return None
+        if row["status"] != "active":
+            return row_to_reservation(row)
+
+        quant = get_or_create_quant(connection, tenant_id, row["item_id"], row["location_id"])
+        new_reserved = max(0, round(float(quant["reserved_quantity"]) - float(row["quantity"]), 3))
+        connection.execute(
+            """
+            UPDATE stock_quants
+            SET reserved_quantity = ?, updated_at = ?
+            WHERE tenant_id = ? AND item_id = ? AND location_id = ?
+            """,
+            (new_reserved, timestamp, tenant_id, row["item_id"], row["location_id"]),
+        )
+        connection.execute(
+            """
+            UPDATE stock_reservations
+            SET status = 'released', updated_at = ?
+            WHERE tenant_id = ? AND id = ?
+            """,
+            (timestamp, tenant_id, reservation_id),
+        )
+        enriched = connection.execute(
+            """
+            SELECT reservation.*, item.name AS item_name, location.name AS location_name
+            FROM stock_reservations reservation
+            JOIN inventory_items item
+                ON item.tenant_id = reservation.tenant_id
+                AND item.id = reservation.item_id
+            JOIN stock_locations location
+                ON location.tenant_id = reservation.tenant_id
+                AND location.id = reservation.location_id
+            WHERE reservation.tenant_id = ? AND reservation.id = ?
+            """,
+            (tenant_id, reservation_id),
+        ).fetchone()
+    return row_to_reservation(enriched)
+
+
+def list_stock_reservations(tenant_id: str, active_only: bool = True) -> list[dict]:
+    status_clause = "AND reservation.status = 'active'" if active_only else ""
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            f"""
+            SELECT reservation.*, item.name AS item_name, location.name AS location_name
+            FROM stock_reservations reservation
+            JOIN inventory_items item
+                ON item.tenant_id = reservation.tenant_id
+                AND item.id = reservation.item_id
+            JOIN stock_locations location
+                ON location.tenant_id = reservation.tenant_id
+                AND location.id = reservation.location_id
+            WHERE reservation.tenant_id = ? {status_clause}
+            ORDER BY reservation.created_at DESC, reservation.id DESC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_reservation(row) for row in rows]
+
+
+ERP_MODULES = {"accounting", "customers", "suppliers", "purchasing", "reports"}
+
+
+def validate_erp_module(module: str):
+    if module not in ERP_MODULES:
+        raise HTTPException(status_code=404, detail="ERP module not found")
+
+
+def list_erp_records(tenant_id: str, module: str, search: str = "") -> list[dict]:
+    validate_erp_module(module)
+    search_clause = ""
+    params: list[Any] = [tenant_id, module]
+    if search:
+        search_clause = "AND (LOWER(name) LIKE ? OR LOWER(status) LIKE ? OR LOWER(metadata_json) LIKE ?)"
+        pattern = f"%{search.lower()}%"
+        params.extend([pattern, pattern, pattern])
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            f"""
+            SELECT * FROM erp_records
+            WHERE tenant_id = ? AND module = ? {search_clause}
+            ORDER BY updated_at DESC, name ASC
+            """,
+            params,
+        ).fetchall()
+    return [row_to_erp_record(row) for row in rows]
+
+
+def get_erp_record(tenant_id: str, module: str, record_id: str) -> dict | None:
+    validate_erp_module(module)
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM erp_records WHERE tenant_id = ? AND module = ? AND id = ?",
+            (tenant_id, module, record_id),
+        ).fetchone()
+    return row_to_erp_record(row) if row else None
+
+
+def create_erp_record(tenant_id: str, module: str, record: ErpRecordCreate) -> dict:
+    validate_erp_module(module)
+    timestamp = datetime.now(timezone.utc).isoformat()
+    record_id = record.id.strip() or slug_id(record.name)
+    with get_db_connection() as connection:
+        try:
+            connection.execute(
+                """
+                INSERT INTO erp_records (
+                    tenant_id, module, id, name, status, amount, metadata_json, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tenant_id,
+                    module,
+                    record_id,
+                    record.name,
+                    record.status,
+                    record.amount,
+                    json.dumps(record.metadata),
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Record ID already exists") from exc
+        row = connection.execute(
+            "SELECT * FROM erp_records WHERE tenant_id = ? AND module = ? AND id = ?",
+            (tenant_id, module, record_id),
+        ).fetchone()
+    return row_to_erp_record(row)
+
+
+def update_erp_record(tenant_id: str, module: str, record_id: str, update: ErpRecordUpdate) -> dict | None:
+    validate_erp_module(module)
+    updates = update.model_dump(exclude_unset=True)
+    if not updates:
+        return get_erp_record(tenant_id, module, record_id)
+    timestamp = datetime.now(timezone.utc).isoformat()
+    column_map = {"metadata": "metadata_json"}
+    assignments = []
+    values: list[Any] = []
+    for key, value in updates.items():
+        column = column_map.get(key, key)
+        assignments.append(f"{column} = ?")
+        values.append(json.dumps(value) if key == "metadata" else value)
+    assignments.append("updated_at = ?")
+    values.append(timestamp)
+    values.extend([tenant_id, module, record_id])
+    with get_db_connection() as connection:
+        cursor = connection.execute(
+            f"""
+            UPDATE erp_records
+            SET {', '.join(assignments)}
+            WHERE tenant_id = ? AND module = ? AND id = ?
+            """,
+            values,
+        )
+        if cursor.rowcount == 0:
+            return None
+        row = connection.execute(
+            "SELECT * FROM erp_records WHERE tenant_id = ? AND module = ? AND id = ?",
+            (tenant_id, module, record_id),
+        ).fetchone()
+    return row_to_erp_record(row)
+
+
+def delete_erp_record(tenant_id: str, module: str, record_id: str) -> bool:
+    validate_erp_module(module)
+    with get_db_connection() as connection:
+        cursor = connection.execute(
+            "DELETE FROM erp_records WHERE tenant_id = ? AND module = ? AND id = ?",
+            (tenant_id, module, record_id),
+        )
+    return cursor.rowcount > 0
+
+
+def build_erp_module_report(tenant_id: str, module: str) -> dict:
+    records = list_erp_records(tenant_id, module)
+    total_amount = round(sum(float(record["amount"]) for record in records), 2)
+    status_counts: dict[str, int] = {}
+    for record in records:
+        status_counts[record["status"]] = status_counts.get(record["status"], 0) + 1
+    return {
+        "module": module,
+        "summary": {
+            "record_count": len(records),
+            "total_amount": total_amount,
+            "active_count": status_counts.get("active", 0),
+            "status_counts": status_counts,
+        },
+        "records": records[:25],
+    }
+
+
+def build_reorder_suggestions(items: list[dict]) -> list[dict]:
+    suggestions = []
+    for item in items:
+        if not item["is_active"]:
+            continue
+        forecasted = float(item["forecasted_quantity"])
+        reorder_point = float(item["reorder_point"])
+        par_level = float(item["par_level"])
+        reorder_qty = float(item["reorder_qty"])
+        if forecasted > reorder_point:
+            continue
+        target_quantity = par_level if par_level > reorder_point else reorder_point + reorder_qty
+        suggested_qty = max(reorder_qty, target_quantity - forecasted)
+        suggestions.append(
+            {
+                "item_id": item["id"],
+                "item_name": item["name"],
+                "supplier": item["supplier"],
+                "unit": item["unit"],
+                "forecasted_quantity": round(forecasted, 3),
+                "reorder_point": round(reorder_point, 3),
+                "suggested_quantity": round(suggested_qty, 3),
+                "estimated_cost": round(suggested_qty * float(item["unit_cost"]), 2),
+                "urgency": item["status"],
+            }
+        )
+    return sorted(
+        suggestions,
+        key=lambda item: (0 if item["urgency"] == "critical" else 1, item["supplier"], item["item_name"]),
+    )
+
+
+def get_product_recipe(tenant_id: str, product_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT
+                recipe.product_id,
+                recipe.inventory_item_id,
+                recipe.quantity,
+                item.name AS inventory_item_name,
+                item.unit,
+                item.unit_cost
+            FROM product_recipes recipe
+            JOIN inventory_items item
+                ON item.tenant_id = recipe.tenant_id
+                AND item.id = recipe.inventory_item_id
+            WHERE recipe.tenant_id = ? AND recipe.product_id = ?
+            ORDER BY item.name ASC
+            """,
+            (tenant_id, product_id),
+        ).fetchall()
+    return [row_to_recipe_ingredient(row) for row in rows]
+
+
+def replace_product_recipe(
+    tenant_id: str,
+    product_id: str,
+    ingredients: list[RecipeIngredientUpsert],
+) -> list[dict] | None:
+    if get_product(tenant_id, product_id) is None:
+        return None
+
+    with get_db_connection() as connection:
+        for ingredient in ingredients:
+            exists = connection.execute(
+                "SELECT 1 FROM inventory_items WHERE tenant_id = ? AND id = ?",
+                (tenant_id, ingredient.inventory_item_id),
+            ).fetchone()
+            if exists is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Inventory item not found: {ingredient.inventory_item_id}",
+                )
+
+        connection.execute(
+            "DELETE FROM product_recipes WHERE tenant_id = ? AND product_id = ?",
+            (tenant_id, product_id),
+        )
+        connection.executemany(
+            """
+            INSERT INTO product_recipes (tenant_id, product_id, inventory_item_id, quantity)
+            VALUES (?, ?, ?, ?)
+            """,
+            [
+                (tenant_id, product_id, ingredient.inventory_item_id, ingredient.quantity)
+                for ingredient in ingredients
+            ],
+        )
+
+    return get_product_recipe(tenant_id, product_id)
+
+
+def consume_inventory_for_order(tenant_id: str, order_record: dict):
+    with get_db_connection() as connection:
+        for order_item in order_record["items"]:
+            product_id = order_item.get("product_id")
+            if not product_id:
+                product_row = connection.execute(
+                    """
+                    SELECT id FROM products
+                    WHERE tenant_id = ? AND name = ?
+                    ORDER BY sort_order ASC
+                    LIMIT 1
+                    """,
+                    (tenant_id, order_item.get("name", "")),
+                ).fetchone()
+                product_id = product_row["id"] if product_row else None
+            if not product_id:
+                continue
+
+            recipe_rows = connection.execute(
+                """
+                SELECT inventory_item_id, quantity
+                FROM product_recipes
+                WHERE tenant_id = ? AND product_id = ?
+                """,
+                (tenant_id, product_id),
+            ).fetchall()
+            for recipe_row in recipe_rows:
+                quantity = float(recipe_row["quantity"]) * float(order_item.get("qty", 0))
+                if quantity:
+                    apply_stock_move(
+                        connection,
+                        tenant_id,
+                        recipe_row["inventory_item_id"],
+                        quantity,
+                        "stock",
+                        "customer",
+                        "POS order consumption",
+                        f"order:{order_record['id']}:product:{product_id}",
+                        "delivery",
+                    )
+
+
+def list_inventory_movements(tenant_id: str, limit: int = 50) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT movement.*, item.name AS item_name
+            FROM inventory_movements movement
+            LEFT JOIN inventory_items item
+                ON item.tenant_id = movement.tenant_id
+                AND item.id = movement.item_id
+            WHERE movement.tenant_id = ?
+            ORDER BY movement.created_at DESC, movement.id DESC
+            LIMIT ?
+            """,
+            (tenant_id, limit),
+        ).fetchall()
+    return [row_to_inventory_movement(row) for row in rows]
+
+
+def build_inventory_report(tenant_id: str) -> dict:
+    items = list_inventory_items(tenant_id, include_inactive=True)
+    active_items = [item for item in items if item["is_active"]]
+    low_items = [item for item in active_items if item["status"] in {"low", "critical"}]
+    critical_items = [item for item in active_items if item["status"] == "critical"]
+    products = list_products(tenant_id, include_inactive=True)
+
+    recipe_coverage = []
+    total_recipe_cost = 0.0
+    with get_db_connection() as connection:
+        for product in products:
+            recipe = get_product_recipe(tenant_id, product["id"])
+            recipe_cost = round(sum(ingredient["line_cost"] for ingredient in recipe), 2)
+            total_recipe_cost += recipe_cost
+            recipe_coverage.append(
+                {
+                    "product_id": product["id"],
+                    "product_name": product["name"],
+                    "ingredients": len(recipe),
+                    "recipe_cost": recipe_cost,
+                    "margin": round(float(product["price"]) - recipe_cost, 2),
+                    "has_recipe": bool(recipe),
+                }
+            )
+
+    return {
+        "summary": {
+            "sku_count": len(active_items),
+            "stock_value": round(sum(item["stock_value"] for item in active_items), 2),
+            "low_stock_count": len(low_items),
+            "critical_count": len(critical_items),
+            "recipe_coverage": round(
+                100 * len([item for item in recipe_coverage if item["has_recipe"]]) / len(recipe_coverage),
+                1,
+            )
+            if recipe_coverage
+            else 0,
+            "average_recipe_cost": round(total_recipe_cost / len(recipe_coverage), 2)
+            if recipe_coverage
+            else 0,
+        },
+        "items": items,
+        "low_stock": low_items,
+        "recipes": recipe_coverage,
+        "movements": list_inventory_movements(tenant_id, 20),
+    }
+
+
+def employee_select_sql() -> str:
+    return """
+        SELECT
+            employee.*,
+            department.name AS department_name,
+            manager.first_name || ' ' || manager.last_name AS manager_name,
+            COUNT(DISTINCT report.id) AS direct_reports,
+            COUNT(DISTINCT skill.id) AS skill_count,
+            COUNT(DISTINCT document.id) AS document_count
+        FROM employees employee
+        LEFT JOIN departments department ON department.tenant_id = employee.tenant_id AND department.id = employee.department_id
+        LEFT JOIN employees manager ON manager.tenant_id = employee.tenant_id AND manager.id = employee.manager_employee_id
+        LEFT JOIN employees report ON report.tenant_id = employee.tenant_id AND report.manager_employee_id = employee.id
+        LEFT JOIN employee_skills skill ON skill.tenant_id = employee.tenant_id AND skill.employee_id = employee.id
+        LEFT JOIN employee_documents document ON document.tenant_id = employee.tenant_id AND document.employee_id = employee.id
+    """
+
+
+def list_employees(
+    tenant_id: str,
+    search: str = "",
+    department_id: str = "",
+    manager_employee_id: str = "",
+    employment_status: str = "",
+    employment_type: str = "",
+    location: str = "",
+    include_inactive: bool = False,
+) -> list[dict]:
+    clauses = ["employee.tenant_id = ?"]
+    values: list[Any] = [tenant_id]
+    if not include_inactive:
+        clauses.append("employee.is_active = 1")
+    if search:
+        clauses.append(
+            """
+            (
+                employee.first_name || ' ' || employee.last_name LIKE ?
+                OR employee.employee_id LIKE ?
+                OR employee.employee_number LIKE ?
+                OR employee.work_email LIKE ?
+                OR employee.position LIKE ?
+                OR department.name LIKE ?
+                OR manager.first_name || ' ' || manager.last_name LIKE ?
+            )
+            """
+        )
+        pattern = f"%{search}%"
+        values.extend([pattern] * 7)
+    for column, value in [
+        ("employee.department_id", department_id),
+        ("employee.manager_employee_id", manager_employee_id),
+        ("employee.employment_status", employment_status),
+        ("employee.employment_type", employment_type),
+        ("employee.work_location", location),
+    ]:
+        if value:
+            clauses.append(f"{column} = ?")
+            values.append(value)
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            f"""
+            {employee_select_sql()}
+            WHERE {" AND ".join(clauses)}
+            GROUP BY employee.tenant_id, employee.id
+            ORDER BY employee.is_active DESC, department.name ASC, employee.first_name ASC
+            """,
+            values,
+        ).fetchall()
+    return [row_to_employee(row) for row in rows]
+
+
+def get_employee(tenant_id: str, employee_id: str) -> dict | None:
+    with get_db_connection() as connection:
+        row = connection.execute(
+            f"""
+            {employee_select_sql()}
+            WHERE employee.tenant_id = ? AND employee.id = ?
+            GROUP BY employee.tenant_id, employee.id
+            """,
+            (tenant_id, employee_id),
+        ).fetchone()
+    return row_to_employee(row) if row else None
+
+
+def create_employee_record(tenant_id: str, employee: EmployeeCreate) -> dict:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        try:
+            insert_employee_payload(connection, tenant_id, employee.model_dump(), timestamp)
+            log_audit(connection, tenant_id, "", "Create Employee", "employees", employee.id, {}, employee.model_dump())
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Employee ID already exists") from exc
+    return get_employee(tenant_id, employee.id)
+
+
+def update_employee_record(tenant_id: str, employee_id: str, employee_update: EmployeeUpdate) -> dict | None:
+    existing = get_employee(tenant_id, employee_id)
+    if existing is None:
+        return None
+    updates = employee_update.model_dump(exclude_unset=True)
+    if not updates:
+        return existing
+    json_keys = {"roles": "roles_json", "permissions": "permissions_json"}
+    assignments = []
+    values = []
+    for key, value in updates.items():
+        column = json_keys.get(key, key)
+        assignments.append(f"{column} = ?")
+        if key in json_keys:
+            values.append(json.dumps(value or []))
+        elif key == "is_active":
+            values.append(1 if value else 0)
+        else:
+            values.append(value)
+    assignments.append("updated_at = ?")
+    values.append(datetime.now(timezone.utc).isoformat())
+    values.extend([tenant_id, employee_id])
+    with get_db_connection() as connection:
+        connection.execute(
+            f"UPDATE employees SET {', '.join(assignments)} WHERE tenant_id = ? AND id = ?",
+            values,
+        )
+        log_audit(connection, tenant_id, "", "Edit Employee", "employees", employee_id, existing, updates)
+    return get_employee(tenant_id, employee_id)
+
+
+def list_departments(tenant_id: str, include_inactive: bool = False) -> list[dict]:
+    active_clause = "" if include_inactive else "AND department.is_active = 1"
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            f"""
+            SELECT department.*, manager.first_name || ' ' || manager.last_name AS manager_name, COUNT(employee.id) AS employee_count
+            FROM departments department
+            LEFT JOIN employees manager ON manager.tenant_id = department.tenant_id AND manager.id = department.manager_employee_id
+            LEFT JOIN employees employee ON employee.tenant_id = department.tenant_id AND employee.department_id = department.id AND employee.is_active = 1
+            WHERE department.tenant_id = ? {active_clause}
+            GROUP BY department.tenant_id, department.id
+            ORDER BY department.parent_id ASC, department.name ASC
+            """,
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_department(row) for row in rows]
+
+
+def create_department_record(tenant_id: str, department: DepartmentCreate) -> dict:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    payload = department.model_dump()
+    with get_db_connection() as connection:
+        try:
+            connection.execute(
+                """
+                INSERT INTO departments (
+                    tenant_id, id, name, code, parent_id, manager_employee_id,
+                    description, is_active, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tenant_id,
+                    payload["id"],
+                    payload["name"],
+                    payload["code"],
+                    payload["parent_id"],
+                    payload["manager_employee_id"],
+                    payload["description"],
+                    1 if payload["is_active"] else 0,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Department ID already exists") from exc
+    return next(item for item in list_departments(tenant_id, True) if item["id"] == payload["id"])
+
+
+def update_department_record(tenant_id: str, department_id: str, department_update: DepartmentUpdate) -> dict | None:
+    if not any(item["id"] == department_id for item in list_departments(tenant_id, True)):
+        return None
+    updates = department_update.model_dump(exclude_unset=True)
+    if not updates:
+        return next(item for item in list_departments(tenant_id, True) if item["id"] == department_id)
+    assignments = []
+    values = []
+    for key, value in updates.items():
+        assignments.append(f"{key} = ?")
+        values.append(1 if key == "is_active" and value else 0 if key == "is_active" else value)
+    assignments.append("updated_at = ?")
+    values.append(datetime.now(timezone.utc).isoformat())
+    values.extend([tenant_id, department_id])
+    with get_db_connection() as connection:
+        connection.execute(
+            f"UPDATE departments SET {', '.join(assignments)} WHERE tenant_id = ? AND id = ?",
+            values,
+        )
+    return next(item for item in list_departments(tenant_id, True) if item["id"] == department_id)
+
+
+def build_department_tree(departments: list[dict]) -> list[dict]:
+    nodes = [{**department, "children": []} for department in departments]
+    by_id = {node["id"]: node for node in nodes}
+    roots = []
+    for node in nodes:
+        parent = by_id.get(node["parent_id"])
+        if parent:
+            parent["children"].append(node)
+        else:
+            roots.append(node)
+    return roots
+
+
+def list_employee_skills(tenant_id: str, employee_id: str = "") -> list[dict]:
+    clauses = ["tenant_id = ?"]
+    values: list[Any] = [tenant_id]
+    if employee_id:
+        clauses.append("employee_id = ?")
+        values.append(employee_id)
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            f"SELECT * FROM employee_skills WHERE {' AND '.join(clauses)} ORDER BY category ASC, skill_name ASC",
+            values,
+        ).fetchall()
+    return [row_to_employee_skill(row) for row in rows]
+
+
+def create_employee_skill_record(tenant_id: str, skill: EmployeeSkillCreate) -> dict:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = insert_employee_skill(connection, tenant_id, skill, timestamp)
+    return row_to_employee_skill(row)
+
+
+def list_employee_documents(tenant_id: str, employee_id: str = "") -> list[dict]:
+    clauses = ["tenant_id = ?"]
+    values: list[Any] = [tenant_id]
+    if employee_id:
+        clauses.append("employee_id = ?")
+        values.append(employee_id)
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            f"SELECT * FROM employee_documents WHERE {' AND '.join(clauses)} ORDER BY uploaded_at DESC, id DESC",
+            values,
+        ).fetchall()
+    return [row_to_employee_document(row) for row in rows]
+
+
+def create_employee_document_record(tenant_id: str, document: EmployeeDocumentCreate) -> dict:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = insert_employee_document(connection, tenant_id, document, timestamp)
+    return row_to_employee_document(row)
+
+
+def create_access_token(tenant_id: str, user_id: str) -> str:
+    expires_at = int((datetime.now(timezone.utc) + timedelta(hours=TOKEN_TTL_HOURS)).timestamp())
+    payload = json.dumps({"tenant_id": tenant_id, "user_id": user_id, "exp": expires_at}, separators=(",", ":"))
+    payload_b64 = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("utf-8").rstrip("=")
+    signature = hmac.new(AUTH_SECRET.encode("utf-8"), payload_b64.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload_b64}.{signature}"
+
+
+def decode_access_token(token: str) -> dict:
+    try:
+        payload_b64, signature = token.split(".", 1)
+        expected = hmac.new(AUTH_SECRET.encode("utf-8"), payload_b64.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError("Bad signature")
+        padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("utf-8")).decode("utf-8"))
+        if int(payload["exp"]) < int(datetime.now(timezone.utc).timestamp()):
+            raise ValueError("Expired token")
+        return payload
+    except (ValueError, KeyError, json.JSONDecodeError):
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+
+def get_bearer_token(authorization: str = "") -> str:
+    if not authorization:
+        raise HTTPException(status_code=401, detail="Missing authorization header")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(status_code=401, detail="Invalid authorization header")
+    return token
+
+
+def permission_rank(scope_name: str) -> int:
+    return {"SELF": 1, "TEAM": 2, "DEPARTMENT": 3, "BRANCH": 4, "COMPANY": 5, "ALL": 6}.get(scope_name, 0)
+
+
+def get_user_access(connection: sqlite3.Connection, tenant_id: str, user_id: str) -> dict:
+    role_rows = connection.execute(
+        """
+        SELECT role.*
+        FROM user_roles user_role
+        JOIN roles role ON role.tenant_id = user_role.tenant_id AND role.id = user_role.role_id
+        WHERE user_role.tenant_id = ? AND user_role.user_id = ?
+        ORDER BY role.level DESC, role.name ASC
+        """,
+        (tenant_id, user_id),
+    ).fetchall()
+    permission_rows = connection.execute(
+        """
+        SELECT DISTINCT permission.code
+        FROM user_roles user_role
+        JOIN role_permissions role_permission
+            ON role_permission.tenant_id = user_role.tenant_id
+            AND role_permission.role_id = user_role.role_id
+        JOIN permissions permission
+            ON permission.tenant_id = role_permission.tenant_id
+            AND permission.id = role_permission.permission_id
+        WHERE user_role.tenant_id = ? AND user_role.user_id = ?
+        ORDER BY permission.code ASC
+        """,
+        (tenant_id, user_id),
+    ).fetchall()
+    scope_rows = connection.execute(
+        """
+        SELECT DISTINCT scope.name
+        FROM user_roles user_role
+        JOIN role_scopes role_scope
+            ON role_scope.tenant_id = user_role.tenant_id
+            AND role_scope.role_id = user_role.role_id
+        JOIN data_scopes scope
+            ON scope.tenant_id = role_scope.tenant_id
+            AND scope.id = role_scope.scope_id
+        WHERE user_role.tenant_id = ? AND user_role.user_id = ?
+        ORDER BY scope.name ASC
+        """,
+        (tenant_id, user_id),
+    ).fetchall()
+    roles = [row_to_role(row) for row in role_rows]
+    permissions = [row["code"] for row in permission_rows]
+    scopes = [row["name"] for row in scope_rows]
+    highest_scope = max(scopes, key=permission_rank) if scopes else "SELF"
+    return {"roles": roles, "permissions": permissions, "scopes": scopes, "scope": highest_scope}
+
+
+def get_user_row(connection: sqlite3.Connection, tenant_id: str, user_id: str) -> sqlite3.Row | None:
+    return connection.execute(
+        """
+        SELECT user.*, employee.first_name || ' ' || employee.last_name AS employee_name
+        FROM users user
+        LEFT JOIN employees employee ON employee.tenant_id = user.tenant_id AND employee.id = user.employee_id
+        WHERE user.tenant_id = ? AND user.id = ?
+        """,
+        (tenant_id, user_id),
+    ).fetchone()
+
+
+def enrich_user(connection: sqlite3.Connection, tenant_id: str, row: sqlite3.Row) -> dict:
+    access = get_user_access(connection, tenant_id, row["id"])
+    user = row_to_user(row)
+    user.update(
+        {
+            "roles": [role["name"] for role in access["roles"]],
+            "role_ids": [role["id"] for role in access["roles"]],
+            "permissions": access["permissions"],
+            "scopes": access["scopes"],
+            "access_scope": access["scope"],
+        }
+    )
+    return user
+
+
+def list_users(tenant_id: str, include_inactive: bool = True) -> list[dict]:
+    active_clause = "" if include_inactive else "AND user.is_active = 1"
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            f"""
+            SELECT user.*, employee.first_name || ' ' || employee.last_name AS employee_name
+            FROM users user
+            LEFT JOIN employees employee ON employee.tenant_id = user.tenant_id AND employee.id = user.employee_id
+            WHERE user.tenant_id = ? {active_clause}
+            ORDER BY user.is_active DESC, user.username ASC
+            """,
+            (tenant_id,),
+        ).fetchall()
+        return [enrich_user(connection, tenant_id, row) for row in rows]
+
+
+def get_user(tenant_id: str, user_id: str) -> dict | None:
+    with get_db_connection() as connection:
+        row = get_user_row(connection, tenant_id, user_id)
+        return enrich_user(connection, tenant_id, row) if row else None
+
+
+def create_user_record(tenant_id: str, user: UserCreate, actor_user_id: str = "") -> dict:
+    payload = user.model_dump()
+    user_id = slug_id(payload["username"])
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        if payload["employee_id"]:
+            employee_exists = connection.execute(
+                "SELECT 1 FROM employees WHERE tenant_id = ? AND id = ?",
+                (tenant_id, payload["employee_id"]),
+            ).fetchone()
+            if employee_exists is None:
+                raise HTTPException(status_code=404, detail="Employee not found")
+        try:
+            connection.execute(
+                """
+                INSERT INTO users (
+                    tenant_id, id, username, email, password_hash, employee_id,
+                    is_active, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    tenant_id,
+                    user_id,
+                    payload["username"],
+                    payload["email"],
+                    hash_password(payload["password"]),
+                    payload["employee_id"],
+                    1 if payload["is_active"] else 0,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Username already exists") from exc
+        if payload["employee_id"]:
+            sync_employee_security_fields(connection, tenant_id, payload["employee_id"], user_id)
+        log_audit(connection, tenant_id, actor_user_id, "Create User", "users", user_id, {}, {"username": payload["username"], "employee_id": payload["employee_id"]})
+    return get_user(tenant_id, user_id)
+
+
+def update_user_record(tenant_id: str, user_id: str, user_update: UserUpdate, actor_user_id: str = "") -> dict | None:
+    existing = get_user(tenant_id, user_id)
+    if existing is None:
+        return None
+    updates = user_update.model_dump(exclude_unset=True)
+    if not updates:
+        return existing
+    assignments = []
+    values = []
+    for key, value in updates.items():
+        assignments.append(f"{key} = ?")
+        values.append(1 if key == "is_active" and value else 0 if key == "is_active" else value)
+    assignments.append("updated_at = ?")
+    values.append(datetime.now(timezone.utc).isoformat())
+    values.extend([tenant_id, user_id])
+    with get_db_connection() as connection:
+        connection.execute(f"UPDATE users SET {', '.join(assignments)} WHERE tenant_id = ? AND id = ?", values)
+        if "employee_id" in updates and updates["employee_id"]:
+            sync_employee_security_fields(connection, tenant_id, updates["employee_id"], user_id)
+        log_audit(connection, tenant_id, actor_user_id, "Update User", "users", user_id, existing, updates)
+    return get_user(tenant_id, user_id)
+
+
+def reset_user_password(tenant_id: str, user_id: str, password: str, actor_user_id: str = "") -> dict | None:
+    if get_user(tenant_id, user_id) is None:
+        return None
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        connection.execute(
+            "UPDATE users SET password_hash = ?, updated_at = ? WHERE tenant_id = ? AND id = ?",
+            (hash_password(password), timestamp, tenant_id, user_id),
+        )
+        log_audit(connection, tenant_id, actor_user_id, "Reset Password", "users", user_id)
+    return get_user(tenant_id, user_id)
+
+
+def change_user_password(tenant_id: str, user_id: str, payload: PasswordChange) -> dict:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM users WHERE tenant_id = ? AND id = ?",
+            (tenant_id, user_id),
+        ).fetchone()
+        if row is None or not row["is_active"]:
+            raise HTTPException(status_code=404, detail="User not found")
+        if not verify_password(payload.current_password, row["password_hash"]):
+            raise HTTPException(status_code=401, detail="Current password is incorrect")
+        connection.execute(
+            "UPDATE users SET password_hash = ?, updated_at = ? WHERE tenant_id = ? AND id = ?",
+            (hash_password(payload.new_password), timestamp, tenant_id, user_id),
+        )
+        log_audit(connection, tenant_id, user_id, "Change Password", "users", user_id)
+    return get_user(tenant_id, user_id)
+
+
+def deactivate_user(tenant_id: str, user_id: str, actor_user_id: str = "") -> dict | None:
+    return update_user_record(tenant_id, user_id, UserUpdate(is_active=False), actor_user_id)
+
+
+def list_roles(tenant_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        roles = connection.execute("SELECT * FROM roles WHERE tenant_id = ? ORDER BY level ASC, name ASC", (tenant_id,)).fetchall()
+        result = []
+        for role in roles:
+            permissions = connection.execute(
+                """
+                SELECT permission.code FROM role_permissions role_permission
+                JOIN permissions permission ON permission.tenant_id = role_permission.tenant_id AND permission.id = role_permission.permission_id
+                WHERE role_permission.tenant_id = ? AND role_permission.role_id = ?
+                ORDER BY permission.code ASC
+                """,
+                (tenant_id, role["id"]),
+            ).fetchall()
+            scopes = connection.execute(
+                """
+                SELECT scope.name FROM role_scopes role_scope
+                JOIN data_scopes scope ON scope.tenant_id = role_scope.tenant_id AND scope.id = role_scope.scope_id
+                WHERE role_scope.tenant_id = ? AND role_scope.role_id = ?
+                ORDER BY scope.name ASC
+                """,
+                (tenant_id, role["id"]),
+            ).fetchall()
+            role_payload = row_to_role(role)
+            role_payload["permissions"] = [row["code"] for row in permissions]
+            role_payload["scopes"] = [row["name"] for row in scopes]
+            result.append(role_payload)
+    return result
+
+
+def get_role(tenant_id: str, role_id: str) -> dict | None:
+    return next((role for role in list_roles(tenant_id) if role["id"] == role_id), None)
+
+
+def create_role_record(tenant_id: str, role: RoleCreate) -> dict:
+    role_id = slug_id(role.name)
+    with get_db_connection() as connection:
+        try:
+            connection.execute(
+                "INSERT INTO roles (tenant_id, id, name, description, level) VALUES (?, ?, ?, ?, ?)",
+                (tenant_id, role_id, role.name, role.description, role.level),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Role already exists") from exc
+    return get_role(tenant_id, role_id)
+
+
+def update_role_record(tenant_id: str, role_id: str, role_update: RoleUpdate) -> dict | None:
+    if get_role(tenant_id, role_id) is None:
+        return None
+    updates = role_update.model_dump(exclude_unset=True)
+    if not updates:
+        return get_role(tenant_id, role_id)
+    assignments = []
+    values = []
+    for key, value in updates.items():
+        assignments.append(f"{key} = ?")
+        values.append(value)
+    values.extend([tenant_id, role_id])
+    with get_db_connection() as connection:
+        connection.execute(f"UPDATE roles SET {', '.join(assignments)} WHERE tenant_id = ? AND id = ?", values)
+    return get_role(tenant_id, role_id)
+
+
+def list_permissions(tenant_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute("SELECT * FROM permissions WHERE tenant_id = ? ORDER BY module ASC, code ASC", (tenant_id,)).fetchall()
+    return [row_to_permission(row) for row in rows]
+
+
+def create_permission_record(tenant_id: str, permission: PermissionCreate) -> dict:
+    permission_id = slug_id(permission.code.replace("*", "all"))
+    with get_db_connection() as connection:
+        try:
+            row = connection.execute(
+                """
+                INSERT INTO permissions (tenant_id, id, code, name, module)
+                VALUES (?, ?, ?, ?, ?)
+                RETURNING *
+                """,
+                (tenant_id, permission_id, permission.code, permission.name, permission.module),
+            ).fetchone()
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail="Permission already exists") from exc
+    return row_to_permission(row)
+
+
+def list_data_scopes(tenant_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM data_scopes WHERE tenant_id = ? ORDER BY CASE name WHEN 'SELF' THEN 1 WHEN 'TEAM' THEN 2 WHEN 'DEPARTMENT' THEN 3 WHEN 'BRANCH' THEN 4 WHEN 'COMPANY' THEN 5 WHEN 'ALL' THEN 6 ELSE 99 END",
+            (tenant_id,),
+        ).fetchall()
+    return [row_to_scope(row) for row in rows]
+
+
+def assign_user_role(tenant_id: str, assignment: UserRoleAssignment, actor_user_id: str = "") -> dict:
+    with get_db_connection() as connection:
+        user = get_user_row(connection, tenant_id, assignment.user_id)
+        role = connection.execute("SELECT * FROM roles WHERE tenant_id = ? AND id = ?", (tenant_id, assignment.role_id)).fetchone()
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        if role is None:
+            raise HTTPException(status_code=404, detail="Role not found")
+        connection.execute(
+            """
+            INSERT INTO user_roles (tenant_id, user_id, role_id)
+            VALUES (?, ?, ?)
+            ON CONFLICT(tenant_id, user_id, role_id) DO NOTHING
+            """,
+            (tenant_id, assignment.user_id, assignment.role_id),
+        )
+        if user["employee_id"]:
+            sync_employee_security_fields(connection, tenant_id, user["employee_id"], assignment.user_id)
+        log_audit(connection, tenant_id, actor_user_id, "Assign Role", "users", assignment.user_id, {}, {"role_id": assignment.role_id})
+    return get_user(tenant_id, assignment.user_id)
+
+
+def remove_user_role(tenant_id: str, assignment: UserRoleAssignment, actor_user_id: str = "") -> dict:
+    with get_db_connection() as connection:
+        user = get_user_row(connection, tenant_id, assignment.user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        connection.execute(
+            "DELETE FROM user_roles WHERE tenant_id = ? AND user_id = ? AND role_id = ?",
+            (tenant_id, assignment.user_id, assignment.role_id),
+        )
+        if user["employee_id"]:
+            sync_employee_security_fields(connection, tenant_id, user["employee_id"], assignment.user_id)
+        log_audit(connection, tenant_id, actor_user_id, "Remove Role", "users", assignment.user_id, {"role_id": assignment.role_id}, {})
+    return get_user(tenant_id, assignment.user_id)
+
+
+def assign_role_permission(tenant_id: str, assignment: RolePermissionAssignment) -> dict:
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO role_permissions (tenant_id, role_id, permission_id)
+            VALUES (?, ?, ?)
+            ON CONFLICT(tenant_id, role_id, permission_id) DO NOTHING
+            """,
+            (tenant_id, assignment.role_id, assignment.permission_id),
+        )
+    role = get_role(tenant_id, assignment.role_id)
+    if role is None:
+        raise HTTPException(status_code=404, detail="Role not found")
+    return role
+
+
+def remove_role_permission(tenant_id: str, assignment: RolePermissionAssignment) -> dict:
+    with get_db_connection() as connection:
+        connection.execute(
+            "DELETE FROM role_permissions WHERE tenant_id = ? AND role_id = ? AND permission_id = ?",
+            (tenant_id, assignment.role_id, assignment.permission_id),
+        )
+    role = get_role(tenant_id, assignment.role_id)
+    if role is None:
+        raise HTTPException(status_code=404, detail="Role not found")
+    return role
+
+
+def sync_employee_security_fields(connection: sqlite3.Connection, tenant_id: str, employee_id: str, user_id: str):
+    access = get_user_access(connection, tenant_id, user_id)
+    role_names = [role["name"] for role in access["roles"]]
+    connection.execute(
+        """
+        UPDATE employees
+        SET linked_user_account = ?, roles_json = ?, permissions_json = ?, updated_at = ?
+        WHERE tenant_id = ? AND id = ?
+        """,
+        (
+            user_id,
+            json.dumps(role_names),
+            json.dumps(access["permissions"]),
+            datetime.now(timezone.utc).isoformat(),
+            tenant_id,
+            employee_id,
+        ),
+    )
+
+
+def log_audit(
+    connection: sqlite3.Connection,
+    tenant_id: str,
+    user_id: str,
+    action: str,
+    entity: str,
+    entity_id: str = "",
+    old_values: dict | None = None,
+    new_values: dict | None = None,
+):
+    connection.execute(
+        """
+        INSERT INTO audit_logs (
+            tenant_id, user_id, action, entity, entity_id,
+            timestamp, old_values, new_values
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            tenant_id,
+            user_id or "",
+            action,
+            entity,
+            entity_id or "",
+            datetime.now(timezone.utc).isoformat(),
+            json.dumps(old_values or {}),
+            json.dumps(new_values or {}),
+        ),
+    )
+
+
+def authenticate_user(tenant_id: str, credentials: LoginRequest) -> dict:
+    with get_db_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT * FROM users
+            WHERE tenant_id = ? AND (username = ? OR email = ?)
+            """,
+            (tenant_id, credentials.username, credentials.username),
+        ).fetchone()
+        if row is None or not row["is_active"] or not verify_password(credentials.password, row["password_hash"]):
+            raise HTTPException(status_code=401, detail="Invalid username or password")
+        token = create_access_token(tenant_id, row["id"])
+        user = enrich_user(connection, tenant_id, get_user_row(connection, tenant_id, row["id"]))
+        log_audit(connection, tenant_id, row["id"], "Login", "auth", row["id"])
+    return {"access_token": token, "token_type": "bearer", "user": user}
+
+
+def get_current_user_from_header(tenant_id: str, authorization: str = "") -> dict:
+    payload = decode_access_token(get_bearer_token(authorization))
+    if payload["tenant_id"] != tenant_id:
+        raise HTTPException(status_code=401, detail="Token tenant mismatch")
+    user = get_user(tenant_id, payload["user_id"])
+    if user is None or not user["is_active"]:
+        raise HTTPException(status_code=401, detail="User not active")
+    return user
+
+
+@app.middleware("http")
+async def require_api_login(request: Request, call_next):
+    if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/auth/"):
+        parts = request.url.path.strip("/").split("/")
+        tenant_id = parts[2] if len(parts) > 2 else "tenant_001"
+        try:
+            get_current_user_from_header(tenant_id, request.headers.get("authorization", ""))
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return await call_next(request)
+
+
+def require_permission(user: dict, permission: str):
+    permissions = set(user.get("permissions", []))
+    if "*" not in permissions and permission not in permissions:
+        raise HTTPException(status_code=403, detail=f"Permission required: {permission}")
+
+
+def require_role(user: dict, role_name: str):
+    if role_name not in set(user.get("roles", [])):
+        raise HTTPException(status_code=403, detail=f"Role required: {role_name}")
+
+
+def get_data_scope(user: dict) -> str:
+    return user.get("access_scope") or "SELF"
+
+
+def filter_employee_queryset(employees: list[dict], current_user: dict) -> list[dict]:
+    scope = get_data_scope(current_user)
+    employee_id = current_user.get("employee_id", "")
+    if scope == "ALL" or "*" in current_user.get("permissions", []):
+        return employees
+    current_employee = next((employee for employee in employees if employee["id"] == employee_id), None)
+    if scope == "SELF":
+        return [employee for employee in employees if employee["id"] == employee_id]
+    if scope == "TEAM":
+        return [employee for employee in employees if employee["id"] == employee_id or employee["manager_employee_id"] == employee_id]
+    if scope == "DEPARTMENT" and current_employee:
+        return [employee for employee in employees if employee["department_id"] == current_employee["department_id"]]
+    if scope == "BRANCH" and current_employee:
+        return [employee for employee in employees if employee["branch"] == current_employee["branch"]]
+    if scope == "COMPANY" and current_employee:
+        return [employee for employee in employees if employee["company"] == current_employee["company"]]
+    return []
+
+
+def create_user_from_employee(tenant_id: str, employee_id: str, payload: EmployeeUserCreate, actor_user_id: str = "") -> dict:
+    employee = get_employee(tenant_id, employee_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    username = payload.username or slug_id(employee["work_email"].split("@")[0] if employee["work_email"] else employee["full_name"])
+    email = payload.email or employee["work_email"]
+    user = create_user_record(
+        tenant_id,
+        UserCreate(username=username, email=email, password=payload.password, employee_id=employee_id),
+        actor_user_id,
+    )
+    for role_id in payload.role_ids:
+        user = assign_user_role(tenant_id, UserRoleAssignment(user_id=user["id"], role_id=role_id), actor_user_id)
+    return user
+
+
+def get_security_dashboard(tenant_id: str) -> dict:
+    users = list_users(tenant_id, include_inactive=True)
+    roles = list_roles(tenant_id)
+    permissions = list_permissions(tenant_id)
+    scopes = list_data_scopes(tenant_id)
+    employees = list_employees(tenant_id, include_inactive=True)
+    linked_employee_ids = {user["employee_id"] for user in users if user["employee_id"]}
+    with get_db_connection() as connection:
+        audit_rows = connection.execute(
+            "SELECT * FROM audit_logs WHERE tenant_id = ? ORDER BY timestamp DESC, id DESC LIMIT 25",
+            (tenant_id,),
+        ).fetchall()
+    return {
+        "summary": {
+            "user_count": len(users),
+            "active_user_count": len([user for user in users if user["is_active"]]),
+            "role_count": len(roles),
+            "permission_count": len(permissions),
+            "scope_count": len(scopes),
+            "linked_employee_count": len(linked_employee_ids),
+            "unlinked_employee_count": len([employee for employee in employees if employee["id"] not in linked_employee_ids]),
+        },
+        "users": users,
+        "roles": roles,
+        "permissions": permissions,
+        "scopes": scopes,
+        "employees": employees,
+        "audit_logs": [row_to_audit_log(row) for row in audit_rows],
+    }
+
+
+def get_employee_report(tenant_id: str) -> dict:
+    employees = list_employees(tenant_id, include_inactive=True)
+    departments = list_departments(tenant_id, include_inactive=True)
+    active_employees = [employee for employee in employees if employee["is_active"] and employee["employment_status"] != "Terminated"]
+    managers = [employee for employee in employees if employee["direct_reports"] > 0]
+    status_counts: dict[str, int] = {}
+    type_counts: dict[str, int] = {}
+    location_counts: dict[str, int] = {}
+    for employee in employees:
+        status_counts[employee["employment_status"]] = status_counts.get(employee["employment_status"], 0) + 1
+        type_counts[employee["employment_type"]] = type_counts.get(employee["employment_type"], 0) + 1
+        location = employee["work_location"] or "Unassigned"
+        location_counts[location] = location_counts.get(location, 0) + 1
+    return {
+        "summary": {
+            "employee_count": len(employees),
+            "active_count": len(active_employees),
+            "inactive_count": len(employees) - len(active_employees),
+            "department_count": len([department for department in departments if department["is_active"]]),
+            "manager_count": len(managers),
+            "document_count": sum(employee["document_count"] for employee in employees),
+            "skill_count": sum(employee["skill_count"] for employee in employees),
+        },
+        "status_counts": status_counts,
+        "employment_type_counts": type_counts,
+        "location_counts": location_counts,
+        "departments": departments,
+        "department_tree": build_department_tree(departments),
+        "employees": employees,
+        "managers": managers,
+    }
+
+
+def get_team_structure(tenant_id: str, manager_employee_id: str = "") -> dict:
+    employees = list_employees(tenant_id, include_inactive=True)
+    by_manager: dict[str, list[dict]] = {}
+    by_id = {employee["id"]: employee for employee in employees}
+    for employee in employees:
+        by_manager.setdefault(employee["manager_employee_id"], []).append(employee)
+
+    def build_node(employee: dict) -> dict:
+        return {**employee, "reports": [build_node(report) for report in by_manager.get(employee["id"], [])]}
+
+    if manager_employee_id:
+        manager = by_id.get(manager_employee_id)
+        if manager is None:
+            raise HTTPException(status_code=404, detail="Manager not found")
+        roots = [build_node(manager)]
+    else:
+        roots = [build_node(employee) for employee in by_manager.get("", [])]
+    return {"structure": roots}
+
+
+def get_settings(tenant_id: str) -> dict:
+    settings = DEFAULT_SETTINGS.copy()
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            "SELECT key, value_json FROM settings WHERE tenant_id = ?",
+            (tenant_id,),
+        ).fetchall()
+
+    for row in rows:
+        settings[row["key"]] = json.loads(row["value_json"])
+    return settings
+
+
+def save_settings(tenant_id: str, settings: TenantSettings) -> dict:
+    settings_payload = settings.model_dump()
+    with get_db_connection() as connection:
+        connection.executemany(
+            """
+            INSERT INTO settings (tenant_id, key, value_json)
+            VALUES (?, ?, ?)
+            ON CONFLICT(tenant_id, key) DO UPDATE SET
+                value_json = excluded.value_json
+            """,
+            [
+                (tenant_id, key, json.dumps(value))
+                for key, value in settings_payload.items()
+            ],
+        )
+    return settings_payload
+
+
+def calculate_order_total(order: dict) -> float:
+    total = 0.0
+    for item in order["items"]:
+        price = float(item.get("price", 0))
+        qty = float(item.get("qty", 0))
+        discount = float(item.get("discount", 0))
+        total += price * qty * (1 - discount / 100)
+    order_discount = float(order.get("order_discount", 0) or 0)
+    service_charge_rate = float(order.get("service_charge_rate", 0) or 0)
+    if order_discount:
+        total *= (1 - order_discount / 100)
+    if service_charge_rate:
+        total *= (1 + service_charge_rate / 100)
+    return round(total, 2)
+
+
+def normalize_pos_payment_method(method: str) -> str:
+    value = (method or "").lower()
+    if "visa" in value or "mastercard" in value or "card" in value:
+        return "Card"
+    if "cbe" in value or "bank" in value or "digital" in value or "tele" in value:
+        return "Bank"
+    return "Cash"
+
+
+def calculate_session_expected_cash(tenant_id: str, session: dict) -> float:
+    orders = [
+        order for order in list_stored_orders(tenant_id)
+        if order["session_id"] == session["id"]
+        and order["status"] not in {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}
+        and normalize_pos_payment_method(order.get("payment_method", "Cash")) == "Cash"
+    ]
+    cash_sales = sum(calculate_order_total(order) for order in orders)
+    cash_movements = sum(movement["amount"] for movement in list_pos_cash_movements(tenant_id, session["id"]))
+    return round(float(session["opening_balance"]) + cash_sales + cash_movements, 2)
+
+
+def build_pos_session_report(tenant_id: str, session_id: str) -> dict:
+    session = get_pos_session(tenant_id, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="POS session not found")
+
+    orders = [order for order in list_stored_orders(tenant_id) if order["session_id"] == session_id]
+    movements = list_pos_cash_movements(tenant_id, session_id)
+    counted_statuses = {OrderStatus.queued.value, OrderStatus.ready.value, OrderStatus.completed.value}
+    void_statuses = {OrderStatus.cancelled.value, OrderStatus.refunded.value}
+    sale_orders = [order for order in orders if order["status"] in counted_statuses]
+    void_orders = [order for order in orders if order["status"] in void_statuses]
+
+    payment_totals = {"Cash": 0.0, "Card": 0.0, "Bank": 0.0, "Unrecorded": 0.0}
+    item_totals: dict[str, dict[str, Any]] = {}
+    category_totals: dict[str, float] = {}
+    waiter_totals: dict[str, dict[str, Any]] = {}
+    status_counts = {status.value: 0 for status in OrderStatus}
+
+    for order in orders:
+        status_counts[order["status"]] = status_counts.get(order["status"], 0) + 1
+        order_total = calculate_order_total(order)
+        if order["status"] not in counted_statuses:
+            continue
+
+        payment_method = normalize_pos_payment_method(order.get("payment_method", "Cash"))
+        payment_totals[payment_method] = round(payment_totals.get(payment_method, 0) + order_total, 2)
+
+        waiter_name = order.get("waiter_name") or "Unassigned"
+        waiter_totals.setdefault(waiter_name, {"name": waiter_name, "orders": 0, "revenue": 0.0})
+        waiter_totals[waiter_name]["orders"] += 1
+        waiter_totals[waiter_name]["revenue"] = round(waiter_totals[waiter_name]["revenue"] + order_total, 2)
+
+        for item in order["items"]:
+            name = item.get("name") or "Unnamed item"
+            qty = float(item.get("qty", 0))
+            line_total = round(float(item.get("price", 0)) * qty * (1 - float(item.get("discount", 0)) / 100), 2)
+            item_totals.setdefault(name, {"name": name, "qty": 0.0, "revenue": 0.0})
+            item_totals[name]["qty"] = round(item_totals[name]["qty"] + qty, 2)
+            item_totals[name]["revenue"] = round(item_totals[name]["revenue"] + line_total, 2)
+            category = item.get("category_label") or item.get("category") or "Uncategorised"
+            category_totals[category] = round(category_totals.get(category, 0) + line_total, 2)
+
+    cash_movements_total = round(sum(movement["amount"] for movement in movements), 2)
+    opening_cash = round(float(session["opening_balance"]), 2)
+    cash_sales = round(payment_totals.get("Cash", 0), 2)
+    expected_cash = calculate_session_expected_cash(tenant_id, session)
+    counted_cash = round(float(session["counted_cash"]), 2)
+    discrepancy = round(counted_cash - expected_cash, 2) if session["status"] == PosSessionStatus.closed.value else round(float(session["discrepancy"]), 2)
+    revenue = round(sum(payment_totals.values()), 2)
+    ticket_count = len(sale_orders)
+
+    return {
+        "session": session,
+        "orders": orders,
+        "cash_movements": movements,
+        "summary": {
+            "revenue": revenue,
+            "total_tickets": ticket_count,
+            "average_ticket": round(revenue / ticket_count, 2) if ticket_count else 0,
+            "voided_total": round(sum(calculate_order_total(order) for order in void_orders), 2),
+            "voided_tickets": len(void_orders),
+        },
+        "cash_control": {
+            "opening_cash": opening_cash,
+            "cash_sales": cash_sales,
+            "cash_movements": cash_movements_total,
+            "expected_cash": expected_cash,
+            "counted_cash": counted_cash,
+            "discrepancy": discrepancy,
+        },
+        "payment_totals": {key: round(value, 2) for key, value in payment_totals.items()},
+        "status_counts": status_counts,
+        "top_items": sorted(item_totals.values(), key=lambda item: item["revenue"], reverse=True)[:12],
+        "category_totals": [{"category": key, "revenue": value} for key, value in sorted(category_totals.items())],
+        "waiter_totals": sorted(waiter_totals.values(), key=lambda item: item["revenue"], reverse=True),
+    }
+
+
+def build_pos_report(tenant_id: str) -> dict:
+    orders = list_stored_orders(tenant_id)
+    active_orders = [order for order in orders if order["status"] != OrderStatus.archived.value]
+    completed_orders = [order for order in orders if order["status"] == OrderStatus.completed.value]
+    counted_sales_orders = [order for order in orders if order["status"] in {OrderStatus.ready.value, OrderStatus.completed.value}]
+
+    revenue = round(sum(calculate_order_total(order) for order in counted_sales_orders), 2)
+    total_tickets = len(counted_sales_orders)
+    average_ticket = round(revenue / total_tickets, 2) if total_tickets else 0
+
+    status_counts = {status.value: 0 for status in OrderStatus}
+    for order in orders:
+        status_counts[order["status"]] = status_counts.get(order["status"], 0) + 1
+
+    item_totals: dict[str, dict] = {}
+    hourly_sales: dict[str, dict] = {}
+    for order in counted_sales_orders:
+        order_total = calculate_order_total(order)
+        created_at = datetime.fromisoformat(order["created_at"])
+        hour_key = created_at.strftime("%H:00")
+        if hour_key not in hourly_sales:
+            hourly_sales[hour_key] = {"hour": hour_key, "orders": 0, "revenue": 0}
+        hourly_sales[hour_key]["orders"] += 1
+        hourly_sales[hour_key]["revenue"] = round(hourly_sales[hour_key]["revenue"] + order_total, 2)
+
+        for item in order["items"]:
+            name = item["name"]
+            qty = float(item.get("qty", 0))
+            item_total = float(item.get("price", 0)) * qty * (1 - float(item.get("discount", 0)) / 100)
+            if name not in item_totals:
+                item_totals[name] = {"name": name, "qty": 0, "revenue": 0}
+            item_totals[name]["qty"] = round(item_totals[name]["qty"] + qty, 2)
+            item_totals[name]["revenue"] = round(item_totals[name]["revenue"] + item_total, 2)
+
+    return {
+        "summary": {
+            "revenue": revenue,
+            "total_tickets": total_tickets,
+            "average_ticket": average_ticket,
+            "open_tickets": len(active_orders),
+            "completed_tickets": len(completed_orders),
+        },
+        "status_counts": status_counts,
+        "top_items": sorted(item_totals.values(), key=lambda item: item["revenue"], reverse=True)[:8],
+        "hourly_sales": sorted(hourly_sales.values(), key=lambda item: item["hour"]),
+        "recent_orders": list(reversed(orders[-10:])),
+    }
+
+
+@app.on_event("startup")
+def startup_event():
+    init_db()
+
+@app.websocket("/ws/kds/{tenant_id}")
+async def kds_websocket_endpoint(websocket: WebSocket, tenant_id: str):
+    await kds_hub.connect(tenant_id, websocket)
+    try:
+        while True:
+            data = await websocket.receive_text()
+            event = json.loads(data)
+            print(f"🔄 Event received from kitchen: {event}")
+            await kds_hub.broadcast_order(tenant_id, event)
+    except WebSocketDisconnect:
+        kds_hub.disconnect(tenant_id, websocket)
+
+
+@app.post("/api/auth/{tenant_id}/login")
+async def login(tenant_id: str, credentials: LoginRequest):
+    return authenticate_user(tenant_id, credentials)
+
+
+@app.post("/api/auth/{tenant_id}/logout")
+async def logout(tenant_id: str, authorization: str = Header(default="")):
+    current_user = get_current_user_from_header(tenant_id, authorization)
+    with get_db_connection() as connection:
+        log_audit(connection, tenant_id, current_user["id"], "Logout", "auth", current_user["id"])
+    return {"status": "success"}
+
+
+@app.get("/api/auth/{tenant_id}/me")
+async def current_user(tenant_id: str, authorization: str = Header(default="")):
+    return {"user": get_current_user_from_header(tenant_id, authorization)}
+
+
+@app.post("/api/auth/{tenant_id}/change-password")
+async def change_password(tenant_id: str, payload: PasswordChange, authorization: str = Header(default="")):
+    current_user = get_current_user_from_header(tenant_id, authorization)
+    return {"status": "success", "user": change_user_password(tenant_id, current_user["id"], payload)}
+
+
+@app.post("/auth/login")
+async def login_default_tenant(credentials: LoginRequest):
+    return authenticate_user("tenant_001", credentials)
+
+
+@app.post("/auth/logout")
+async def logout_default_tenant(authorization: str = Header(default="")):
+    return await logout("tenant_001", authorization)
+
+
+@app.get("/auth/me")
+async def current_user_default_tenant(authorization: str = Header(default="")):
+    return await current_user("tenant_001", authorization)
+
+
+@app.post("/auth/change-password")
+async def change_password_default_tenant(payload: PasswordChange, authorization: str = Header(default="")):
+    return await change_password("tenant_001", payload, authorization)
+
+
+@app.get("/api/security/{tenant_id}/dashboard")
+async def security_dashboard(tenant_id: str):
+    return get_security_dashboard(tenant_id)
+
+
+@app.get("/api/users/{tenant_id}")
+async def get_users(tenant_id: str, include_inactive: bool = Query(default=True)):
+    return {"users": list_users(tenant_id, include_inactive)}
+
+
+@app.post("/api/users/{tenant_id}")
+async def create_user(tenant_id: str, user: UserCreate, authorization: str = Header(default="")):
+    actor = ""
+    if authorization:
+        actor = get_current_user_from_header(tenant_id, authorization)["id"]
+    return {"status": "success", "user": create_user_record(tenant_id, user, actor)}
+
+
+@app.get("/api/users/{tenant_id}/{user_id}")
+async def get_user_endpoint(tenant_id: str, user_id: str):
+    user = get_user(tenant_id, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"user": user}
+
+
+@app.patch("/api/users/{tenant_id}/{user_id}")
+async def update_user(tenant_id: str, user_id: str, user_update: UserUpdate, authorization: str = Header(default="")):
+    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    user = update_user_record(tenant_id, user_id, user_update, actor)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "success", "user": user}
+
+
+@app.post("/api/users/{tenant_id}/{user_id}/reset-password")
+async def reset_password(tenant_id: str, user_id: str, payload: PasswordReset, authorization: str = Header(default="")):
+    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    user = reset_user_password(tenant_id, user_id, payload.password, actor)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "success", "user": user}
+
+
+@app.post("/api/users/{tenant_id}/{user_id}/deactivate")
+async def deactivate_user_endpoint(tenant_id: str, user_id: str, authorization: str = Header(default="")):
+    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    user = deactivate_user(tenant_id, user_id, actor)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {"status": "success", "user": user}
+
+
+@app.get("/users")
+async def get_users_default_tenant(include_inactive: bool = Query(default=True)):
+    return await get_users("tenant_001", include_inactive)
+
+
+@app.post("/users")
+async def create_user_default_tenant(user: UserCreate, authorization: str = Header(default="")):
+    return await create_user("tenant_001", user, authorization)
+
+
+@app.get("/users/{user_id}")
+async def get_user_default_tenant(user_id: str):
+    return await get_user_endpoint("tenant_001", user_id)
+
+
+@app.get("/api/roles/{tenant_id}")
+async def get_roles(tenant_id: str):
+    return {"roles": list_roles(tenant_id)}
+
+
+@app.post("/api/roles/{tenant_id}")
+async def create_role(tenant_id: str, role: RoleCreate):
+    return {"status": "success", "role": create_role_record(tenant_id, role)}
+
+
+@app.get("/api/roles/{tenant_id}/{role_id}")
+async def get_role_endpoint(tenant_id: str, role_id: str):
+    role = get_role(tenant_id, role_id)
+    if role is None:
+        raise HTTPException(status_code=404, detail="Role not found")
+    return {"role": role}
+
+
+@app.patch("/api/roles/{tenant_id}/{role_id}")
+async def update_role(tenant_id: str, role_id: str, role_update: RoleUpdate):
+    role = update_role_record(tenant_id, role_id, role_update)
+    if role is None:
+        raise HTTPException(status_code=404, detail="Role not found")
+    return {"status": "success", "role": role}
+
+
+@app.get("/roles")
+async def get_roles_default_tenant():
+    return await get_roles("tenant_001")
+
+
+@app.get("/roles/{role_id}")
+async def get_role_default_tenant(role_id: str):
+    return await get_role_endpoint("tenant_001", role_id)
+
+
+@app.get("/api/permissions/{tenant_id}")
+async def get_permissions(tenant_id: str):
+    return {"permissions": list_permissions(tenant_id)}
+
+
+@app.post("/api/permissions/{tenant_id}")
+async def create_permission(tenant_id: str, permission: PermissionCreate):
+    return {"status": "success", "permission": create_permission_record(tenant_id, permission)}
+
+
+@app.get("/permissions")
+async def get_permissions_default_tenant():
+    return await get_permissions("tenant_001")
+
+
+@app.get("/api/data-scopes/{tenant_id}")
+async def get_data_scopes(tenant_id: str):
+    return {"scopes": list_data_scopes(tenant_id)}
+
+
+@app.post("/api/user-roles/{tenant_id}")
+async def add_user_role(tenant_id: str, assignment: UserRoleAssignment, authorization: str = Header(default="")):
+    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    return {"status": "success", "user": assign_user_role(tenant_id, assignment, actor)}
+
+
+@app.delete("/api/user-roles/{tenant_id}")
+async def delete_user_role(tenant_id: str, assignment: UserRoleAssignment, authorization: str = Header(default="")):
+    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    return {"status": "success", "user": remove_user_role(tenant_id, assignment, actor)}
+
+
+@app.post("/user-roles")
+async def add_user_role_default_tenant(assignment: UserRoleAssignment, authorization: str = Header(default="")):
+    return await add_user_role("tenant_001", assignment, authorization)
+
+
+@app.post("/api/role-permissions/{tenant_id}")
+async def add_role_permission(tenant_id: str, assignment: RolePermissionAssignment):
+    return {"status": "success", "role": assign_role_permission(tenant_id, assignment)}
+
+
+@app.delete("/api/role-permissions/{tenant_id}")
+async def delete_role_permission(tenant_id: str, assignment: RolePermissionAssignment):
+    return {"status": "success", "role": remove_role_permission(tenant_id, assignment)}
+
+
+@app.post("/role-permissions")
+async def add_role_permission_default_tenant(assignment: RolePermissionAssignment):
+    return await add_role_permission("tenant_001", assignment)
+
+
+@app.post("/api/employees/{tenant_id}/{employee_id}/create-user")
+async def create_employee_user(tenant_id: str, employee_id: str, payload: EmployeeUserCreate, authorization: str = Header(default="")):
+    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    return {"status": "success", "user": create_user_from_employee(tenant_id, employee_id, payload, actor)}
+
+
+@app.post("/api/employees/{tenant_id}/{employee_id}/assign-role")
+async def assign_employee_role(tenant_id: str, employee_id: str, assignment: UserRoleAssignment, authorization: str = Header(default="")):
+    employee = get_employee(tenant_id, employee_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    return {"status": "success", "user": assign_user_role(tenant_id, assignment, actor)}
+
+
+@app.get("/api/products/{tenant_id}")
+async def get_products(tenant_id: str, include_inactive: bool = Query(default=False)):
+    return {"products": list_products(tenant_id, include_inactive)}
+
+
+@app.post("/api/products/{tenant_id}")
+async def create_product(tenant_id: str, product: ProductCreate):
+    return {"status": "success", "product": create_stored_product(tenant_id, product)}
+
+
+@app.patch("/api/products/{tenant_id}/{product_id}")
+async def update_product(tenant_id: str, product_id: str, product_update: ProductUpdate):
+    product = update_stored_product(tenant_id, product_id, product_update)
+    if product is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return {"status": "success", "product": product}
+
+
+@app.get("/api/reports/pos/{tenant_id}")
+async def get_pos_report(tenant_id: str):
+    return build_pos_report(tenant_id)
+
+
+@app.get("/api/pos/{tenant_id}/sessions/active")
+async def active_pos_session(tenant_id: str, cashier_name: str = Query(default="")):
+    return {"session": get_active_pos_session(tenant_id, cashier_name)}
+
+
+@app.get("/api/pos/{tenant_id}/sessions")
+async def get_pos_sessions(tenant_id: str):
+    return {"sessions": list_pos_sessions(tenant_id)}
+
+
+@app.get("/api/pos/{tenant_id}/sessions/{session_id}/report")
+async def get_pos_session_report(tenant_id: str, session_id: str):
+    return build_pos_session_report(tenant_id, session_id)
+
+
+@app.get("/api/pos/{tenant_id}/sessions/{session_id}/cash-movements")
+async def get_pos_cash_movements(tenant_id: str, session_id: str):
+    return {"movements": list_pos_cash_movements(tenant_id, session_id)}
+
+
+@app.post("/api/pos/{tenant_id}/cash-movements")
+async def post_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate):
+    movement = create_pos_cash_movement(tenant_id, payload)
+    return {
+        "status": "success",
+        "movement": movement,
+        "session": get_pos_session(tenant_id, payload.session_id),
+    }
+
+
+@app.post("/api/pos/{tenant_id}/sessions/open")
+async def open_pos_session_endpoint(tenant_id: str, payload: PosSessionOpen):
+    return {"status": "success", "session": open_pos_session(tenant_id, payload)}
+
+
+@app.post("/api/pos/{tenant_id}/sessions/{session_id}/close")
+async def close_pos_session_endpoint(tenant_id: str, session_id: str, payload: PosSessionClose):
+    session = close_pos_session(tenant_id, session_id, payload)
+    if session is None:
+        raise HTTPException(status_code=404, detail="POS session not found")
+    return {"status": "success", "session": session}
+
+
+@app.get("/api/pos/{tenant_id}/sync-events")
+async def pos_sync_events(tenant_id: str, limit: int = Query(default=50, ge=1, le=200)):
+    return {"events": list_pos_sync_events(tenant_id, limit)}
+
+
+@app.get("/api/inventory/{tenant_id}")
+async def get_inventory_items(tenant_id: str, include_inactive: bool = Query(default=False)):
+    return {"items": list_inventory_items(tenant_id, include_inactive)}
+
+
+@app.post("/api/inventory/{tenant_id}")
+async def add_inventory_item(tenant_id: str, item: InventoryItemCreate):
+    return {"status": "success", "item": create_inventory_item(tenant_id, item)}
+
+
+@app.patch("/api/inventory/{tenant_id}/{item_id}")
+async def patch_inventory_item(tenant_id: str, item_id: str, item_update: InventoryItemUpdate):
+    item = update_inventory_item(tenant_id, item_id, item_update)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Inventory item not found")
+    return {"status": "success", "item": item}
+
+
+@app.post("/api/inventory/{tenant_id}/adjustments")
+async def add_inventory_adjustment(tenant_id: str, adjustment: InventoryAdjustment):
+    return {"status": "success", "movement": create_inventory_adjustment(tenant_id, adjustment)}
+
+
+@app.get("/api/inventory/{tenant_id}/movements")
+async def get_inventory_movements(tenant_id: str, limit: int = Query(default=50, ge=1, le=200)):
+    return {"movements": list_inventory_movements(tenant_id, limit)}
+
+
+@app.get("/api/inventory/{tenant_id}/report")
+async def get_inventory_report(tenant_id: str):
+    return build_inventory_report(tenant_id)
+
+
+@app.get("/api/inventory/{tenant_id}/locations")
+async def get_stock_locations(tenant_id: str, include_inactive: bool = Query(default=False)):
+    return {"locations": list_stock_locations(tenant_id, include_inactive)}
+
+
+@app.post("/api/inventory/{tenant_id}/locations")
+async def post_stock_location(tenant_id: str, location: StockLocationCreate):
+    return {"status": "success", "location": create_stock_location(tenant_id, location)}
+
+
+@app.get("/api/inventory/{tenant_id}/quants")
+async def get_stock_quants(tenant_id: str):
+    return {"quants": list_stock_quants(tenant_id)}
+
+
+@app.post("/api/inventory/{tenant_id}/transfers")
+async def post_stock_transfer(tenant_id: str, transfer: StockTransferCreate):
+    return {"status": "success", "movements": create_stock_transfer(tenant_id, transfer)}
+
+
+@app.get("/api/inventory/{tenant_id}/reservations")
+async def get_stock_reservations(tenant_id: str, active_only: bool = Query(default=True)):
+    return {"reservations": list_stock_reservations(tenant_id, active_only)}
+
+
+@app.post("/api/inventory/{tenant_id}/reservations")
+async def post_stock_reservation(tenant_id: str, reservation: StockReservationCreate):
+    return {"status": "success", "reservation": create_stock_reservation(tenant_id, reservation)}
+
+
+@app.post("/api/inventory/{tenant_id}/reservations/{reservation_id}/release")
+async def release_stock_reservation_endpoint(tenant_id: str, reservation_id: int):
+    reservation = release_stock_reservation(tenant_id, reservation_id)
+    if reservation is None:
+        raise HTTPException(status_code=404, detail="Reservation not found")
+    return {"status": "success", "reservation": reservation}
+
+
+@app.get("/api/modules/{tenant_id}/{module}")
+async def get_module_records(tenant_id: str, module: str, search: str = Query(default="")):
+    return {"records": list_erp_records(tenant_id, module, search)}
+
+
+@app.post("/api/modules/{tenant_id}/{module}")
+async def post_module_record(tenant_id: str, module: str, record: ErpRecordCreate):
+    return {"status": "success", "record": create_erp_record(tenant_id, module, record)}
+
+
+@app.get("/api/modules/{tenant_id}/{module}/report")
+async def get_module_report(tenant_id: str, module: str):
+    return build_erp_module_report(tenant_id, module)
+
+
+@app.get("/api/modules/{tenant_id}/{module}/{record_id}")
+async def get_module_record(tenant_id: str, module: str, record_id: str):
+    record = get_erp_record(tenant_id, module, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return {"record": record}
+
+
+@app.patch("/api/modules/{tenant_id}/{module}/{record_id}")
+async def patch_module_record(tenant_id: str, module: str, record_id: str, record_update: ErpRecordUpdate):
+    record = update_erp_record(tenant_id, module, record_id, record_update)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return {"status": "success", "record": record}
+
+
+@app.delete("/api/modules/{tenant_id}/{module}/{record_id}")
+async def delete_module_record_endpoint(tenant_id: str, module: str, record_id: str):
+    if not delete_erp_record(tenant_id, module, record_id):
+        raise HTTPException(status_code=404, detail="Record not found")
+    return {"status": "success"}
+
+
+@app.get("/api/employees/{tenant_id}")
+async def get_employees(
+    tenant_id: str,
+    search: str = Query(default=""),
+    department_id: str = Query(default=""),
+    manager_employee_id: str = Query(default=""),
+    employment_status: str = Query(default=""),
+    employment_type: str = Query(default=""),
+    location: str = Query(default=""),
+    include_inactive: bool = Query(default=False),
+):
+    return {
+        "employees": list_employees(
+            tenant_id,
+            search,
+            department_id,
+            manager_employee_id,
+            employment_status,
+            employment_type,
+            location,
+            include_inactive,
+        )
+    }
+
+
+@app.post("/api/employees/{tenant_id}")
+async def post_employee(tenant_id: str, employee: EmployeeCreate):
+    return {"employee": create_employee_record(tenant_id, employee)}
+
+
+@app.get("/api/employees/{tenant_id}/report")
+async def employee_report(tenant_id: str):
+    return get_employee_report(tenant_id)
+
+
+@app.get("/api/employees/{tenant_id}/structure")
+async def employee_structure(tenant_id: str, manager_employee_id: str = Query(default="")):
+    return get_team_structure(tenant_id, manager_employee_id)
+
+
+@app.get("/api/employees/{tenant_id}/departments")
+async def get_departments(tenant_id: str, include_inactive: bool = Query(default=False)):
+    departments = list_departments(tenant_id, include_inactive)
+    return {"departments": departments, "tree": build_department_tree(departments)}
+
+
+@app.post("/api/employees/{tenant_id}/departments")
+async def post_department(tenant_id: str, department: DepartmentCreate):
+    return {"department": create_department_record(tenant_id, department)}
+
+
+@app.patch("/api/employees/{tenant_id}/departments/{department_id}")
+async def patch_department(tenant_id: str, department_id: str, department_update: DepartmentUpdate):
+    department = update_department_record(tenant_id, department_id, department_update)
+    if department is None:
+        raise HTTPException(status_code=404, detail="Department not found")
+    return {"department": department}
+
+
+@app.get("/api/employees/{tenant_id}/{employee_id}")
+async def get_employee_detail(tenant_id: str, employee_id: str):
+    employee = get_employee(tenant_id, employee_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    return {
+        "employee": employee,
+        "skills": list_employee_skills(tenant_id, employee_id),
+        "documents": list_employee_documents(tenant_id, employee_id),
+        "direct_reports": list_employees(tenant_id, manager_employee_id=employee_id, include_inactive=True),
+    }
+
+
+@app.patch("/api/employees/{tenant_id}/{employee_id}")
+async def patch_employee(tenant_id: str, employee_id: str, employee_update: EmployeeUpdate):
+    employee = update_employee_record(tenant_id, employee_id, employee_update)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="Employee not found")
+    return {"employee": employee}
+
+
+@app.get("/api/employees/{tenant_id}/{employee_id}/skills")
+async def get_employee_skills(tenant_id: str, employee_id: str):
+    return {"skills": list_employee_skills(tenant_id, employee_id)}
+
+
+@app.post("/api/employees/{tenant_id}/{employee_id}/skills")
+async def post_employee_skill(tenant_id: str, employee_id: str, skill: EmployeeSkillCreate):
+    skill.employee_id = employee_id
+    return {"skill": create_employee_skill_record(tenant_id, skill)}
+
+
+@app.get("/api/employees/{tenant_id}/{employee_id}/documents")
+async def get_employee_documents(tenant_id: str, employee_id: str):
+    return {"documents": list_employee_documents(tenant_id, employee_id)}
+
+
+@app.post("/api/employees/{tenant_id}/{employee_id}/documents")
+async def post_employee_document(tenant_id: str, employee_id: str, document: EmployeeDocumentCreate):
+    document.employee_id = employee_id
+    return {"document": create_employee_document_record(tenant_id, document)}
+
+
+@app.get("/api/products/{tenant_id}/{product_id}/recipe")
+async def get_recipe(tenant_id: str, product_id: str):
+    if get_product(tenant_id, product_id) is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return {"recipe": get_product_recipe(tenant_id, product_id)}
+
+
+@app.put("/api/products/{tenant_id}/{product_id}/recipe")
+async def put_recipe(tenant_id: str, product_id: str, ingredients: list[RecipeIngredientUpsert]):
+    recipe = replace_product_recipe(tenant_id, product_id, ingredients)
+    if recipe is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    return {"status": "success", "recipe": recipe}
+
+
+@app.get("/api/settings/{tenant_id}")
+async def get_tenant_settings(tenant_id: str):
+    return {"settings": get_settings(tenant_id)}
+
+
+@app.put("/api/settings/{tenant_id}")
+async def update_tenant_settings(tenant_id: str, settings: TenantSettings):
+    return {"status": "success", "settings": save_settings(tenant_id, settings)}
+
+
+@app.get("/api/orders/{tenant_id}")
+async def list_orders(
+    tenant_id: str,
+    search: str = Query(default=""),
+    status: str = Query(default=""),
+    limit: int = Query(default=200, ge=1, le=500),
+):
+    orders = list_stored_orders(tenant_id)
+    if status:
+        orders = [order for order in orders if order["status"] == status]
+    if search:
+        needle = search.lower()
+        orders = [
+            order for order in orders
+            if needle in str(order["id"]).lower()
+            or needle in str(order.get("order_ref", "")).lower()
+            or needle in str(order.get("table_number", "")).lower()
+            or needle in str(order.get("waiter_name", "")).lower()
+        ]
+    return {"orders": orders[-limit:]}
+
+
+@app.get("/api/orders/{tenant_id}/{order_id}")
+async def get_order(tenant_id: str, order_id: int):
+    order_record = get_stored_order(tenant_id, order_id)
+    if order_record is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return {**order_record, **get_order_payment_summary(tenant_id, order_id)}
+
+
+@app.post("/api/orders/{tenant_id}")
+async def create_order(tenant_id: str, order: OrderCreate):
+    if not order.session_id:
+        raise HTTPException(status_code=400, detail="A valid active POS session is required")
+    session = get_pos_session(tenant_id, order.session_id)
+    if session is None or session["status"] != PosSessionStatus.active.value:
+        raise HTTPException(status_code=409, detail="POS session is not active")
+
+    existing_by_uid = get_order_by_client_uid(tenant_id, order.client_order_uid)
+    if existing_by_uid is not None:
+        record_pos_sync_event(
+            tenant_id,
+            order.client_order_uid,
+            "orders",
+            order.model_dump(),
+            SyncStatus.synced,
+            str(existing_by_uid["id"]),
+        )
+        return {"status": "success", "order": existing_by_uid, "idempotent": True}
+
+    if get_stored_order(tenant_id, order.id) is not None:
+        raise HTTPException(status_code=409, detail="Order ID already exists")
+    order.payment_method = validate_payment_method(order.payment_method)
+    if order.kitchen_station not in KITCHEN_STATIONS:
+        raise HTTPException(status_code=422, detail=f"Unsupported kitchen station. Allowed stations: {', '.join(KITCHEN_STATIONS)}")
+    for payment in order.payments:
+        validate_payment_method(str(payment.get("method", "")))
+
+    order_record = order.model_dump()
+    order_record["items"] = normalize_order_items(order_record["items"])
+    order_record["status"] = OrderStatus.queued.value
+    order_record["order_ref"] = order_record["order_ref"] or f"{session['id']}-{order.id}"
+    order_record["created_at"] = datetime.now(timezone.utc).isoformat()
+    order_record["updated_at"] = order_record["created_at"]
+
+    save_order(tenant_id, order_record)
+    for payment_payload in order.payments:
+        add_order_payment(tenant_id, order.id, OrderPaymentCreate(**payment_payload))
+    with get_db_connection() as connection:
+        set_restaurant_table_state(
+            connection,
+            tenant_id,
+            str(order.table_number),
+            "occupied",
+            order.guest_count,
+            order.id,
+        )
+    consume_inventory_for_order(tenant_id, order_record)
+    if normalize_pos_payment_method(order_record.get("payment_method", "Cash")) == "Cash":
+        update_session_expected_cash(tenant_id, order.session_id, calculate_order_total(order_record))
+    record_pos_sync_event(
+        tenant_id,
+        order.client_order_uid,
+        "orders",
+        order_record,
+        SyncStatus.synced,
+        str(order_record["id"]),
+    )
+
+    print(f"New Order Received at POS: {order_record}")
+    await kds_hub.broadcast_order(tenant_id, {
+        "event": "NEW_ORDER",
+        "data": order_record
+    })
+    return {"status": "success", "order": order_record}
+
+
+@app.patch("/api/orders/{tenant_id}/{order_id}/status")
+async def update_order_status(tenant_id: str, order_id: int, status_update: OrderStatusUpdate):
+    order_record = set_stored_order_status(tenant_id, order_id, status_update.status)
+    if order_record is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    await kds_hub.broadcast_order(tenant_id, {
+        "event": "ORDER_STATUS_UPDATED",
+        "data": {
+            "id": order_id,
+            "status": order_record["status"],
+            "updated_at": order_record["updated_at"],
+        }
+    })
+    return {"status": "success", "order": order_record}
+
+
+@app.patch("/api/orders/{tenant_id}/{order_id}/items/{item_index}/status")
+async def update_order_item_status(
+    tenant_id: str,
+    order_id: int,
+    item_index: int,
+    status_update: OrderItemStatusUpdate,
+):
+    order_record = set_stored_order_item_status(
+        tenant_id,
+        order_id,
+        item_index,
+        status_update.status,
+    )
+    if order_record is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    await kds_hub.broadcast_order(tenant_id, {
+        "event": "ORDER_ITEM_STATUS_UPDATED",
+        "data": order_record
+    })
+    return {"status": "success", "order": order_record}
+
+
+@app.post("/api/orders/{tenant_id}/{order_id}/payments")
+async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate):
+    return {"status": "success", "payment": add_order_payment(tenant_id, order_id, payment), **get_order_payment_summary(tenant_id, order_id)}
+
+
+@app.get("/api/orders/{tenant_id}/{order_id}/payments")
+async def get_order_payments(tenant_id: str, order_id: int):
+    if get_stored_order(tenant_id, order_id) is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    return get_order_payment_summary(tenant_id, order_id)
+
+
+@app.post("/api/orders/{tenant_id}/{order_id}/receipt-reprints")
+async def reprint_order_receipt(tenant_id: str, order_id: int, payload: OrderActionRequest):
+    if get_stored_order(tenant_id, order_id) is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute(
+            """
+            INSERT INTO receipt_reprints (tenant_id, order_id, printed_by, channel, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            RETURNING *
+            """,
+            (tenant_id, order_id, payload.authorized_by, payload.reason or "thermal", timestamp),
+        ).fetchone()
+    return {"status": "success", "reprint": dict(row)}
+
+
+@app.post("/api/orders/{tenant_id}/{order_id}/actions/{action}")
+async def post_order_action(tenant_id: str, order_id: int, action: str, payload: OrderActionRequest):
+    order = run_order_action(tenant_id, order_id, action, payload)
+    return {"status": "success", "order": order}
+
+
+@app.get("/api/payment-methods/{tenant_id}")
+async def get_payment_methods(tenant_id: str):
+    return {
+        "methods": [
+            {"id": method, "name": method, "adapter": PAYMENT_ADAPTERS[method].__class__.__name__, "enabled": True}
+            for method in ALLOWED_PAYMENT_METHODS
+        ]
+    }
+
+
+@app.get("/api/tables/{tenant_id}")
+async def get_tables(tenant_id: str):
+    return {"tables": list_restaurant_tables(tenant_id)}
+
+
+@app.put("/api/tables/{tenant_id}/{table_id}")
+async def put_table(tenant_id: str, table_id: str, table: RestaurantTableUpsert):
+    table.id = table_id
+    return {"status": "success", "table": upsert_restaurant_table(tenant_id, table)}
+
+
+@app.get("/api/reservations/{tenant_id}")
+async def get_reservations(tenant_id: str):
+    return {"reservations": list_restaurant_reservations(tenant_id)}
+
+
+@app.post("/api/reservations/{tenant_id}")
+async def post_reservation(tenant_id: str, reservation: ReservationCreate):
+    return {"status": "success", "reservation": create_restaurant_reservation(tenant_id, reservation)}
+
+
+@app.get("/api/notifications/{tenant_id}")
+async def get_notifications(tenant_id: str, unread_only: bool = Query(default=False)):
+    return {"notifications": list_notifications(tenant_id, unread_only)}
+
+
+@app.post("/api/notifications/{tenant_id}")
+async def post_notification(tenant_id: str, notification: NotificationCreate):
+    return {"status": "success", "notification": create_notification_record(tenant_id, notification)}
+
+
+@app.get("/api/kds/{tenant_id}/stations")
+async def get_kitchen_stations(tenant_id: str):
+    return {"stations": KITCHEN_STATIONS}
+
+
+@app.get("/api/kds/{tenant_id}/performance")
+async def get_kitchen_performance(tenant_id: str):
+    orders = list_stored_orders(tenant_id)
+    active = [order for order in orders if order["status"] in {OrderStatus.queued.value, OrderStatus.ready.value, OrderStatus.completed.value}]
+    by_station: dict[str, dict[str, Any]] = {}
+    for order in active:
+        station = order.get("kitchen_station") or "Main Kitchen"
+        by_station.setdefault(station, {"station": station, "tickets": 0, "completed": 0, "items": 0})
+        by_station[station]["tickets"] += 1
+        by_station[station]["items"] += sum(float(item.get("qty", 0)) for item in order.get("items", []))
+        if order["status"] == OrderStatus.completed.value:
+            by_station[station]["completed"] += 1
+    return {"stations": list(by_station.values()), "orders": active[-100:]}
+
+
+if FRONTEND_PATH.exists():
+    app.mount("/", StaticFiles(directory=FRONTEND_PATH, html=True), name="frontend")

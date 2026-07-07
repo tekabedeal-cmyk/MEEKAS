@@ -1,0 +1,238 @@
+:root {
+    --moka-espresso: #1f1008;
+    --moka-roast: #3b1d0f;
+    --moka-cocoa: #5c2e13;
+    --moka-caramel: #a96524;
+    --moka-gold: #d7a64a;
+    --moka-cream: #fff3d8;
+    --moka-paper: #fbf7ef;
+    --moka-ink: #21150f;
+    --moka-muted: #7b6a5d;
+    --moka-line: #eadcc9;
+}
+
+body {
+    background:
+        radial-gradient(circle at top left, rgba(215, 166, 74, 0.16), transparent 30rem),
+        linear-gradient(180deg, #fffaf1 0%, #f7efe4 100%) !important;
+    color: var(--moka-ink);
+}
+
+.bg-geziTeal { background-color: var(--moka-cocoa) !important; }
+.text-geziTeal { color: var(--moka-cocoa) !important; }
+.border-geziTeal { border-color: var(--moka-caramel) !important; }
+.bg-geziTeal-soft,
+.bg-geziTeal-light {
+    background-color: rgba(169, 101, 36, 0.12) !important;
+}
+.hover\:bg-geziTeal-light:hover { background-color: var(--moka-caramel) !important; }
+
+.hover\:bg-teal-700:hover,
+.hover\:bg-slate-800:hover {
+    background-color: var(--moka-espresso) !important;
+}
+
+.hover\:text-geziTeal:hover,
+.focus\:border-geziTeal:focus {
+    color: var(--moka-cocoa) !important;
+    border-color: var(--moka-gold) !important;
+}
+
+.accent-teal-700 {
+    accent-color: var(--moka-cocoa) !important;
+}
+
+.text-teal-100,
+.text-teal-200 {
+    color: var(--moka-cream) !important;
+}
+
+.border-teal-900\/10 {
+    border-color: rgba(59, 29, 15, 0.18) !important;
+}
+
+.bg-teal-50,
+.bg-geziTeal\/10 {
+    background-color: rgba(215, 166, 74, 0.14) !important;
+}
+
+.bg-white {
+    background-color: rgba(255, 252, 246, 0.96) !important;
+}
+
+.border-gray-200,
+.border-gray-100 {
+    border-color: var(--moka-line) !important;
+}
+
+.text-gray-900,
+.text-gray-950 {
+    color: var(--moka-ink) !important;
+}
+
+.text-gray-500,
+.text-gray-400 {
+    color: var(--moka-muted) !important;
+}
+
+.bg-slate-50,
+.bg-slate-100 {
+    background-color: var(--moka-paper) !important;
+}
+
+.bg-slate-900,
+.bg-slate-950 {
+    background-color: var(--moka-espresso) !important;
+}
+
+.settings-link.is-active,
+.view-tab.is-active,
+.pos-tab.is-active {
+    background-color: var(--moka-cocoa) !important;
+    color: var(--moka-cream) !important;
+}
+
+.nav-tab.bg-geziTeal-soft,
+.view-tab.bg-geziTeal-soft {
+    background-color: rgba(169, 101, 36, 0.12) !important;
+    color: var(--moka-cocoa) !important;
+}
+
+.brand-logo {
+    border-color: rgba(215, 166, 74, 0.44) !important;
+    box-shadow: 0 10px 26px rgba(59, 29, 15, 0.14);
+}
+
+.brand-kicker {
+    color: var(--moka-caramel);
+    font-size: 0.68rem;
+    font-weight: 900;
+    letter-spacing: 0.16em;
+    line-height: 1;
+    text-transform: uppercase;
+}
+
+.app-tile {
+    border-color: rgba(215, 166, 74, 0.34) !important;
+}
+
+.app-tile:hover {
+    box-shadow: 0 18px 44px rgba(59, 29, 15, 0.16) !important;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+    touch-action: manipulation;
+}
+
+img {
+    max-width: 100%;
+}
+
+@media (min-width: 1536px) {
+    body {
+        font-size: 17px;
+    }
+
+    main,
+    section,
+    header {
+        scroll-margin-top: 1rem;
+    }
+}
+
+@media (max-width: 1023px) {
+    body {
+        min-width: 0;
+    }
+
+    .h-screen,
+    .lg\:h-screen {
+        height: auto !important;
+        min-height: 100vh !important;
+    }
+
+    .overflow-hidden,
+    .lg\:overflow-hidden {
+        overflow: visible !important;
+    }
+
+    aside.w-64,
+    aside.w-80 {
+        width: 100% !important;
+    }
+
+    .grid-cols-5,
+    .grid-cols-4,
+    .grid-cols-3,
+    .grid-cols-2,
+    .grid-cols-\[1\.2fr_0\.8fr\],
+    .md\:grid-cols-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+}
+
+@media (max-width: 767px) {
+    body {
+        font-size: 15px;
+    }
+
+    header,
+    .px-6,
+    .p-6 {
+        padding-left: 1rem !important;
+        padding-right: 1rem !important;
+    }
+
+    .text-5xl,
+    .text-6xl,
+    .xl\:text-7xl {
+        font-size: clamp(2.5rem, 14vw, 4.25rem) !important;
+        line-height: .95 !important;
+    }
+
+    .text-4xl,
+    .lg\:text-5xl {
+        font-size: clamp(2rem, 10vw, 3.25rem) !important;
+        line-height: 1 !important;
+    }
+
+    .text-3xl {
+        font-size: clamp(1.6rem, 8vw, 2.2rem) !important;
+    }
+
+    .grid-cols-5,
+    .grid-cols-4,
+    .grid-cols-3,
+    .grid-cols-2,
+    .sm\:grid-cols-3,
+    .md\:grid-cols-4,
+    .grid-cols-\[1\.2fr_0\.8fr\] {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .flex.items-center.justify-between,
+    header.flex {
+        flex-wrap: wrap;
+    }
+
+    nav {
+        max-width: 100%;
+        overflow-x: auto;
+    }
+
+    table,
+    [class*="divide-y"] {
+        max-width: 100%;
+    }
+
+    button,
+    a,
+    input,
+    select {
+        min-height: 44px;
+    }
+}

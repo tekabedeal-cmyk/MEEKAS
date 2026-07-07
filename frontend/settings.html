@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOKA GRAND - Settings</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .bg-geziTeal { background-color: #5c2e13; }
+        .text-geziTeal { color: #5c2e13; }
+        .border-geziTeal { border-color: #5c2e13; }
+        .bg-geziTeal-soft { background-color: rgba(169, 101, 36, 0.12); }
+        .settings-link.is-active { background-color: rgba(169, 101, 36, 0.12); color: #5c2e13; }
+        .settings-panel { display: none; }
+        .settings-panel.is-active { display: block; }
+    </style>
+    <link rel="stylesheet" href="assets/moka-theme.css">
+    <script src="assets/auth.js"></script>
+</head>
+<body class="bg-slate-50 text-gray-800 font-sans min-h-screen">
+    <div class="h-screen flex overflow-hidden">
+        <aside class="w-72 bg-white border-r border-gray-200 flex flex-col shrink-0">
+            <div class="px-5 py-5 border-b border-gray-100">
+                <a href="apps.html" class="flex items-center gap-3">
+                    <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+                    <div>
+                        <h1 class="font-black text-gray-900 leading-tight">Settings</h1>
+                        <p class="text-xs text-gray-400">MOKA GRAND system</p>
+                    </div>
+                </a>
+            </div>
+
+            <nav id="settings-nav" class="p-3 space-y-1 overflow-y-auto">
+                <button type="button" data-settings-panel="general" class="settings-link is-active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="sliders-horizontal" class="w-4 h-4"></i> General Settings
+                </button>
+            </nav>
+
+            <div class="mt-auto p-4 border-t border-gray-100 space-y-2">
+                <a href="dashboard.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard
+                </a>
+                <a href="pos.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="shopping-cart" class="w-4 h-4"></i> POS
+                </a>
+                <a href="kds.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="chef-hat" class="w-4 h-4"></i> KDS
+                </a>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col min-w-0">
+            <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shrink-0">
+                <div>
+                    <h2 id="page-title" class="text-xl font-black text-gray-900">General Settings</h2>
+                    <p id="page-subtitle" class="text-xs text-gray-400 mt-0.5">Tenant identity, charges, receipts, and shared behavior.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="sync-status" class="text-xs font-bold text-gray-400">Ready</span>
+                    <button type="button" onclick="loadSettings()" class="bg-white border border-gray-200 hover:bg-slate-50 text-gray-700 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i> Refresh
+                    </button>
+                    <button type="button" onclick="saveSettings()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                        <i data-lucide="save" class="w-4 h-4"></i> Save
+                    </button>
+                </div>
+            </header>
+
+            <section class="flex-1 overflow-y-auto p-6">
+                <form id="settings-form" class="max-w-6xl mx-auto space-y-5">
+                    <div id="general-panel" data-panel-title="General Settings" data-panel-subtitle="Tenant identity, charges, receipts, and shared behavior." class="settings-panel is-active">
+                        <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                            <div class="px-5 py-4 border-b border-gray-100">
+                                <h3 class="font-black text-gray-900">Restaurant Profile</h3>
+                            </div>
+                            <div class="p-5 grid grid-cols-2 gap-4">
+                                <label class="space-y-1">
+                                    <span class="text-xs font-bold text-gray-500">Restaurant Name</span>
+                                    <input id="restaurant_name" class="setting-input w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" required>
+                                </label>
+                                <label class="space-y-1">
+                                    <span class="text-xs font-bold text-gray-500">Currency</span>
+                                    <input id="currency" class="setting-input w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" required>
+                                </label>
+                                <label class="space-y-1">
+                                    <span class="text-xs font-bold text-gray-500">Tax Rate (%)</span>
+                                    <input id="tax_rate" type="number" min="0" max="100" step="0.01" class="setting-input w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" required>
+                                </label>
+                                <label class="space-y-1">
+                                    <span class="text-xs font-bold text-gray-500">Service Charge (%)</span>
+                                    <input id="service_charge" type="number" min="0" max="100" step="0.01" class="setting-input w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" required>
+                                </label>
+                                <label class="space-y-1 col-span-2">
+                                    <span class="text-xs font-bold text-gray-500">Receipt Footer</span>
+                                    <textarea id="receipt_footer" rows="3" class="setting-input w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></textarea>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="mt-5 bg-white border border-gray-200 rounded-lg overflow-hidden">
+                            <div class="px-5 py-4 border-b border-gray-100">
+                                <h3 class="font-black text-gray-900">Shared Controls</h3>
+                            </div>
+                            <div class="p-5 grid grid-cols-3 gap-3">
+                                <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                                    <input id="auto_print_kitchen" type="checkbox" class="setting-input w-4 h-4 accent-teal-700">
+                                    <span class="text-sm font-bold text-gray-700">Auto Print Kitchen</span>
+                                </label>
+                                <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                                    <input id="allow_discount" type="checkbox" class="setting-input w-4 h-4 accent-teal-700">
+                                    <span class="text-sm font-bold text-gray-700">Allow Discounts</span>
+                                </label>
+                                <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                                    <input id="low_stock_alerts" type="checkbox" class="setting-input w-4 h-4 accent-teal-700">
+                                    <span class="text-sm font-bold text-gray-700">Low Stock Alerts</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="mt-5 grid grid-cols-1 xl:grid-cols-2 gap-5">
+                            <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                                <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                                    <div>
+                                        <h3 class="font-black text-gray-900">Users</h3>
+                                        <p class="text-xs text-gray-400 mt-0.5">Invite a system user by email.</p>
+                                    </div>
+                                    <span id="general-user-count" class="text-xs font-black px-2 py-1 rounded-md bg-geziTeal-soft text-geziTeal">0 users</span>
+                                </div>
+                                <div class="p-5 space-y-3">
+                                    <div class="flex gap-2">
+                                        <input id="invite-user-email" type="email" placeholder="user@example.com" class="flex-1 bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal">
+                                        <button type="button" onclick="inviteUser()" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-lg text-xs font-black flex items-center gap-2">
+                                            <i data-lucide="send" class="w-4 h-4"></i> Invite
+                                        </button>
+                                    </div>
+                                    <p id="invite-user-status" class="text-xs font-bold text-gray-400">Invited users can be linked to employees later.</p>
+                                </div>
+                            </div>
+
+                            <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                                <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                                    <div>
+                                        <h3 class="font-black text-gray-900">Companies</h3>
+                                        <p class="text-xs text-gray-400 mt-0.5">Manage multi-company use from one ERP.</p>
+                                    </div>
+                                    <span class="text-xs font-black px-2 py-1 rounded-md bg-slate-100 text-slate-600">1 company</span>
+                                </div>
+                                <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    <label class="space-y-1">
+                                        <span class="text-xs font-bold text-gray-500">Primary Company</span>
+                                        <input value="MOKA GRAND" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal">
+                                    </label>
+                                    <label class="space-y-1">
+                                        <span class="text-xs font-bold text-gray-500">Branch Mode</span>
+                                        <select class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal">
+                                            <option>Single company</option>
+                                            <option>Multiple companies</option>
+                                            <option>Branches under one company</option>
+                                        </select>
+                                    </label>
+                                    <button type="button" class="md:col-span-2 bg-white border border-gray-200 hover:bg-slate-50 text-gray-700 px-4 py-2.5 rounded-lg text-xs font-black flex items-center justify-center gap-2">
+                                        <i data-lucide="building-2" class="w-4 h-4"></i> Manage Companies
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-5 bg-white border border-gray-200 rounded-lg overflow-hidden">
+                            <div class="px-5 py-4 border-b border-gray-100">
+                                <h3 class="font-black text-gray-900">ERP Controls</h3>
+                            </div>
+                            <div class="p-5 grid grid-cols-1 md:grid-cols-3 gap-3">
+                                <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                                    <input type="checkbox" checked class="w-4 h-4 accent-teal-700">
+                                    <span class="text-sm font-bold text-gray-700">Audit Log Tracking</span>
+                                </label>
+                                <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                                    <input type="checkbox" checked class="w-4 h-4 accent-teal-700">
+                                    <span class="text-sm font-bold text-gray-700">Role Based Access</span>
+                                </label>
+                                <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                                    <input type="checkbox" class="w-4 h-4 accent-teal-700">
+                                    <span class="text-sm font-bold text-gray-700">Email Notifications</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="module-panels"></div>
+                </form>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        const TENANT_ID = "tenant_001";
+        const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
+        const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
+        const API_BASE = window.GEZI_API_BASE || (window.location.port === "8000" ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
+        const GENERAL_KEYS = ["restaurant_name", "currency", "tax_rate", "service_charge", "receipt_footer", "auto_print_kitchen", "allow_discount", "low_stock_alerts"];
+        const MODULE_DEFINITIONS = [
+            {
+                id: "pos",
+                label: "POS",
+                icon: "shopping-cart",
+                subtitle: "Cashier flow, ticket behavior, customer handling, and discounts.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "default_waiter_name", label: "Default Waiter Name", type: "text" },
+                    { key: "default_table", label: "Default Table / Ticket", type: "text" },
+                    { key: "require_waiter_name", label: "Require Waiter Name", type: "boolean" },
+                    { key: "allow_customer_selection", label: "Customer Selection", type: "boolean" },
+                    { key: "allow_discounts", label: "Discount Controls", type: "boolean" }
+                ]
+            },
+            {
+                id: "kds",
+                label: "KDS",
+                icon: "chef-hat",
+                subtitle: "Kitchen display behavior, alerts, refresh cadence, and order grouping.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "sound_alerts", label: "Sound Alerts", type: "boolean" },
+                    { key: "auto_refresh_seconds", label: "Auto Refresh Seconds", type: "number", min: 5 },
+                    { key: "show_archived_orders", label: "Show Archived Orders", type: "boolean" },
+                    { key: "group_items_by_status", label: "Group Items By Status", type: "boolean" }
+                ]
+            },
+            {
+                id: "menu",
+                label: "Menu",
+                icon: "utensils",
+                subtitle: "Menu editor defaults, thumbnails, visibility, and category rules.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "allow_thumbnail_uploads", label: "Thumbnail Uploads", type: "boolean" },
+                    { key: "show_hidden_items_to_admin", label: "Show Hidden Items To Admin", type: "boolean" },
+                    { key: "default_sort_step", label: "Default Sort Step", type: "number", min: 1 },
+                    { key: "require_category_label", label: "Require Category Label", type: "boolean" }
+                ]
+            },
+            {
+                id: "dashboard",
+                label: "Dashboard",
+                icon: "layout-dashboard",
+                subtitle: "Reporting defaults, refresh cadence, and dashboard visibility.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "default_tab", label: "Default Tab", type: "select", options: ["reports", "menu"] },
+                    { key: "auto_refresh_seconds", label: "Auto Refresh Seconds", type: "number", min: 10 },
+                    { key: "show_recent_orders", label: "Recent Orders", type: "boolean" },
+                    { key: "show_hourly_sales", label: "Hourly Sales", type: "boolean" }
+                ]
+            },
+            {
+                id: "inventory",
+                label: "Inventory",
+                icon: "boxes",
+                subtitle: "Stock thresholds and recipe usage tracking.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "low_stock_threshold", label: "Low Stock Threshold", type: "number", min: 0 },
+                    { key: "track_recipe_usage", label: "Track Recipe Usage", type: "boolean" }
+                ]
+            },
+            {
+                id: "employee",
+                label: "Employees",
+                icon: "users",
+                subtitle: "Staff sign-in, sales attribution, and cashier accountability.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "require_pin_login", label: "Require PIN Login", type: "boolean" },
+                    { key: "track_waiter_sales", label: "Track Waiter Sales", type: "boolean" }
+                ]
+            },
+            {
+                id: "accounting",
+                label: "Accounting",
+                icon: "calculator",
+                subtitle: "Close-out rules, exports, and finance handoff behavior.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "daily_close_required", label: "Daily Close Required", type: "boolean" },
+                    { key: "export_format", label: "Export Format", type: "select", options: ["CSV", "XLSX", "PDF"] }
+                ]
+            },
+            {
+                id: "customers",
+                label: "Customers",
+                icon: "contact-round",
+                subtitle: "Customer profiles, loyalty, and credit controls.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "loyalty_points", label: "Loyalty Points", type: "boolean" },
+                    { key: "customer_credit", label: "Customer Credit", type: "boolean" }
+                ]
+            },
+            {
+                id: "suppliers",
+                label: "Suppliers",
+                icon: "truck",
+                subtitle: "Vendor records and purchase approval rules.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "purchase_approval_required", label: "Purchase Approval Required", type: "boolean" }
+                ]
+            },
+            {
+                id: "purchasing",
+                label: "Purchasing",
+                icon: "clipboard-list",
+                subtitle: "Purchase limits and supplier bill automation.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "approval_limit", label: "Approval Limit", type: "number", min: 0 },
+                    { key: "auto_create_supplier_bill", label: "Auto Create Supplier Bill", type: "boolean" }
+                ]
+            },
+            {
+                id: "reports",
+                label: "Reports",
+                icon: "chart-no-axes-combined",
+                subtitle: "Report defaults and archive inclusion.",
+                fields: [
+                    { key: "enabled", label: "Module Enabled", type: "boolean" },
+                    { key: "default_range", label: "Default Range", type: "select", options: ["Today", "This Week", "This Month"] },
+                    { key: "include_archived_orders", label: "Include Archived Orders", type: "boolean" }
+                ]
+            }
+        ];
+
+        let currentSettings = {};
+        let securityData = { users: [], roles: [], permissions: [], scopes: [] };
+        const SECURITY_PANELS = [
+            { id: "security-users", label: "Users", icon: "users", title: "Security Users", subtitle: "System users linked to employee records." },
+            { id: "security-roles", label: "Roles", icon: "shield-check", title: "Security Roles", subtitle: "Business roles, hierarchy level, and data scope." },
+            { id: "security-permissions", label: "Permissions", icon: "key-round", title: "Security Permissions", subtitle: "Reusable permission codes grouped by module." },
+            { id: "security-scopes", label: "Access Scopes", icon: "scan-eye", title: "Access Scopes", subtitle: "Supported data visibility boundaries." }
+        ];
+
+        window.onload = async function() {
+            const session = await MokaAuth.requireAuth();
+            if (!session) return;
+            buildModuleNavigation();
+            buildModulePanels();
+            bindPanelNavigation();
+            lucide.createIcons();
+            loadSettings();
+        };
+
+        function escapeHtml(value) {
+            return String(value ?? "")
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;')
+                .replaceAll("'", '&#039;');
+        }
+
+        function setSyncStatus(text, isError = false) {
+            const statusEl = document.getElementById('sync-status');
+            statusEl.innerText = text;
+            statusEl.className = `text-xs font-bold ${isError ? 'text-red-500' : 'text-gray-400'}`;
+        }
+
+        function orderedModules() {
+            const order = ["inventory", "accounting", "pos", "employee", "kds", "menu", "dashboard", "customers", "suppliers", "purchasing", "reports"];
+            return [...MODULE_DEFINITIONS].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+        }
+
+        async function apiFetch(path, options = {}) {
+            const response = await fetch(`${API_BASE}${path}`, {
+                headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+                ...options
+            });
+            if (!response.ok) {
+                throw new Error(`Request failed: ${response.status}`);
+            }
+            return response.json();
+        }
+
+        function buildModuleNavigation() {
+            const nav = document.getElementById('settings-nav');
+            nav.insertAdjacentHTML('beforeend', orderedModules().map(module => `
+                <button type="button" data-settings-panel="${escapeHtml(module.id)}" class="settings-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="${escapeHtml(module.icon)}" class="w-4 h-4"></i> ${escapeHtml(module.label)}
+                </button>
+            `).join(''));
+            nav.insertAdjacentHTML('beforeend', `
+                <div class="pt-3 mt-3 border-t border-gray-100">
+                    <p class="px-3 pb-2 text-[10px] font-black uppercase tracking-wider text-gray-400">Users and Companies</p>
+                    ${SECURITY_PANELS.map(panel => `
+                        <button type="button" data-settings-panel="${escapeHtml(panel.id)}" class="settings-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                            <i data-lucide="${escapeHtml(panel.icon)}" class="w-4 h-4"></i> ${escapeHtml(panel.label)}
+                        </button>
+                    `).join('')}
+                </div>
+            `);
+        }
+
+        function buildModulePanels() {
+            const container = document.getElementById('module-panels');
+            container.innerHTML = renderSecurityPanels() + orderedModules().map(module => `
+                <div id="${escapeHtml(module.id)}-panel" data-panel-title="${escapeHtml(module.label)} Settings" data-panel-subtitle="${escapeHtml(module.subtitle)}" class="settings-panel">
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
+                            <div>
+                                <h3 class="font-black text-gray-900">${escapeHtml(module.label)}</h3>
+                                <p class="text-xs text-gray-400 mt-0.5">${escapeHtml(module.subtitle)}</p>
+                            </div>
+                            <span id="${escapeHtml(module.id)}-state" class="text-xs font-black px-2 py-1 rounded-md bg-slate-100 text-slate-500">Inactive</span>
+                        </div>
+                        <div class="p-5 grid grid-cols-2 gap-4">
+                            ${module.fields.map(field => renderModuleField(module.id, field)).join('')}
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderSecurityPanels() {
+            return `
+                <div id="security-users-panel" data-panel-title="Security Users" data-panel-subtitle="System users linked to employee records." class="settings-panel">
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between"><h3 class="font-black text-gray-900">Users</h3><span id="security-users-count" class="text-xs font-black text-gray-400">0 users</span></div>
+                        <div id="security-users-list" class="divide-y divide-gray-100"></div>
+                    </div>
+                </div>
+                <div id="security-roles-panel" data-panel-title="Security Roles" data-panel-subtitle="Business roles, hierarchy level, and data scope." class="settings-panel">
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between"><h3 class="font-black text-gray-900">Roles</h3><span id="security-roles-count" class="text-xs font-black text-gray-400">0 roles</span></div>
+                        <div id="security-roles-list" class="divide-y divide-gray-100"></div>
+                    </div>
+                </div>
+                <div id="security-permissions-panel" data-panel-title="Security Permissions" data-panel-subtitle="Reusable permission codes grouped by module." class="settings-panel">
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between"><h3 class="font-black text-gray-900">Permissions</h3><span id="security-permissions-count" class="text-xs font-black text-gray-400">0 permissions</span></div>
+                        <div id="security-permissions-list" class="divide-y divide-gray-100"></div>
+                    </div>
+                </div>
+                <div id="security-scopes-panel" data-panel-title="Access Scopes" data-panel-subtitle="Supported data visibility boundaries." class="settings-panel">
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between"><h3 class="font-black text-gray-900">Access Scopes</h3><span id="security-scopes-count" class="text-xs font-black text-gray-400">0 scopes</span></div>
+                        <div id="security-scopes-list" class="divide-y divide-gray-100"></div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderModuleField(moduleId, field) {
+            const fieldId = `module-${moduleId}-${field.key}`;
+            if (field.type === 'boolean') {
+                return `
+                    <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                        <input id="${escapeHtml(fieldId)}" data-module-id="${escapeHtml(moduleId)}" data-module-key="${escapeHtml(field.key)}" data-type="boolean" type="checkbox" class="module-input w-4 h-4 accent-teal-700">
+                        <span class="text-sm font-bold text-gray-700">${escapeHtml(field.label)}</span>
+                    </label>
+                `;
+            }
+            if (field.type === 'select') {
+                return `
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">${escapeHtml(field.label)}</span>
+                        <select id="${escapeHtml(fieldId)}" data-module-id="${escapeHtml(moduleId)}" data-module-key="${escapeHtml(field.key)}" data-type="text" class="module-input w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal">
+                            ${field.options.map(option => `<option value="${escapeHtml(option)}">${escapeHtml(option)}</option>`).join('')}
+                        </select>
+                    </label>
+                `;
+            }
+            return `
+                <label class="space-y-1">
+                    <span class="text-xs font-bold text-gray-500">${escapeHtml(field.label)}</span>
+                    <input id="${escapeHtml(fieldId)}" data-module-id="${escapeHtml(moduleId)}" data-module-key="${escapeHtml(field.key)}" data-type="${field.type === 'number' ? 'number' : 'text'}" type="${field.type === 'number' ? 'number' : 'text'}" min="${field.min ?? ''}" class="module-input w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal">
+                </label>
+            `;
+        }
+
+        function bindPanelNavigation() {
+            document.querySelectorAll('.settings-link').forEach(link => {
+                link.addEventListener('click', () => switchPanel(link.dataset.settingsPanel));
+            });
+        }
+
+        function switchPanel(panelId) {
+            document.querySelectorAll('.settings-link').forEach(link => {
+                link.classList.toggle('is-active', link.dataset.settingsPanel === panelId);
+            });
+            document.querySelectorAll('.settings-panel').forEach(panel => panel.classList.remove('is-active'));
+            const panel = document.getElementById(`${panelId}-panel`);
+            if (panel) {
+                panel.classList.add('is-active');
+                document.getElementById('page-title').innerText = panel.dataset.panelTitle;
+                document.getElementById('page-subtitle').innerText = panel.dataset.panelSubtitle;
+            }
+        }
+
+        function mergeModuleDefaults(settings) {
+            const moduleSettings = settings.module_settings || {};
+            MODULE_DEFINITIONS.forEach(module => {
+                moduleSettings[module.id] = moduleSettings[module.id] || {};
+                module.fields.forEach(field => {
+                    if (moduleSettings[module.id][field.key] === undefined) {
+                        if (field.type === 'boolean') moduleSettings[module.id][field.key] = field.key === 'enabled';
+                        else if (field.type === 'number') moduleSettings[module.id][field.key] = field.min ?? 0;
+                        else moduleSettings[module.id][field.key] = field.options?.[0] || "";
+                    }
+                });
+            });
+            return moduleSettings;
+        }
+
+        async function loadSettings() {
+            setSyncStatus("Loading...");
+            try {
+                const [payload, securityPayload] = await Promise.all([
+                    apiFetch(`/api/settings/${TENANT_ID}`),
+                    apiFetch(`/api/security/${TENANT_ID}/dashboard`)
+                ]);
+                currentSettings = payload.settings || {};
+                securityData = securityPayload || { users: [], roles: [], permissions: [], scopes: [] };
+                currentSettings.module_settings = mergeModuleDefaults(currentSettings);
+                renderSettings();
+                renderSecuritySettings();
+                setSyncStatus("Loaded");
+            } catch (err) {
+                console.error("Settings load failed:", err);
+                setSyncStatus("Load failed", true);
+            }
+        }
+
+        function renderSettings() {
+            GENERAL_KEYS.forEach(key => {
+                const input = document.getElementById(key);
+                if (!input) return;
+                if (input.type === 'checkbox') {
+                    input.checked = Boolean(currentSettings[key]);
+                } else {
+                    input.value = currentSettings[key] ?? "";
+                }
+            });
+
+            document.querySelectorAll('.module-input').forEach(input => {
+                const moduleValues = currentSettings.module_settings?.[input.dataset.moduleId] || {};
+                const value = moduleValues[input.dataset.moduleKey];
+                if (input.type === 'checkbox') {
+                    input.checked = Boolean(value);
+                } else {
+                    input.value = value ?? "";
+                }
+            });
+            renderModuleStates();
+        }
+
+        function renderSecuritySettings() {
+            const users = securityData.users || [];
+            const roles = securityData.roles || [];
+            const permissions = securityData.permissions || [];
+            const scopes = securityData.scopes || [];
+            document.getElementById('general-user-count').innerText = `${users.length} user${users.length === 1 ? '' : 's'}`;
+            document.getElementById('security-users-count').innerText = `${users.length} users`;
+            document.getElementById('security-roles-count').innerText = `${roles.length} roles`;
+            document.getElementById('security-permissions-count').innerText = `${permissions.length} permissions`;
+            document.getElementById('security-scopes-count').innerText = `${scopes.length} scopes`;
+            document.getElementById('security-users-list').innerHTML = users.length ? users.map(user => `
+                <div class="px-5 py-4 grid grid-cols-[1fr_1fr_0.6fr_0.5fr] gap-4 items-center">
+                    <div><p class="font-black text-gray-900">${escapeHtml(user.username)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(user.email || 'No email')}</p></div>
+                    <p class="text-sm font-bold text-gray-700">${escapeHtml(user.employee_name || 'No employee link')}</p>
+                    <span class="text-xs font-black px-2 py-1 rounded-md bg-geziTeal-soft text-geziTeal">${escapeHtml(user.access_scope || 'SELF')}</span>
+                    <span class="text-xs font-black px-2 py-1 rounded-md ${user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${user.is_active ? 'Active' : 'Inactive'}</span>
+                </div>
+            `).join('') : emptyRow("No users configured.");
+            document.getElementById('security-roles-list').innerHTML = roles.length ? roles.map(role => `
+                <div class="px-5 py-4 grid grid-cols-[1fr_0.4fr_0.6fr_1.4fr] gap-4 items-center">
+                    <div><p class="font-black text-gray-900">${escapeHtml(role.name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(role.description)}</p></div>
+                    <p class="text-sm font-black text-gray-700">${role.level}</p>
+                    <span class="text-xs font-black px-2 py-1 rounded-md bg-geziTeal-soft text-geziTeal">${escapeHtml((role.scopes || []).join(', ') || 'SELF')}</span>
+                    <p class="text-xs font-bold text-gray-500">${escapeHtml((role.permissions || []).join(', '))}</p>
+                </div>
+            `).join('') : emptyRow("No roles configured.");
+            document.getElementById('security-permissions-list').innerHTML = permissions.length ? permissions.map(permission => `
+                <div class="px-5 py-4 grid grid-cols-[1fr_0.7fr_1fr] gap-4 items-center">
+                    <p class="font-black text-gray-900">${escapeHtml(permission.code)}</p>
+                    <span class="text-xs font-black px-2 py-1 rounded-md bg-slate-100 text-slate-600">${escapeHtml(permission.module)}</span>
+                    <p class="text-sm font-bold text-gray-700">${escapeHtml(permission.name)}</p>
+                </div>
+            `).join('') : emptyRow("No permissions configured.");
+            document.getElementById('security-scopes-list').innerHTML = scopes.length ? scopes.map(scope => `
+                <div class="px-5 py-4 flex items-center justify-between">
+                    <p class="font-black text-gray-900">${escapeHtml(scope.name)}</p>
+                    <span class="text-xs font-black text-gray-400">${escapeHtml(scope.id)}</span>
+                </div>
+            `).join('') : emptyRow("No scopes configured.");
+        }
+
+        function emptyRow(message) {
+            return `<div class="py-12 text-center text-sm font-semibold text-gray-400">${escapeHtml(message)}</div>`;
+        }
+
+        function renderModuleStates() {
+            MODULE_DEFINITIONS.forEach(module => {
+                const state = document.getElementById(`${module.id}-state`);
+                const enabledInput = document.getElementById(`module-${module.id}-enabled`);
+                const enabled = Boolean(enabledInput?.checked);
+                state.innerText = enabled ? 'Active' : 'Inactive';
+                state.className = `text-xs font-black px-2 py-1 rounded-md ${enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`;
+            });
+        }
+
+        function collectSettings() {
+            const payload = {};
+            GENERAL_KEYS.forEach(key => {
+                const input = document.getElementById(key);
+                if (input.type === 'checkbox') payload[key] = input.checked;
+                else if (input.type === 'number') payload[key] = Number(input.value);
+                else payload[key] = input.value.trim();
+            });
+
+            payload.module_settings = {};
+            document.querySelectorAll('.module-input').forEach(input => {
+                const moduleId = input.dataset.moduleId;
+                const key = input.dataset.moduleKey;
+                payload.module_settings[moduleId] = payload.module_settings[moduleId] || {};
+                if (input.dataset.type === 'boolean') payload.module_settings[moduleId][key] = input.checked;
+                else if (input.dataset.type === 'number') payload.module_settings[moduleId][key] = Number(input.value);
+                else payload.module_settings[moduleId][key] = input.value;
+            });
+            return payload;
+        }
+
+        async function saveSettings() {
+            setSyncStatus("Saving...");
+            try {
+                const response = await apiFetch(`/api/settings/${TENANT_ID}`, {
+                    method: 'PUT',
+                    body: JSON.stringify(collectSettings())
+                });
+                currentSettings = response.settings || collectSettings();
+                currentSettings.module_settings = mergeModuleDefaults(currentSettings);
+                renderSettings();
+                setSyncStatus("Settings saved");
+            } catch (err) {
+                console.error("Settings save failed:", err);
+                setSyncStatus("Save failed", true);
+            }
+        }
+
+        function usernameFromEmail(email) {
+            return email.split('@')[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `user-${Date.now()}`;
+        }
+
+        async function inviteUser() {
+            const emailInput = document.getElementById('invite-user-email');
+            const status = document.getElementById('invite-user-status');
+            const email = emailInput.value.trim();
+            if (!email) {
+                status.innerText = "Enter an email address first.";
+                status.className = "text-xs font-bold text-red-500";
+                return;
+            }
+            status.innerText = "Sending invitation...";
+            status.className = "text-xs font-bold text-gray-400";
+            try {
+                await apiFetch(`/api/users/${TENANT_ID}`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        username: usernameFromEmail(email),
+                        email,
+                        password: `Temp-${Date.now()}`,
+                        employee_id: "",
+                        is_active: true
+                    })
+                });
+                emailInput.value = "";
+                status.innerText = "User invited. Link the account to an employee when ready.";
+                status.className = "text-xs font-bold text-emerald-600";
+                await loadSettings();
+            } catch (err) {
+                console.error("Invite user failed:", err);
+                status.innerText = "Invite failed. The username may already exist.";
+                status.className = "text-xs font-bold text-red-500";
+            }
+        }
+
+        document.addEventListener('change', event => {
+            if (event.target.classList.contains('module-input')) {
+                renderModuleStates();
+            }
+        });
+    </script>
+</body>
+</html>

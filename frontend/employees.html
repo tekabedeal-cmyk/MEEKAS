@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOKA GRAND - Employees</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .bg-geziTeal { background-color: #5c2e13; }
+        .text-geziTeal { color: #5c2e13; }
+        .border-geziTeal { border-color: #5c2e13; }
+        .bg-geziTeal-soft { background-color: rgba(169, 101, 36, 0.12); }
+        .view-tab.is-active { background-color: rgba(169, 101, 36, 0.12); color: #5c2e13; }
+    </style>
+    <link rel="stylesheet" href="assets/moka-theme.css">
+    <script src="assets/auth.js"></script>
+</head>
+<body class="bg-slate-50 text-gray-800 font-sans min-h-screen">
+    <div class="h-screen flex overflow-hidden">
+        <aside class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0">
+            <div class="px-5 py-5 border-b border-gray-100">
+                <div class="flex items-center gap-3">
+                    <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+                    <div>
+                        <h1 class="font-black text-gray-900 leading-tight">Employees</h1>
+                        <p class="text-xs text-gray-400">MOKA GRAND team</p>
+                    </div>
+                </div>
+            </div>
+
+            <nav class="p-3 space-y-1">
+                <button type="button" data-view="overview" class="view-tab is-active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="layout-dashboard" class="w-4 h-4"></i> Overview
+                </button>
+                <button type="button" data-view="people" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="users" class="w-4 h-4"></i> Employees
+                </button>
+                <button type="button" data-view="departments" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="building-2" class="w-4 h-4"></i> Departments
+                </button>
+                <button type="button" data-view="structure" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="network" class="w-4 h-4"></i> Organization
+                </button>
+                <button type="button" data-view="accounts" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="user-cog" class="w-4 h-4"></i> User Accounts
+                </button>
+                <button type="button" data-view="roles" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="shield-check" class="w-4 h-4"></i> Roles
+                </button>
+                <button type="button" data-view="permissions" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="key-round" class="w-4 h-4"></i> Permission Matrix
+                </button>
+            </nav>
+
+            <div class="mt-auto p-4 border-t border-gray-100 space-y-2">
+                <a href="apps.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="home" class="w-4 h-4"></i> Home
+                </a>
+                <a href="dashboard.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard
+                </a>
+                <a href="settings.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="settings" class="w-4 h-4"></i> Settings
+                </a>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col min-w-0">
+            <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shrink-0">
+                <div>
+                    <h2 id="page-title" class="text-xl font-black text-gray-900">Employees Overview</h2>
+                    <p id="page-subtitle" class="text-xs text-gray-400 mt-0.5">Headcount, team coverage, documents, and HR readiness.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="sync-status" class="text-xs font-bold text-gray-400">Ready</span>
+                    <button type="button" onclick="openEmployeeEditor()" class="bg-geziTeal hover:bg-teal-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                        <i data-lucide="user-plus" class="w-4 h-4"></i> Employee
+                    </button>
+                    <button type="button" onclick="refreshEmployees()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i> Refresh
+                    </button>
+                </div>
+            </header>
+
+            <section id="overview-view" class="view-panel flex-1 overflow-y-auto p-6 space-y-5">
+                <div class="grid grid-cols-6 gap-4">
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Employees</p><h3 id="metric-employees" class="metric-value">0</h3></div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Active</p><h3 id="metric-active" class="metric-value text-emerald-600">0</h3></div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Departments</p><h3 id="metric-departments" class="metric-value">0</h3></div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Managers</p><h3 id="metric-managers" class="metric-value text-geziTeal">0</h3></div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Skills</p><h3 id="metric-skills" class="metric-value">0</h3></div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Documents</p><h3 id="metric-documents" class="metric-value">0</h3></div>
+                </div>
+
+                <div class="grid grid-cols-[1fr_1fr] gap-5">
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                            <h3 class="font-black text-gray-900">Department Statistics</h3>
+                            <span class="text-xs font-bold text-gray-400">Active employees</span>
+                        </div>
+                        <div id="department-stats" class="divide-y divide-gray-100"></div>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                            <h3 class="font-black text-gray-900">Manager View</h3>
+                            <span class="text-xs font-bold text-gray-400">Direct reports</span>
+                        </div>
+                        <div id="manager-stats" class="divide-y divide-gray-100"></div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="people-view" class="view-panel hidden flex-1 overflow-y-auto p-6 space-y-4">
+                <div class="bg-white border border-gray-200 rounded-lg p-4 grid grid-cols-[1fr_170px_170px_170px_150px] gap-3">
+                    <div class="relative">
+                        <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input id="employee-search" oninput="renderPeople()" class="w-full bg-slate-50 border border-gray-200 rounded-lg pl-9 pr-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" placeholder="Search name, ID, email, manager, position">
+                    </div>
+                    <select id="department-filter" onchange="renderPeople()" class="filter-select"><option value="">All departments</option></select>
+                    <select id="status-filter" onchange="renderPeople()" class="filter-select"><option value="">All status</option></select>
+                    <select id="type-filter" onchange="renderPeople()" class="filter-select"><option value="">All types</option></select>
+                    <select id="group-filter" onchange="renderPeople()" class="filter-select">
+                        <option value="">No grouping</option>
+                        <option value="department_name">By department</option>
+                        <option value="manager_name">By manager</option>
+                        <option value="work_location">By location</option>
+                        <option value="position">By position</option>
+                    </select>
+                </div>
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div id="employee-table" class="divide-y divide-gray-100"></div>
+                </div>
+            </section>
+
+            <section id="departments-view" class="view-panel hidden flex-1 overflow-y-auto p-6">
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <div>
+                            <h3 class="font-black text-gray-900">Department Hierarchy</h3>
+                            <p class="text-xs text-gray-400 mt-0.5">Parent departments, managers, status, and employee counts.</p>
+                        </div>
+                        <button type="button" onclick="openDepartmentEditor()" class="bg-geziTeal hover:bg-teal-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                            <i data-lucide="plus" class="w-4 h-4"></i> Department
+                        </button>
+                    </div>
+                    <div id="department-tree" class="p-5 space-y-3"></div>
+                </div>
+            </section>
+
+            <section id="structure-view" class="view-panel hidden flex-1 overflow-y-auto p-6">
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <div>
+                            <h3 class="font-black text-gray-900">Organization Chart</h3>
+                            <p class="text-xs text-gray-400 mt-0.5">Manager relationships, direct reports, and team hierarchy.</p>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400">Tenant tenant_001</span>
+                    </div>
+                    <div id="org-tree" class="p-5 space-y-3"></div>
+                </div>
+            </section>
+
+            <section id="accounts-view" class="view-panel hidden flex-1 overflow-y-auto p-6 space-y-5">
+                <div class="grid grid-cols-5 gap-4">
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Users</p><h3 id="metric-users" class="metric-value">0</h3></div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Active Users</p><h3 id="metric-active-users" class="metric-value text-emerald-600">0</h3></div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Linked</p><h3 id="metric-linked" class="metric-value text-geziTeal">0</h3></div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Unlinked</p><h3 id="metric-unlinked" class="metric-value">0</h3></div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Audit Events</p><h3 id="metric-audit" class="metric-value">0</h3></div>
+                </div>
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <div>
+                            <h3 class="font-black text-gray-900">User Account Assignment</h3>
+                            <p class="text-xs text-gray-400 mt-0.5">Employee linkage, role count, and effective access scope.</p>
+                        </div>
+                        <button type="button" onclick="openUserAssignmentModal()" class="bg-geziTeal hover:bg-teal-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                            <i data-lucide="user-plus" class="w-4 h-4"></i> User
+                        </button>
+                    </div>
+                    <div id="user-account-table" class="divide-y divide-gray-100"></div>
+                </div>
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100"><h3 class="font-black text-gray-900">Security Audit</h3></div>
+                    <div id="audit-log-table" class="divide-y divide-gray-100"></div>
+                </div>
+            </section>
+
+            <section id="roles-view" class="view-panel hidden flex-1 overflow-y-auto p-6">
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <div>
+                            <h3 class="font-black text-gray-900">Role Assignments</h3>
+                            <p class="text-xs text-gray-400 mt-0.5">Assign or remove Odoo-style business roles from linked users.</p>
+                        </div>
+                        <button type="button" onclick="openRoleAssignmentModal()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                            <i data-lucide="shield-plus" class="w-4 h-4"></i> Assign Role
+                        </button>
+                    </div>
+                    <div id="role-assignment-table" class="divide-y divide-gray-100"></div>
+                </div>
+            </section>
+
+            <section id="permissions-view" class="view-panel hidden flex-1 overflow-y-auto p-6">
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <div>
+                            <h3 class="font-black text-gray-900">Permission Matrix</h3>
+                            <p class="text-xs text-gray-400 mt-0.5">Roles, permissions, and effective access scopes.</p>
+                        </div>
+                        <span id="permission-count-label" class="text-xs font-black text-gray-400">0 permissions</span>
+                    </div>
+                    <div id="permission-matrix" class="overflow-x-auto"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div id="employee-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 px-4 py-6 flex items-center justify-center backdrop-blur-sm">
+        <form id="employee-form" onsubmit="saveEmployee(event)" class="w-full max-w-6xl max-h-[92vh] overflow-hidden bg-white rounded-xl shadow-2xl border border-white/20 flex flex-col">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div><p id="employee-kicker" class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">New employee</p><h3 id="employee-title" class="text-xl font-black text-gray-950 mt-1">Employee Profile</h3></div>
+                <button type="button" onclick="closeEmployeeEditor()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close employee editor"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="flex-1 overflow-y-auto p-5 bg-slate-50 space-y-4">
+                <input id="employee-mode" type="hidden" value="create">
+                <div class="bg-white border border-gray-200 rounded-lg p-4">
+                    <h4 class="form-heading">Identity</h4>
+                    <div class="grid grid-cols-4 gap-4 mt-3">
+                        <label class="field"><span>Employee ID</span><input id="emp-employee-id" name="employee_id" required></label>
+                        <label class="field"><span>First Name</span><input id="emp-first-name" name="first_name" required></label>
+                        <label class="field"><span>Middle Name</span><input id="emp-middle-name" name="middle_name"></label>
+                        <label class="field"><span>Last Name</span><input id="emp-last-name" name="last_name" required></label>
+                        <label class="field"><span>Preferred Name</span><input id="emp-preferred-name" name="preferred_name"></label>
+                        <label class="field"><span>Gender</span><input id="emp-gender" name="gender"></label>
+                        <label class="field"><span>Date of Birth</span><input id="emp-date-of-birth" name="date_of_birth" type="date"></label>
+                        <label class="field"><span>Nationality</span><input id="emp-nationality" name="nationality"></label>
+                    </div>
+                </div>
+                <div class="bg-white border border-gray-200 rounded-lg p-4">
+                    <h4 class="form-heading">Employment</h4>
+                    <div class="grid grid-cols-4 gap-4 mt-3">
+                        <label class="field"><span>Record ID</span><input id="emp-id" name="id" required pattern="[a-z0-9][a-z0-9-]*"></label>
+                        <label class="field"><span>Employee Number</span><input id="emp-number" name="employee_number"></label>
+                        <label class="field"><span>Department</span><select id="emp-department" name="department_id"></select></label>
+                        <label class="field"><span>Manager</span><select id="emp-manager" name="manager_employee_id"></select></label>
+                        <label class="field"><span>Position</span><input id="emp-position" name="position"></label>
+                        <label class="field"><span>Job Title</span><input id="emp-job-title" name="job_title"></label>
+                        <label class="field"><span>Employment Type</span><select id="emp-type" name="employment_type"><option>Full-time</option><option>Part-time</option><option>Contract</option><option>Intern</option></select></label>
+                        <label class="field"><span>Status</span><select id="emp-status" name="employment_status"><option>Active</option><option>On Leave</option><option>Probation</option><option>Terminated</option></select></label>
+                        <label class="field"><span>Joining Date</span><input id="emp-joining-date" name="joining_date" type="date"></label>
+                        <label class="field"><span>Probation End</span><input id="emp-probation-end" name="probation_end_date" type="date"></label>
+                        <label class="field"><span>Work Location</span><input id="emp-location" name="work_location"></label>
+                        <label class="field"><span>Branch</span><input id="emp-branch" name="branch"></label>
+                    </div>
+                </div>
+                <div class="bg-white border border-gray-200 rounded-lg p-4">
+                    <h4 class="form-heading">Contact, Private, Banking, System</h4>
+                    <div class="grid grid-cols-4 gap-4 mt-3">
+                        <label class="field"><span>Work Email</span><input id="emp-work-email" name="work_email" type="email"></label>
+                        <label class="field"><span>Personal Email</span><input id="emp-personal-email" name="personal_email" type="email"></label>
+                        <label class="field"><span>Mobile Phone</span><input id="emp-mobile-phone" name="mobile_phone"></label>
+                        <label class="field"><span>Emergency Contact</span><input id="emp-emergency-contact" name="emergency_contact"></label>
+                        <label class="field"><span>Address</span><input id="emp-address" name="address"></label>
+                        <label class="field"><span>City</span><input id="emp-city" name="city"></label>
+                        <label class="field"><span>National ID</span><input id="emp-national-id" name="national_id"></label>
+                        <label class="field"><span>Tax Number</span><input id="emp-tax-number" name="tax_number"></label>
+                        <label class="field"><span>Bank Name</span><input id="emp-bank-name" name="bank_name"></label>
+                        <label class="field"><span>Account Number</span><input id="emp-account-number" name="account_number"></label>
+                        <label class="field"><span>Linked User</span><input id="emp-linked-user" name="linked_user_account"></label>
+                        <label class="field"><span>Roles</span><input id="emp-roles" name="roles" placeholder="HR, Manager"></label>
+                    </div>
+                </div>
+                <div id="profile-extras" class="hidden grid grid-cols-2 gap-4">
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden"><div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between"><h4 class="form-heading">Skills</h4><button type="button" onclick="openSkillPrompt()" class="mini-button"><i data-lucide="plus" class="w-4 h-4"></i></button></div><div id="profile-skills" class="divide-y divide-gray-100"></div></div>
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden"><div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between"><h4 class="form-heading">Documents</h4><button type="button" onclick="openDocumentPrompt()" class="mini-button"><i data-lucide="plus" class="w-4 h-4"></i></button></div><div id="profile-documents" class="divide-y divide-gray-100"></div></div>
+                </div>
+            </div>
+            <div class="px-5 py-4 bg-white border-t border-gray-100 flex items-center justify-between">
+                <p id="employee-error" class="text-xs font-bold text-red-500"></p>
+                <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2"><i data-lucide="save" class="w-4 h-4"></i> Save Employee</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="department-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 px-4 py-6 flex items-center justify-center backdrop-blur-sm">
+        <form id="department-form" onsubmit="saveDepartment(event)" class="w-full max-w-2xl bg-white rounded-xl shadow-2xl border border-white/20">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div><p class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">Department</p><h3 class="text-xl font-black text-gray-950 mt-1">Department Management</h3></div>
+                <button type="button" onclick="closeDepartmentEditor()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close department editor"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 grid grid-cols-2 gap-4 bg-slate-50">
+                <label class="field"><span>Department ID</span><input id="dept-id" name="id" required pattern="[a-z0-9][a-z0-9-]*"></label>
+                <label class="field"><span>Department Code</span><input id="dept-code" name="code" required></label>
+                <label class="field col-span-2"><span>Department Name</span><input id="dept-name" name="name" required></label>
+                <label class="field"><span>Parent Department</span><select id="dept-parent" name="parent_id"></select></label>
+                <label class="field"><span>Manager</span><select id="dept-manager" name="manager_employee_id"></select></label>
+                <label class="field col-span-2"><span>Description</span><textarea id="dept-description" name="description" rows="3"></textarea></label>
+            </div>
+            <div class="px-5 py-4 border-t border-gray-100 flex justify-end"><button type="submit" class="bg-geziTeal hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2"><i data-lucide="save" class="w-4 h-4"></i> Save Department</button></div>
+        </form>
+    </div>
+
+    <div id="user-assignment-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 px-4 py-6 flex items-center justify-center backdrop-blur-sm">
+        <form id="user-assignment-form" onsubmit="saveUserAssignment(event)" class="w-full max-w-2xl bg-white rounded-xl shadow-2xl border border-white/20">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div><p class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">User Account</p><h3 class="text-xl font-black text-gray-950 mt-1">Create User From Employee</h3></div>
+                <button type="button" onclick="closeUserAssignmentModal()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close user assignment"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 grid grid-cols-2 gap-4 bg-slate-50">
+                <label class="field col-span-2"><span>Employee</span><select id="user-employee" required></select></label>
+                <label class="field"><span>Username</span><input id="user-username" placeholder="Auto from employee"></label>
+                <label class="field"><span>Email</span><input id="user-email" type="email" placeholder="Employee work email"></label>
+                <label class="field"><span>Temporary Password</span><input id="user-password" type="password" value="ChangeMe123" required></label>
+                <label class="field"><span>Initial Role</span><select id="user-initial-role"></select></label>
+            </div>
+            <div class="px-5 py-4 border-t border-gray-100 flex items-center justify-between">
+                <p id="user-assignment-error" class="text-xs font-bold text-red-500"></p>
+                <button type="submit" class="bg-geziTeal hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2"><i data-lucide="save" class="w-4 h-4"></i> Create User</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="role-assignment-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 px-4 py-6 flex items-center justify-center backdrop-blur-sm">
+        <form id="role-assignment-form" onsubmit="saveRoleAssignment(event)" class="w-full max-w-xl bg-white rounded-xl shadow-2xl border border-white/20">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div><p class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">Access Role</p><h3 class="text-xl font-black text-gray-950 mt-1">Role Assignment</h3></div>
+                <button type="button" onclick="closeRoleAssignmentModal()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close role assignment"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="p-5 grid grid-cols-2 gap-4 bg-slate-50">
+                <label class="field col-span-2"><span>User</span><select id="role-user" required></select></label>
+                <label class="field col-span-2"><span>Role</span><select id="role-role" required></select></label>
+            </div>
+            <div class="px-5 py-4 border-t border-gray-100 flex items-center justify-between">
+                <p id="role-assignment-error" class="text-xs font-bold text-red-500"></p>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="removeRoleAssignment()" class="bg-white border border-gray-200 hover:bg-slate-50 text-gray-700 px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2"><i data-lucide="shield-minus" class="w-4 h-4"></i> Remove</button>
+                    <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4"></i> Assign</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <script>
+        const TENANT_ID = "tenant_001";
+        const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
+        const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
+        const API_BASE = window.GEZI_API_BASE || (window.location.port === "8000" ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
+        let reportData = null;
+        let securityData = null;
+        let employees = [];
+        let departments = [];
+        let structure = [];
+        let users = [];
+        let roles = [];
+        let permissions = [];
+        let scopes = [];
+        let activeEmployeeId = null;
+        let activeDepartmentId = null;
+
+        window.onload = async function() {
+            const session = await MokaAuth.requireAuth();
+            if (!session) return;
+            injectUtilityStyles();
+            document.querySelectorAll('.view-tab').forEach(tab => tab.addEventListener('click', () => switchView(tab.dataset.view)));
+            document.getElementById('emp-first-name').addEventListener('input', syncEmployeeSlug);
+            document.getElementById('emp-last-name').addEventListener('input', syncEmployeeSlug);
+            document.getElementById('dept-name').addEventListener('input', event => {
+                if (!activeDepartmentId) document.getElementById('dept-id').value = slugify(event.target.value);
+            });
+            lucide.createIcons();
+            refreshEmployees();
+        };
+
+        function injectUtilityStyles() {
+            const style = document.createElement('style');
+            style.innerHTML = `
+                .metric-label { font-size: 0.75rem; font-weight: 800; color: #9ca3af; text-transform: uppercase; letter-spacing: .08em; }
+                .metric-value { margin-top: .25rem; font-size: 1.5rem; line-height: 2rem; font-weight: 900; color: #111827; }
+                .filter-select, .field input, .field select, .field textarea { width: 100%; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: .5rem; padding: .5rem .75rem; font-size: .875rem; font-weight: 650; outline: none; }
+                .field input:focus, .field select:focus, .field textarea:focus, .filter-select:focus { border-color: #5c2e13; }
+                .field span { display: block; margin-bottom: .25rem; font-size: .75rem; font-weight: 800; color: #6b7280; }
+                .form-heading { font-weight: 900; color: #111827; }
+                .mini-button { width: 2.25rem; height: 2.25rem; border-radius: .5rem; border: 1px solid #e5e7eb; color: #64748b; display: flex; align-items: center; justify-content: center; }
+            `;
+            document.head.appendChild(style);
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? "").replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+        }
+
+        function slugify(value) {
+            const slug = String(value || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+            return slug || `employee-${Date.now()}`;
+        }
+
+        function setSyncStatus(message, isError = false) {
+            const status = document.getElementById('sync-status');
+            status.innerText = message;
+            status.className = `text-xs font-bold ${isError ? 'text-red-500' : 'text-gray-400'}`;
+        }
+
+        async function apiFetch(path, options = {}) {
+            const response = await fetch(`${API_BASE}${path}`, { headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }, ...options });
+            if (!response.ok) throw new Error(await response.text() || `Request failed: ${response.status}`);
+            return response.json();
+        }
+
+        async function refreshEmployees() {
+            setSyncStatus("Syncing...");
+            try {
+                const [reportPayload, structurePayload, securityPayload] = await Promise.all([
+                    apiFetch(`/api/employees/${TENANT_ID}/report`),
+                    apiFetch(`/api/employees/${TENANT_ID}/structure`),
+                    apiFetch(`/api/security/${TENANT_ID}/dashboard`)
+                ]);
+                reportData = reportPayload;
+                securityData = securityPayload;
+                employees = reportPayload.employees || [];
+                departments = reportPayload.departments || [];
+                structure = structurePayload.structure || [];
+                users = securityPayload.users || [];
+                roles = securityPayload.roles || [];
+                permissions = securityPayload.permissions || [];
+                scopes = securityPayload.scopes || [];
+                populateFilters();
+                renderAll();
+                setSyncStatus("Synced");
+            } catch (err) {
+                console.error("Employee refresh failed:", err);
+                setSyncStatus("Sync failed", true);
+            }
+        }
+
+        function switchView(viewName) {
+            const titles = {
+                overview: ["Employees Overview", "Headcount, team coverage, documents, and HR readiness."],
+                people: ["Employee Management", "Search, filter, group, and administer employee profiles."],
+                departments: ["Department Management", "Hierarchy, department managers, and staffing counts."],
+                structure: ["Organization Structure", "Manager relationships, direct reports, and team hierarchy."],
+                accounts: ["User Accounts", "Employee linkage, account state, role count, and access scope."],
+                roles: ["Role Assignments", "Assign roles and manage effective access for users."],
+                permissions: ["Permission Matrix", "Role permissions and data scopes."]
+            };
+            document.getElementById('page-title').innerText = titles[viewName][0];
+            document.getElementById('page-subtitle').innerText = titles[viewName][1];
+            document.querySelectorAll('.view-panel').forEach(panel => panel.classList.add('hidden'));
+            document.getElementById(`${viewName}-view`).classList.remove('hidden');
+            document.querySelectorAll('.view-tab').forEach(tab => tab.classList.toggle('is-active', tab.dataset.view === viewName));
+            lucide.createIcons();
+        }
+
+        function renderAll() {
+            renderMetrics();
+            renderDepartmentStats();
+            renderManagerStats();
+            renderPeople();
+            renderDepartmentTree();
+            renderOrgTree();
+            renderSecurityDashboard();
+            renderUserAccounts();
+            renderRoleAssignments();
+            renderPermissionMatrix();
+            renderAuditLogs();
+            lucide.createIcons();
+        }
+
+        function renderMetrics() {
+            const summary = reportData?.summary || {};
+            document.getElementById('metric-employees').innerText = summary.employee_count || 0;
+            document.getElementById('metric-active').innerText = summary.active_count || 0;
+            document.getElementById('metric-departments').innerText = summary.department_count || 0;
+            document.getElementById('metric-managers').innerText = summary.manager_count || 0;
+            document.getElementById('metric-skills').innerText = summary.skill_count || 0;
+            document.getElementById('metric-documents').innerText = summary.document_count || 0;
+            const securitySummary = securityData?.summary || {};
+            document.getElementById('metric-users').innerText = securitySummary.user_count || 0;
+            document.getElementById('metric-active-users').innerText = securitySummary.active_user_count || 0;
+            document.getElementById('metric-linked').innerText = securitySummary.linked_employee_count || 0;
+            document.getElementById('metric-unlinked').innerText = securitySummary.unlinked_employee_count || 0;
+            document.getElementById('metric-audit').innerText = (securityData?.audit_logs || []).length;
+        }
+
+        function populateFilters() {
+            setOptions('department-filter', departments.map(item => [item.id, item.name]), 'All departments');
+            setOptions('status-filter', uniqueValues('employment_status'), 'All status');
+            setOptions('type-filter', uniqueValues('employment_type'), 'All types');
+            setOptions('emp-department', departments.map(item => [item.id, item.name]), 'No department');
+            setOptions('emp-manager', employees.map(item => [item.id, item.full_name]), 'No manager');
+            setOptions('dept-parent', departments.map(item => [item.id, item.name]), 'No parent');
+            setOptions('dept-manager', employees.map(item => [item.id, item.full_name]), 'No manager');
+            setOptions('user-employee', employees.filter(employee => !users.some(user => user.employee_id === employee.id)).map(item => [item.id, item.full_name]), 'Select employee');
+            setOptions('user-initial-role', roles.map(item => [item.id, item.name]), 'No initial role');
+            setOptions('role-user', users.map(item => [item.id, `${item.username} · ${item.employee_name || 'No employee'}`]), 'Select user');
+            setOptions('role-role', roles.map(item => [item.id, item.name]), 'Select role');
+        }
+
+        function setOptions(id, options, firstLabel) {
+            const select = document.getElementById(id);
+            if (!select) return;
+            select.innerHTML = `<option value="">${escapeHtml(firstLabel)}</option>` + options.map(option => {
+                const value = Array.isArray(option) ? option[0] : option;
+                const label = Array.isArray(option) ? option[1] : option;
+                return `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+            }).join('');
+        }
+
+        function uniqueValues(key) {
+            return [...new Set(employees.map(item => item[key]).filter(Boolean))];
+        }
+
+        function renderDepartmentStats() {
+            const list = document.getElementById('department-stats');
+            list.innerHTML = departments.length ? departments.map(department => `
+                <div class="px-5 py-4 flex items-center justify-between gap-4">
+                    <div><p class="font-black text-gray-900">${escapeHtml(department.name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(department.code)} · ${escapeHtml(department.manager_name || 'No manager')}</p></div>
+                    <span class="text-sm font-black text-geziTeal">${department.employee_count}</span>
+                </div>
+            `).join('') : emptyRow("No departments configured.");
+        }
+
+        function renderManagerStats() {
+            const list = document.getElementById('manager-stats');
+            const managers = employees.filter(employee => employee.direct_reports > 0);
+            list.innerHTML = managers.length ? managers.map(manager => `
+                <button type="button" onclick="openEmployeeEditor('${escapeHtml(manager.id)}')" class="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-slate-50">
+                    <div><p class="font-black text-gray-900">${escapeHtml(manager.full_name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(manager.job_title || manager.position)} · ${escapeHtml(manager.department_name || 'No department')}</p></div>
+                    <span class="text-sm font-black text-geziTeal">${manager.direct_reports}</span>
+                </button>
+            `).join('') : emptyRow("No manager relationships configured.");
+        }
+
+        function filteredEmployees() {
+            const search = document.getElementById('employee-search')?.value.toLowerCase() || "";
+            const department = document.getElementById('department-filter')?.value || "";
+            const status = document.getElementById('status-filter')?.value || "";
+            const type = document.getElementById('type-filter')?.value || "";
+            return employees.filter(employee => {
+                const haystack = `${employee.full_name} ${employee.employee_id} ${employee.employee_number} ${employee.work_email} ${employee.department_name} ${employee.manager_name} ${employee.position}`.toLowerCase();
+                return haystack.includes(search)
+                    && (!department || employee.department_id === department)
+                    && (!status || employee.employment_status === status)
+                    && (!type || employee.employment_type === type);
+            });
+        }
+
+        function renderPeople() {
+            const table = document.getElementById('employee-table');
+            const rows = filteredEmployees();
+            const groupKey = document.getElementById('group-filter')?.value || "";
+            if (!rows.length) {
+                table.innerHTML = emptyRow("No employees match the current filters.");
+                return;
+            }
+            if (!groupKey) {
+                table.innerHTML = rows.map(renderEmployeeRow).join('');
+                lucide.createIcons();
+                return;
+            }
+            const grouped = rows.reduce((acc, employee) => {
+                const key = employee[groupKey] || "Unassigned";
+                acc[key] = acc[key] || [];
+                acc[key].push(employee);
+                return acc;
+            }, {});
+            table.innerHTML = Object.entries(grouped).map(([label, items]) => `
+                <div class="bg-slate-50 px-5 py-2 text-xs font-black uppercase tracking-wider text-gray-500">${escapeHtml(label)} · ${items.length}</div>
+                ${items.map(renderEmployeeRow).join('')}
+            `).join('');
+            lucide.createIcons();
+        }
+
+        function renderEmployeeRow(employee) {
+            return `
+                <button type="button" onclick="openEmployeeEditor('${escapeHtml(employee.id)}')" class="w-full px-5 py-4 grid grid-cols-[1.1fr_0.8fr_0.8fr_0.8fr_0.6fr_auto] gap-4 items-center text-left hover:bg-slate-50">
+                    <div class="min-w-0"><p class="font-black text-gray-900 truncate">${escapeHtml(employee.full_name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(employee.employee_id)} · ${escapeHtml(employee.work_email || 'No email')}</p></div>
+                    <p class="text-sm font-black text-gray-700 truncate">${escapeHtml(employee.department_name || 'No department')}</p>
+                    <p class="text-sm font-black text-gray-700 truncate">${escapeHtml(employee.job_title || employee.position || 'No position')}</p>
+                    <p class="text-sm font-black text-gray-700 truncate">${escapeHtml(employee.manager_name || 'No manager')}</p>
+                    <span class="text-xs font-black px-2 py-1 rounded-md ${employee.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${escapeHtml(employee.employment_status)}</span>
+                    <i data-lucide="chevron-right" class="w-4 h-4 text-gray-300"></i>
+                </button>
+            `;
+        }
+
+        function renderDepartmentTree() {
+            const tree = document.getElementById('department-tree');
+            const roots = reportData?.department_tree || [];
+            tree.innerHTML = roots.length ? roots.map(node => renderDepartmentNode(node, 0)).join('') : emptyRow("No department hierarchy configured.");
+            lucide.createIcons();
+        }
+
+        function renderDepartmentNode(node, depth) {
+            return `
+                <div class="border border-gray-200 rounded-lg bg-white">
+                    <button type="button" onclick="openDepartmentEditor('${escapeHtml(node.id)}')" class="w-full px-4 py-3 flex items-center justify-between gap-4 text-left hover:bg-slate-50" style="padding-left:${16 + depth * 24}px">
+                        <div><p class="font-black text-gray-900">${escapeHtml(node.name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(node.code)} · ${escapeHtml(node.manager_name || 'No manager')} · ${node.employee_count} employees</p></div>
+                        <span class="text-xs font-black ${node.is_active ? 'text-emerald-600' : 'text-slate-400'}">${node.is_active ? 'Active' : 'Inactive'}</span>
+                    </button>
+                    ${(node.children || []).map(child => renderDepartmentNode(child, depth + 1)).join('')}
+                </div>
+            `;
+        }
+
+        function renderOrgTree() {
+            const tree = document.getElementById('org-tree');
+            tree.innerHTML = structure.length ? structure.map(node => renderOrgNode(node, 0)).join('') : emptyRow("No reporting structure configured.");
+            lucide.createIcons();
+        }
+
+        function renderOrgNode(node, depth) {
+            return `
+                <div class="border border-gray-200 rounded-lg bg-white">
+                    <button type="button" onclick="openEmployeeEditor('${escapeHtml(node.id)}')" class="w-full px-4 py-3 flex items-center justify-between gap-4 text-left hover:bg-slate-50" style="padding-left:${16 + depth * 28}px">
+                        <div><p class="font-black text-gray-900">${escapeHtml(node.full_name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(node.job_title || node.position || 'Employee')} · ${escapeHtml(node.department_name || 'No department')}</p></div>
+                        <span class="text-xs font-black text-geziTeal">${(node.reports || []).length} reports</span>
+                    </button>
+                    ${(node.reports || []).map(child => renderOrgNode(child, depth + 1)).join('')}
+                </div>
+            `;
+        }
+
+        function renderSecurityDashboard() {
+            renderMetrics();
+        }
+
+        function renderUserAccounts() {
+            const table = document.getElementById('user-account-table');
+            table.innerHTML = users.length ? users.map(user => `
+                <div class="px-5 py-4 grid grid-cols-[1fr_1fr_0.6fr_0.6fr_0.7fr_auto] gap-4 items-center">
+                    <div class="min-w-0"><p class="font-black text-gray-900 truncate">${escapeHtml(user.employee_name || 'Unlinked employee')}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(user.employee_id || 'No employee link')}</p></div>
+                    <div class="min-w-0"><p class="font-black text-gray-700 truncate">${escapeHtml(user.username)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(user.email || 'No email')}</p></div>
+                    <span class="text-sm font-black text-gray-700">${(user.roles || []).length}</span>
+                    <span class="text-xs font-black px-2 py-1 rounded-md bg-geziTeal-soft text-geziTeal">${escapeHtml(user.access_scope || 'SELF')}</span>
+                    <span class="text-xs font-black px-2 py-1 rounded-md ${user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${user.is_active ? 'Active' : 'Inactive'}</span>
+                    <div class="flex items-center justify-end gap-1">
+                        <button type="button" onclick="resetUserPassword('${escapeHtml(user.id)}')" class="mini-button" title="Reset password"><i data-lucide="key-round" class="w-4 h-4"></i></button>
+                        <button type="button" onclick="deactivateUser('${escapeHtml(user.id)}')" class="mini-button" title="Deactivate user"><i data-lucide="user-x" class="w-4 h-4"></i></button>
+                    </div>
+                </div>
+            `).join('') : emptyRow("No user accounts configured.");
+            lucide.createIcons();
+        }
+
+        function renderRoleAssignments() {
+            const table = document.getElementById('role-assignment-table');
+            table.innerHTML = users.length ? users.map(user => `
+                <div class="px-5 py-4 grid grid-cols-[1fr_1.3fr_0.6fr_auto] gap-4 items-center">
+                    <div><p class="font-black text-gray-900">${escapeHtml(user.username)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(user.employee_name || 'No employee')}</p></div>
+                    <div class="flex flex-wrap gap-2">${(user.roles || []).map(role => `<span class="text-xs font-black px-2 py-1 rounded-md bg-slate-100 text-slate-600">${escapeHtml(role)}</span>`).join('') || '<span class="text-xs font-bold text-gray-400">No roles</span>'}</div>
+                    <span class="text-xs font-black text-geziTeal">${escapeHtml(user.access_scope || 'SELF')}</span>
+                    <button type="button" onclick="openRoleAssignmentModal('${escapeHtml(user.id)}')" class="mini-button" title="Assign role"><i data-lucide="shield-plus" class="w-4 h-4"></i></button>
+                </div>
+            `).join('') : emptyRow("Create users before assigning roles.");
+            lucide.createIcons();
+        }
+
+        function renderPermissionMatrix() {
+            const container = document.getElementById('permission-matrix');
+            document.getElementById('permission-count-label').innerText = `${permissions.length} permissions`;
+            if (!roles.length) {
+                container.innerHTML = emptyRow("No roles configured.");
+                return;
+            }
+            container.innerHTML = `
+                <table class="w-full min-w-[900px] text-left">
+                    <thead class="bg-slate-50 border-b border-gray-100">
+                        <tr>
+                            <th class="px-5 py-3 text-xs font-black text-gray-500 uppercase tracking-wider">Role</th>
+                            <th class="px-5 py-3 text-xs font-black text-gray-500 uppercase tracking-wider">Level</th>
+                            <th class="px-5 py-3 text-xs font-black text-gray-500 uppercase tracking-wider">Scope</th>
+                            <th class="px-5 py-3 text-xs font-black text-gray-500 uppercase tracking-wider">Permissions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        ${roles.map(role => `
+                            <tr>
+                                <td class="px-5 py-4"><p class="font-black text-gray-900">${escapeHtml(role.name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(role.description)}</p></td>
+                                <td class="px-5 py-4 text-sm font-black text-gray-700">${role.level}</td>
+                                <td class="px-5 py-4"><span class="text-xs font-black px-2 py-1 rounded-md bg-geziTeal-soft text-geziTeal">${escapeHtml((role.scopes || []).join(', ') || 'SELF')}</span></td>
+                                <td class="px-5 py-4"><div class="flex flex-wrap gap-2">${(role.permissions || []).map(permission => `<span class="text-xs font-black px-2 py-1 rounded-md bg-slate-100 text-slate-600">${escapeHtml(permission)}</span>`).join('')}</div></td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+        }
+
+        function renderAuditLogs() {
+            const table = document.getElementById('audit-log-table');
+            const logs = securityData?.audit_logs || [];
+            table.innerHTML = logs.length ? logs.map(log => `
+                <div class="px-5 py-3 grid grid-cols-[0.8fr_1fr_0.8fr_1.2fr] gap-4 items-center">
+                    <p class="text-xs font-black text-gray-500">${escapeHtml(log.action)}</p>
+                    <p class="text-sm font-bold text-gray-800">${escapeHtml(log.entity)} · ${escapeHtml(log.entity_id || '-')}</p>
+                    <p class="text-xs font-bold text-gray-400">${escapeHtml(log.user_id || 'system')}</p>
+                    <p class="text-xs font-bold text-gray-400">${escapeHtml(new Date(log.timestamp).toLocaleString())}</p>
+                </div>
+            `).join('') : emptyRow("No audit events yet.");
+        }
+
+        function emptyRow(message) {
+            return `<div class="py-12 text-center text-sm font-semibold text-gray-400">${escapeHtml(message)}</div>`;
+        }
+
+        function syncEmployeeSlug() {
+            if (document.getElementById('employee-mode').value !== 'create') return;
+            const name = `${document.getElementById('emp-first-name').value} ${document.getElementById('emp-last-name').value}`;
+            document.getElementById('emp-id').value = slugify(name);
+        }
+
+        async function openEmployeeEditor(employeeId = null) {
+            activeEmployeeId = employeeId;
+            const form = document.getElementById('employee-form');
+            form.reset();
+            populateFilters();
+            document.getElementById('employee-error').innerText = "";
+            document.getElementById('profile-extras').classList.toggle('hidden', !employeeId);
+            document.getElementById('employee-mode').value = employeeId ? 'edit' : 'create';
+            document.getElementById('employee-kicker').innerText = employeeId ? 'Employee profile' : 'New employee';
+            document.getElementById('employee-title').innerText = 'Employee Profile';
+            document.getElementById('emp-id').readOnly = Boolean(employeeId);
+            if (employeeId) {
+                const payload = await apiFetch(`/api/employees/${TENANT_ID}/${encodeURIComponent(employeeId)}`);
+                fillEmployeeForm(payload.employee);
+                renderProfileExtras(payload.skills, payload.documents);
+                document.getElementById('employee-title').innerText = payload.employee.full_name;
+            }
+            document.getElementById('employee-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('emp-first-name').focus(), 60);
+            lucide.createIcons();
+        }
+
+        function fillEmployeeForm(employee) {
+            const map = {
+                id: 'emp-id', employee_id: 'emp-employee-id', first_name: 'emp-first-name', middle_name: 'emp-middle-name', last_name: 'emp-last-name', preferred_name: 'emp-preferred-name',
+                gender: 'emp-gender', date_of_birth: 'emp-date-of-birth', nationality: 'emp-nationality', employee_number: 'emp-number', department_id: 'emp-department',
+                manager_employee_id: 'emp-manager', position: 'emp-position', job_title: 'emp-job-title', employment_type: 'emp-type', employment_status: 'emp-status',
+                joining_date: 'emp-joining-date', probation_end_date: 'emp-probation-end', work_location: 'emp-location', branch: 'emp-branch', work_email: 'emp-work-email',
+                personal_email: 'emp-personal-email', mobile_phone: 'emp-mobile-phone', emergency_contact: 'emp-emergency-contact', address: 'emp-address',
+                city: 'emp-city', national_id: 'emp-national-id', tax_number: 'emp-tax-number', bank_name: 'emp-bank-name', account_number: 'emp-account-number',
+                linked_user_account: 'emp-linked-user'
+            };
+            Object.entries(map).forEach(([key, id]) => document.getElementById(id).value = employee[key] || "");
+            document.getElementById('emp-roles').value = (employee.roles || []).join(', ');
+        }
+
+        function renderProfileExtras(skills, documents) {
+            document.getElementById('profile-skills').innerHTML = skills.length ? skills.map(skill => `
+                <div class="px-4 py-3"><p class="font-black text-gray-800">${escapeHtml(skill.skill_name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(skill.category)} · ${escapeHtml(skill.proficiency_level)} · ${skill.experience_years} years</p></div>
+            `).join('') : emptyRow("No skills recorded.");
+            document.getElementById('profile-documents').innerHTML = documents.length ? documents.map(document => `
+                <div class="px-4 py-3 flex items-center justify-between gap-3"><div><p class="font-black text-gray-800">${escapeHtml(document.title)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(document.document_type)} · v${document.version} · ${escapeHtml(document.access_level)}</p></div><a href="${escapeHtml(document.file_url || '#')}" class="text-geziTeal"><i data-lucide="download" class="w-4 h-4"></i></a></div>
+            `).join('') : emptyRow("No documents uploaded.");
+        }
+
+        function closeEmployeeEditor() {
+            document.getElementById('employee-modal').classList.add('hidden');
+            activeEmployeeId = null;
+        }
+
+        function collectEmployeePayload() {
+            const form = document.getElementById('employee-form');
+            const data = Object.fromEntries(new FormData(form).entries());
+            data.roles = String(data.roles || "").split(',').map(item => item.trim()).filter(Boolean);
+            data.permissions = data.roles.includes('HR') ? ['employees:read', 'employees:write', 'departments:write'] : ['profile:read', 'documents:read'];
+            data.is_active = data.employment_status !== 'Terminated';
+            return data;
+        }
+
+        async function saveEmployee(event) {
+            event.preventDefault();
+            const mode = document.getElementById('employee-mode').value;
+            const payload = collectEmployeePayload();
+            setSyncStatus("Saving...");
+            try {
+                if (mode === 'create') {
+                    await apiFetch(`/api/employees/${TENANT_ID}`, { method: 'POST', body: JSON.stringify(payload) });
+                } else {
+                    const { id, ...updatePayload } = payload;
+                    await apiFetch(`/api/employees/${TENANT_ID}/${encodeURIComponent(activeEmployeeId)}`, { method: 'PATCH', body: JSON.stringify(updatePayload) });
+                }
+                closeEmployeeEditor();
+                await refreshEmployees();
+                setSyncStatus("Employee saved");
+            } catch (err) {
+                console.error("Employee save failed:", err);
+                document.getElementById('employee-error').innerText = "Employee could not be saved.";
+                setSyncStatus("Save failed", true);
+            }
+        }
+
+        async function openSkillPrompt() {
+            if (!activeEmployeeId) return;
+            const skillName = prompt("Skill name");
+            if (!skillName) return;
+            const category = prompt("Category", "Technical") || "Technical";
+            await apiFetch(`/api/employees/${TENANT_ID}/${encodeURIComponent(activeEmployeeId)}/skills`, { method: 'POST', body: JSON.stringify({ employee_id: activeEmployeeId, category, skill_name: skillName }) });
+            openEmployeeEditor(activeEmployeeId);
+            refreshEmployees();
+        }
+
+        async function openDocumentPrompt() {
+            if (!activeEmployeeId) return;
+            const title = prompt("Document title");
+            if (!title) return;
+            const documentType = prompt("Document type", "Other Attachment") || "Other Attachment";
+            await apiFetch(`/api/employees/${TENANT_ID}/${encodeURIComponent(activeEmployeeId)}/documents`, { method: 'POST', body: JSON.stringify({ employee_id: activeEmployeeId, document_type: documentType, title, file_name: `${slugify(title)}.pdf`, access_level: "HR" }) });
+            openEmployeeEditor(activeEmployeeId);
+            refreshEmployees();
+        }
+
+        function openDepartmentEditor(departmentId = null) {
+            activeDepartmentId = departmentId;
+            const form = document.getElementById('department-form');
+            form.reset();
+            populateFilters();
+            const department = departments.find(item => item.id === departmentId);
+            document.getElementById('dept-id').readOnly = Boolean(department);
+            if (department) {
+                document.getElementById('dept-id').value = department.id;
+                document.getElementById('dept-code').value = department.code;
+                document.getElementById('dept-name').value = department.name;
+                document.getElementById('dept-parent').value = department.parent_id;
+                document.getElementById('dept-manager').value = department.manager_employee_id;
+                document.getElementById('dept-description').value = department.description;
+            }
+            document.getElementById('department-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('dept-name').focus(), 60);
+            lucide.createIcons();
+        }
+
+        function closeDepartmentEditor() {
+            document.getElementById('department-modal').classList.add('hidden');
+            activeDepartmentId = null;
+        }
+
+        async function saveDepartment(event) {
+            event.preventDefault();
+            const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
+            payload.is_active = true;
+            setSyncStatus("Saving...");
+            try {
+                if (activeDepartmentId) {
+                    const { id, ...updatePayload } = payload;
+                    await apiFetch(`/api/employees/${TENANT_ID}/departments/${encodeURIComponent(activeDepartmentId)}`, { method: 'PATCH', body: JSON.stringify(updatePayload) });
+                } else {
+                    await apiFetch(`/api/employees/${TENANT_ID}/departments`, { method: 'POST', body: JSON.stringify(payload) });
+                }
+                closeDepartmentEditor();
+                await refreshEmployees();
+                setSyncStatus("Department saved");
+            } catch (err) {
+                console.error("Department save failed:", err);
+                setSyncStatus("Save failed", true);
+            }
+        }
+
+        function openUserAssignmentModal(employeeId = "") {
+            populateFilters();
+            document.getElementById('user-assignment-form').reset();
+            document.getElementById('user-password').value = "ChangeMe123";
+            document.getElementById('user-assignment-error').innerText = "";
+            if (employeeId) document.getElementById('user-employee').value = employeeId;
+            document.getElementById('user-assignment-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeUserAssignmentModal() {
+            document.getElementById('user-assignment-modal').classList.add('hidden');
+        }
+
+        async function saveUserAssignment(event) {
+            event.preventDefault();
+            const employeeId = document.getElementById('user-employee').value;
+            const roleId = document.getElementById('user-initial-role').value;
+            const payload = {
+                username: document.getElementById('user-username').value.trim(),
+                email: document.getElementById('user-email').value.trim(),
+                password: document.getElementById('user-password').value,
+                role_ids: roleId ? [roleId] : []
+            };
+            setSyncStatus("Creating user...");
+            try {
+                await apiFetch(`/api/employees/${TENANT_ID}/${encodeURIComponent(employeeId)}/create-user`, { method: 'POST', body: JSON.stringify(payload) });
+                closeUserAssignmentModal();
+                await refreshEmployees();
+                setSyncStatus("User created");
+            } catch (err) {
+                console.error("User creation failed:", err);
+                document.getElementById('user-assignment-error').innerText = "User could not be created.";
+                setSyncStatus("Create failed", true);
+            }
+        }
+
+        function openRoleAssignmentModal(userId = "") {
+            populateFilters();
+            document.getElementById('role-assignment-form').reset();
+            document.getElementById('role-assignment-error').innerText = "";
+            if (userId) document.getElementById('role-user').value = userId;
+            document.getElementById('role-assignment-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeRoleAssignmentModal() {
+            document.getElementById('role-assignment-modal').classList.add('hidden');
+        }
+
+        function collectRoleAssignment() {
+            return {
+                user_id: document.getElementById('role-user').value,
+                role_id: document.getElementById('role-role').value
+            };
+        }
+
+        async function saveRoleAssignment(event) {
+            event.preventDefault();
+            setSyncStatus("Assigning role...");
+            try {
+                await apiFetch(`/api/user-roles/${TENANT_ID}`, { method: 'POST', body: JSON.stringify(collectRoleAssignment()) });
+                closeRoleAssignmentModal();
+                await refreshEmployees();
+                setSyncStatus("Role assigned");
+            } catch (err) {
+                console.error("Role assignment failed:", err);
+                document.getElementById('role-assignment-error').innerText = "Role could not be assigned.";
+                setSyncStatus("Assign failed", true);
+            }
+        }
+
+        async function removeRoleAssignment() {
+            setSyncStatus("Removing role...");
+            try {
+                await apiFetch(`/api/user-roles/${TENANT_ID}`, { method: 'DELETE', body: JSON.stringify(collectRoleAssignment()) });
+                closeRoleAssignmentModal();
+                await refreshEmployees();
+                setSyncStatus("Role removed");
+            } catch (err) {
+                console.error("Role removal failed:", err);
+                document.getElementById('role-assignment-error').innerText = "Role could not be removed.";
+                setSyncStatus("Remove failed", true);
+            }
+        }
+
+        async function resetUserPassword(userId) {
+            const password = prompt("Temporary password", "ChangeMe123");
+            if (!password) return;
+            setSyncStatus("Resetting password...");
+            try {
+                await apiFetch(`/api/users/${TENANT_ID}/${encodeURIComponent(userId)}/reset-password`, { method: 'POST', body: JSON.stringify({ password }) });
+                await refreshEmployees();
+                setSyncStatus("Password reset");
+            } catch (err) {
+                console.error("Password reset failed:", err);
+                setSyncStatus("Reset failed", true);
+            }
+        }
+
+        async function deactivateUser(userId) {
+            if (!confirm("Deactivate this user account?")) return;
+            setSyncStatus("Deactivating user...");
+            try {
+                await apiFetch(`/api/users/${TENANT_ID}/${encodeURIComponent(userId)}/deactivate`, { method: 'POST' });
+                await refreshEmployees();
+                setSyncStatus("User deactivated");
+            } catch (err) {
+                console.error("Deactivate failed:", err);
+                setSyncStatus("Deactivate failed", true);
+            }
+        }
+    </script>
+</body>
+</html>

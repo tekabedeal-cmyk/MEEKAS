@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOKA GRAND - Module</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .bg-geziTeal { background-color: #5c2e13; }
+        .text-geziTeal { color: #5c2e13; }
+        .border-geziTeal { border-color: #5c2e13; }
+        .bg-geziTeal-soft { background-color: rgba(169, 101, 36, 0.12); }
+    </style>
+    <link rel="stylesheet" href="assets/moka-theme.css">
+    <script src="assets/auth.js"></script>
+</head>
+<body class="bg-slate-50 text-gray-800 font-sans min-h-screen">
+    <div class="h-screen flex overflow-hidden">
+        <aside class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0">
+            <div class="px-5 py-5 border-b border-gray-100">
+                <a href="apps.html" class="flex items-center gap-3">
+                    <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+                    <div>
+                        <h1 id="side-title" class="font-black text-gray-900 leading-tight">ERP</h1>
+                        <p class="text-xs text-gray-400">MOKA GRAND records</p>
+                    </div>
+                </a>
+            </div>
+            <nav id="module-nav" class="p-3 space-y-1"></nav>
+            <div class="mt-auto p-4 border-t border-gray-100 space-y-2">
+                <a href="dashboard.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal"><i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard</a>
+                <a href="inventory.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal"><i data-lucide="boxes" class="w-4 h-4"></i> Inventory</a>
+                <a href="settings.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal"><i data-lucide="settings" class="w-4 h-4"></i> Settings</a>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col min-w-0">
+            <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shrink-0">
+                <div>
+                    <h2 id="page-title" class="text-xl font-black text-gray-900">Module</h2>
+                    <p id="page-subtitle" class="text-xs text-gray-400 mt-0.5">Track operational records.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="sync-status" class="text-xs font-bold text-gray-400">Ready</span>
+                    <button type="button" onclick="openRecordEditor()" class="bg-geziTeal hover:opacity-90 text-white px-3 py-2 rounded-lg text-xs font-black flex items-center gap-2">
+                        <i data-lucide="plus" class="w-4 h-4"></i> New
+                    </button>
+                    <button type="button" onclick="loadModule()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i> Refresh
+                    </button>
+                </div>
+            </header>
+
+            <section class="flex-1 overflow-y-auto p-6 space-y-5">
+                <div class="grid grid-cols-3 gap-4">
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Records</p>
+                        <h3 id="metric-count" class="text-2xl font-black text-gray-900 mt-1">0</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Total Amount</p>
+                        <h3 id="metric-amount" class="text-2xl font-black text-geziTeal mt-1">0 Br</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Active</p>
+                        <h3 id="metric-active" class="text-2xl font-black text-emerald-600 mt-1">0</h3>
+                    </div>
+                </div>
+
+                <div class="bg-white border border-gray-200 rounded-lg p-4 flex items-center gap-3">
+                    <div class="relative flex-1">
+                        <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input id="record-search" oninput="renderRecords()" class="w-full bg-slate-50 border border-gray-200 rounded-lg pl-9 pr-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" placeholder="Search records">
+                    </div>
+                    <select id="status-filter" onchange="renderRecords()" class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                        <option value="all">All status</option>
+                        <option value="active">Active</option>
+                        <option value="pending">Pending</option>
+                        <option value="closed">Closed</option>
+                    </select>
+                </div>
+
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <h3 id="list-title" class="font-black text-gray-900">Records</h3>
+                        <span id="record-count" class="text-xs font-bold text-gray-400">0 records</span>
+                    </div>
+                    <div id="records-list" class="divide-y divide-gray-100"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div id="record-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 px-4 py-6 flex items-center justify-center backdrop-blur-sm">
+        <form id="record-form" onsubmit="saveRecord(event)" class="w-full max-w-3xl max-h-[92vh] overflow-hidden bg-white rounded-xl shadow-2xl border border-white/20 flex flex-col">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
+                <div>
+                    <p id="record-editor-kicker" class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">New record</p>
+                    <h3 id="record-editor-title" class="text-xl font-black text-gray-950 mt-1">Record</h3>
+                </div>
+                <button type="button" onclick="closeRecordEditor()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close editor">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="flex-1 overflow-y-auto p-5 grid grid-cols-2 gap-4">
+                <input id="record-mode" type="hidden" value="create">
+                <label class="space-y-1">
+                    <span class="text-xs font-bold text-gray-500">Record ID</span>
+                    <input id="record-id" name="id" pattern="[a-z0-9][a-z0-9-]*" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="auto-from-name">
+                </label>
+                <label class="space-y-1">
+                    <span class="text-xs font-bold text-gray-500">Status</span>
+                    <select id="record-status" name="status" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                        <option value="active">Active</option>
+                        <option value="pending">Pending</option>
+                        <option value="closed">Closed</option>
+                    </select>
+                </label>
+                <label class="space-y-1 col-span-2">
+                    <span id="record-name-label" class="text-xs font-bold text-gray-500">Name</span>
+                    <input id="record-name" name="name" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                </label>
+                <label class="space-y-1">
+                    <span id="record-amount-label" class="text-xs font-bold text-gray-500">Amount</span>
+                    <input id="record-amount" name="amount" type="number" step="0.01" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" value="0">
+                </label>
+                <div id="metadata-fields" class="col-span-2 grid grid-cols-2 gap-4"></div>
+                <p id="record-error" class="col-span-2 text-xs font-bold text-red-500"></p>
+            </div>
+            <div class="px-5 py-4 bg-white border-t border-gray-100 flex items-center justify-end gap-2">
+                <button type="button" onclick="closeRecordEditor()" class="px-4 py-2.5 rounded-lg border border-gray-200 text-sm font-black text-gray-600 hover:bg-slate-50">Cancel</button>
+                <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2">
+                    <i data-lucide="save" class="w-4 h-4"></i> Save
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <script>
+        const TENANT_ID = "tenant_001";
+        const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
+        const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
+        const API_BASE = window.GEZI_API_BASE || (window.location.port === "8000" ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
+        const MODULES = {
+            accounting: { label: "Accounting", icon: "calculator", subtitle: "Journal entries, daily close totals, and finance handoffs.", name: "Entry Name", amount: "Debit / Credit Amount", fields: ["account", "reference", "memo"] },
+            customers: { label: "Customers", icon: "contact-round", subtitle: "Guest profiles, loyalty notes, and account balances.", name: "Customer Name", amount: "Credit Limit / Balance", fields: ["phone", "email", "loyalty_tier"] },
+            suppliers: { label: "Suppliers", icon: "truck", subtitle: "Vendor profiles, contacts, terms, and open balances.", name: "Supplier Name", amount: "Open Balance", fields: ["contact", "phone", "payment_terms"] },
+            purchasing: { label: "Purchasing", icon: "clipboard-list", subtitle: "Purchase requests, approval state, and supplier bill handoff.", name: "Purchase Request", amount: "Estimated Total", fields: ["supplier", "needed_by", "notes"] },
+            reports: { label: "Reports", icon: "chart-no-axes-combined", subtitle: "Saved report definitions and scheduled exports.", name: "Report Name", amount: "Budget / Value", fields: ["range", "owner", "format"] }
+        };
+        let moduleId = new URLSearchParams(window.location.search).get("module") || "accounting";
+        if (!MODULES[moduleId]) moduleId = "accounting";
+        let records = [];
+        let report = null;
+        let activeRecordId = null;
+
+        window.onload = async function() {
+            const session = await MokaAuth.requireAuth();
+            if (!session) return;
+            buildNavigation();
+            configureModule();
+            bindSlug();
+            loadModule();
+        };
+
+        function escapeHtml(value) {
+            return String(value ?? "").replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+        }
+
+        function money(value) {
+            return `${Number(value || 0).toFixed(2)} Br`;
+        }
+
+        function slugify(value) {
+            return String(value || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `record-${Date.now()}`;
+        }
+
+        function setSyncStatus(text, isError = false) {
+            const statusEl = document.getElementById("sync-status");
+            statusEl.innerText = text;
+            statusEl.className = `text-xs font-bold ${isError ? "text-red-500" : "text-gray-400"}`;
+        }
+
+        function buildNavigation() {
+            document.getElementById("module-nav").innerHTML = Object.entries(MODULES).map(([id, module]) => `
+                <a href="erp.html?module=${id}" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold ${id === moduleId ? 'bg-geziTeal-soft text-geziTeal' : 'text-gray-500 hover:bg-slate-50 hover:text-gray-800'}">
+                    <i data-lucide="${module.icon}" class="w-4 h-4"></i> ${module.label}
+                </a>
+            `).join("");
+        }
+
+        function configureModule() {
+            const module = MODULES[moduleId];
+            document.title = `MOKA GRAND - ${module.label}`;
+            document.getElementById("side-title").innerText = module.label;
+            document.getElementById("page-title").innerText = module.label;
+            document.getElementById("page-subtitle").innerText = module.subtitle;
+            document.getElementById("list-title").innerText = `${module.label} Records`;
+            document.getElementById("record-name-label").innerText = module.name;
+            document.getElementById("record-amount-label").innerText = module.amount;
+            document.getElementById("metadata-fields").innerHTML = module.fields.map(field => `
+                <label class="space-y-1">
+                    <span class="text-xs font-bold text-gray-500">${field.replaceAll('_', ' ').replace(/\b\w/g, char => char.toUpperCase())}</span>
+                    <input data-meta-key="${field}" class="metadata-input w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                </label>
+            `).join("");
+            lucide.createIcons();
+        }
+
+        function bindSlug() {
+            document.getElementById("record-name").addEventListener("input", event => {
+                if (document.getElementById("record-mode").value === "create") {
+                    document.getElementById("record-id").value = slugify(event.target.value);
+                }
+            });
+        }
+
+        async function apiFetch(path, options = {}) {
+            const response = await fetch(`${API_BASE}${path}`, {
+                headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+                ...options
+            });
+            if (!response.ok) throw new Error(await response.text() || `Request failed: ${response.status}`);
+            return response.json();
+        }
+
+        async function loadModule() {
+            setSyncStatus("Syncing...");
+            try {
+                const [recordPayload, reportPayload] = await Promise.all([
+                    apiFetch(`/api/modules/${TENANT_ID}/${moduleId}`),
+                    apiFetch(`/api/modules/${TENANT_ID}/${moduleId}/report`)
+                ]);
+                records = recordPayload.records || [];
+                report = reportPayload;
+                renderMetrics();
+                renderRecords();
+                setSyncStatus("Synced");
+            } catch (err) {
+                console.error(err);
+                setSyncStatus("Sync failed", true);
+            }
+        }
+
+        function renderMetrics() {
+            const summary = report?.summary || {};
+            document.getElementById("metric-count").innerText = summary.record_count || 0;
+            document.getElementById("metric-amount").innerText = money(summary.total_amount);
+            document.getElementById("metric-active").innerText = summary.active_count || 0;
+        }
+
+        function renderRecords() {
+            const query = document.getElementById("record-search").value.toLowerCase();
+            const status = document.getElementById("status-filter").value;
+            const filtered = records.filter(record => {
+                const haystack = `${record.name} ${record.status} ${JSON.stringify(record.metadata || {})}`.toLowerCase();
+                return (!query || haystack.includes(query)) && (status === "all" || record.status === status);
+            });
+            document.getElementById("record-count").innerText = `${filtered.length} record${filtered.length === 1 ? "" : "s"}`;
+            document.getElementById("records-list").innerHTML = filtered.length ? filtered.map(record => `
+                <button type="button" onclick="openRecordEditor('${escapeHtml(record.id)}')" class="w-full px-5 py-4 grid grid-cols-[1fr_0.5fr_0.5fr_auto] gap-4 items-center text-left hover:bg-slate-50">
+                    <div class="min-w-0">
+                        <p class="font-black text-gray-900 truncate">${escapeHtml(record.name)}</p>
+                        <p class="text-xs font-bold text-gray-400 truncate">${escapeHtml(Object.entries(record.metadata || {}).map(([key, value]) => `${key}: ${value}`).join(' · ') || record.id)}</p>
+                    </div>
+                    <span class="text-xs font-black px-2 py-1 rounded-md ${record.status === 'active' ? 'bg-emerald-50 text-emerald-700' : record.status === 'pending' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}">${escapeHtml(record.status)}</span>
+                    <span class="text-sm font-black text-geziTeal">${money(record.amount)}</span>
+                    <i data-lucide="pencil" class="w-4 h-4 text-gray-400"></i>
+                </button>
+            `).join("") : `<div class="py-12 text-center text-sm font-semibold text-gray-400">No records yet.</div>`;
+            lucide.createIcons();
+        }
+
+        function openRecordEditor(recordId = null) {
+            activeRecordId = recordId;
+            const record = records.find(item => item.id === recordId);
+            const isEdit = Boolean(record);
+            const form = document.getElementById("record-form");
+            form.reset();
+            document.getElementById("record-error").innerText = "";
+            document.getElementById("record-mode").value = isEdit ? "edit" : "create";
+            document.getElementById("record-editor-kicker").innerText = isEdit ? "Edit record" : "New record";
+            document.getElementById("record-editor-title").innerText = isEdit ? record.name : `New ${MODULES[moduleId].label} Record`;
+            document.getElementById("record-id").value = record?.id || "";
+            document.getElementById("record-id").readOnly = isEdit;
+            document.getElementById("record-id").classList.toggle("text-gray-400", isEdit);
+            document.getElementById("record-name").value = record?.name || "";
+            document.getElementById("record-status").value = record?.status || "active";
+            document.getElementById("record-amount").value = record?.amount ?? 0;
+            document.querySelectorAll(".metadata-input").forEach(input => {
+                input.value = record?.metadata?.[input.dataset.metaKey] || "";
+            });
+            document.getElementById("record-modal").classList.remove("hidden");
+            setTimeout(() => document.getElementById("record-name").focus(), 60);
+            lucide.createIcons();
+        }
+
+        function closeRecordEditor() {
+            activeRecordId = null;
+            document.getElementById("record-modal").classList.add("hidden");
+        }
+
+        async function saveRecord(event) {
+            event.preventDefault();
+            const metadata = {};
+            document.querySelectorAll(".metadata-input").forEach(input => {
+                metadata[input.dataset.metaKey] = input.value.trim();
+            });
+            const payload = {
+                id: document.getElementById("record-id").value.trim(),
+                name: document.getElementById("record-name").value.trim(),
+                status: document.getElementById("record-status").value,
+                amount: Number(document.getElementById("record-amount").value || 0),
+                metadata
+            };
+            if (!payload.name) {
+                document.getElementById("record-error").innerText = "Name is required.";
+                return;
+            }
+            setSyncStatus("Saving...");
+            try {
+                if (document.getElementById("record-mode").value === "create") {
+                    await apiFetch(`/api/modules/${TENANT_ID}/${moduleId}`, { method: "POST", body: JSON.stringify(payload) });
+                } else {
+                    const { id, ...updatePayload } = payload;
+                    await apiFetch(`/api/modules/${TENANT_ID}/${moduleId}/${encodeURIComponent(activeRecordId)}`, { method: "PATCH", body: JSON.stringify(updatePayload) });
+                }
+                closeRecordEditor();
+                await loadModule();
+            } catch (err) {
+                document.getElementById("record-error").innerText = "Record could not be saved.";
+                setSyncStatus("Save failed", true);
+            }
+        }
+    </script>
+</body>
+</html>

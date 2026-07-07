@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOKA GRAND - Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .bg-geziTeal { background-color: #5c2e13; }
+        .text-geziTeal { color: #5c2e13; }
+        .border-geziTeal { border-color: #5c2e13; }
+        .bg-geziTeal-soft { background-color: rgba(169, 101, 36, 0.12); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .menu-dialog-shell { opacity: 0; pointer-events: none; transition: opacity 220ms ease; }
+        .menu-dialog-shell.is-open { opacity: 1; pointer-events: auto; }
+        .menu-dialog-panel { opacity: 0; transform: translateY(24px) scale(0.98); transition: opacity 260ms ease, transform 260ms cubic-bezier(0.2, 0.9, 0.2, 1); }
+        .menu-dialog-shell.is-open .menu-dialog-panel { opacity: 1; transform: translateY(0) scale(1); }
+        .menu-dialog-shell.is-closing { opacity: 0; }
+        .menu-dialog-shell.is-closing .menu-dialog-panel { opacity: 0; transform: translateY(18px) scale(0.985); }
+    </style>
+    <link rel="stylesheet" href="assets/moka-theme.css">
+    <script src="assets/auth.js"></script>
+</head>
+<body class="bg-slate-50 text-gray-800 font-sans min-h-screen">
+    <div class="h-screen flex overflow-hidden">
+        <aside class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0">
+            <div class="px-5 py-5 border-b border-gray-100">
+                <div class="flex items-center gap-3">
+                    <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+                    <div>
+                        <h1 class="font-black text-gray-900 leading-tight">ERP Dashboard</h1>
+                        <p class="text-xs text-gray-400">MOKA GRAND admin</p>
+                    </div>
+                </div>
+            </div>
+
+            <nav class="p-3 space-y-1">
+                <button type="button" data-tab="reports" class="nav-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold bg-geziTeal-soft text-geziTeal">
+                    <i data-lucide="bar-chart-3" class="w-4 h-4"></i> POS Reporting
+                </button>
+                <button type="button" data-tab="menu" class="nav-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="utensils" class="w-4 h-4"></i> Menu Config
+                </button>
+                <a href="inventory.html" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="boxes" class="w-4 h-4"></i> Inventory
+                </a>
+                <a href="employees.html" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="users" class="w-4 h-4"></i> Employees
+                </a>
+                <a href="settings.html" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="settings" class="w-4 h-4"></i> Settings
+                </a>
+            </nav>
+
+            <div class="mt-auto p-4 border-t border-gray-100 space-y-2">
+                <a href="pos.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="shopping-cart" class="w-4 h-4"></i> Open POS
+                </a>
+                <a href="kds.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="chef-hat" class="w-4 h-4"></i> Open KDS
+                </a>
+                <a href="inventory.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="boxes" class="w-4 h-4"></i> Open Inventory
+                </a>
+                <a href="employees.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="users" class="w-4 h-4"></i> Open Employees
+                </a>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col min-w-0">
+            <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shrink-0">
+                <div>
+                    <h2 id="page-title" class="text-xl font-black text-gray-900">POS Reporting</h2>
+                    <p id="page-subtitle" class="text-xs text-gray-400 mt-0.5">Live sales, order flow, and item performance from the POS.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="sync-status" class="text-xs font-bold text-gray-400">Ready</span>
+                    <button type="button" onclick="refreshDashboard()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i> Refresh
+                    </button>
+                </div>
+            </header>
+
+            <section id="reports-panel" class="tab-panel flex-1 overflow-y-auto p-6 space-y-5">
+                <div class="grid grid-cols-5 gap-4">
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Revenue</p>
+                        <h3 id="metric-revenue" class="text-2xl font-black text-gray-900 mt-1">0 Br</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Tickets</p>
+                        <h3 id="metric-tickets" class="text-2xl font-black text-gray-900 mt-1">0</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Avg Ticket</p>
+                        <h3 id="metric-average" class="text-2xl font-black text-gray-900 mt-1">0 Br</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Open</p>
+                        <h3 id="metric-open" class="text-2xl font-black text-amber-600 mt-1">0</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Completed</p>
+                        <h3 id="metric-completed" class="text-2xl font-black text-emerald-600 mt-1">0</h3>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-[1.2fr_0.8fr] gap-5">
+                    <div class="bg-white border border-gray-200 rounded-lg p-5">
+                        <div class="flex items-center justify-between mb-4">
+                            <h3 class="font-black text-gray-900">Hourly POS Revenue</h3>
+                            <span class="text-xs font-bold text-gray-400">Closed and ready tickets</span>
+                        </div>
+                        <div id="hourly-chart" class="h-64 flex items-end gap-3 border-b border-gray-100 px-1"></div>
+                    </div>
+
+                    <div class="bg-white border border-gray-200 rounded-lg p-5">
+                        <h3 class="font-black text-gray-900 mb-4">Order Status</h3>
+                        <div id="status-list" class="space-y-3"></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-[0.9fr_1.1fr] gap-5">
+                    <div class="bg-white border border-gray-200 rounded-lg p-5">
+                        <h3 class="font-black text-gray-900 mb-4">Top Selling Items</h3>
+                        <div id="top-items-list" class="space-y-2"></div>
+                    </div>
+
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                            <h3 class="font-black text-gray-900">Recent POS Orders</h3>
+                            <span class="text-xs font-bold text-gray-400">Last 10</span>
+                        </div>
+                        <div id="recent-orders-list" class="divide-y divide-gray-100"></div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="menu-panel" class="tab-panel hidden flex-1 overflow-y-auto p-6 space-y-5">
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
+                        <div>
+                            <h3 class="font-black text-gray-900">Menu Items</h3>
+                            <p class="text-xs text-gray-400 mt-0.5">Update product names, categories, recipes, images, prices, and POS availability.</p>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span id="menu-count" class="text-xs font-bold text-gray-400">0 items</span>
+                            <button type="button" onclick="openMenuEditor()" class="bg-geziTeal hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2">
+                                <i data-lucide="plus" class="w-4 h-4"></i> New
+                            </button>
+                        </div>
+                    </div>
+                    <div id="product-config-list" class="divide-y divide-gray-100"></div>
+                </div>
+            </section>
+
+            <section id="settings-panel" class="tab-panel hidden flex-1 overflow-y-auto p-6">
+                <form id="settings-form" onsubmit="saveSettings(event)" class="bg-white border border-gray-200 rounded-lg max-w-4xl">
+                    <div class="px-5 py-4 border-b border-gray-100">
+                        <h3 class="font-black text-gray-900">Restaurant Settings</h3>
+                        <p class="text-xs text-gray-400 mt-0.5">Control POS labels, charges, receipts, and kitchen behavior.</p>
+                    </div>
+
+                    <div class="p-5 grid grid-cols-2 gap-4">
+                        <label class="space-y-1">
+                            <span class="text-xs font-bold text-gray-500">Restaurant Name</span>
+                            <input id="setting-restaurant-name" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" required>
+                        </label>
+                        <label class="space-y-1">
+                            <span class="text-xs font-bold text-gray-500">Currency</span>
+                            <input id="setting-currency" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" required>
+                        </label>
+                        <label class="space-y-1">
+                            <span class="text-xs font-bold text-gray-500">Tax Rate (%)</span>
+                            <input id="setting-tax-rate" type="number" min="0" max="100" step="0.01" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" required>
+                        </label>
+                        <label class="space-y-1">
+                            <span class="text-xs font-bold text-gray-500">Service Charge (%)</span>
+                            <input id="setting-service-charge" type="number" min="0" max="100" step="0.01" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" required>
+                        </label>
+                        <label class="space-y-1 col-span-2">
+                            <span class="text-xs font-bold text-gray-500">Receipt Footer</span>
+                            <textarea id="setting-receipt-footer" rows="3" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></textarea>
+                        </label>
+                    </div>
+
+                    <div class="px-5 pb-5 grid grid-cols-3 gap-3">
+                        <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                            <input id="setting-auto-print-kitchen" type="checkbox" class="w-4 h-4 accent-teal-700">
+                            <span class="text-sm font-bold text-gray-700">Auto Print Kitchen</span>
+                        </label>
+                        <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                            <input id="setting-allow-discount" type="checkbox" class="w-4 h-4 accent-teal-700">
+                            <span class="text-sm font-bold text-gray-700">Allow Discounts</span>
+                        </label>
+                        <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-3 flex items-center gap-3">
+                            <input id="setting-low-stock-alerts" type="checkbox" class="w-4 h-4 accent-teal-700">
+                            <span class="text-sm font-bold text-gray-700">Low Stock Alerts</span>
+                        </label>
+                    </div>
+
+                    <div class="px-5 py-4 border-t border-gray-100 flex justify-end">
+                        <button type="submit" class="bg-geziTeal hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2">
+                            <i data-lucide="save" class="w-4 h-4"></i> Save Settings
+                        </button>
+                    </div>
+                </form>
+            </section>
+        </main>
+    </div>
+
+    <div id="menu-editor-modal" class="menu-dialog-shell fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 px-4 py-6 backdrop-blur-sm" aria-hidden="true">
+        <form id="menu-editor-form" onsubmit="saveMenuEditor(event)" class="menu-dialog-panel w-full max-w-4xl max-h-[92vh] overflow-hidden bg-white rounded-xl shadow-2xl border border-white/20 flex flex-col">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
+                <div>
+                    <p id="menu-editor-kicker" class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">New menu</p>
+                    <h3 id="menu-editor-title" class="text-xl font-black text-gray-950 mt-1">Add Menu Item</h3>
+                </div>
+                <button type="button" onclick="closeMenuEditor()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close menu editor">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-5 bg-slate-50">
+                <div class="space-y-3">
+                    <div class="bg-white border border-gray-200 rounded-lg p-3">
+                        <img id="menu-editor-preview" src="" alt="Menu thumbnail preview" class="w-full aspect-square rounded-lg object-cover bg-slate-100 border border-gray-100">
+                    </div>
+                    <label class="block">
+                        <span class="text-xs font-bold text-gray-500">Thumbnail URL</span>
+                        <input id="menu-editor-image-url" name="image_url" oninput="updateMenuThumbnailPreview()" class="mt-1 w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" placeholder="https://...">
+                    </label>
+                    <label class="block">
+                        <span class="text-xs font-bold text-gray-500">Upload Thumbnail</span>
+                        <input id="menu-editor-image-file" type="file" accept="image/*" onchange="loadMenuThumbnailFile(event)" class="mt-1 w-full text-xs text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-2 file:text-xs file:font-black file:text-white hover:file:bg-slate-800">
+                    </label>
+                    <p class="text-xs font-semibold leading-relaxed text-gray-400">Uploaded thumbnails are stored with the item as an image preview, so POS can use them immediately.</p>
+                </div>
+
+                <div class="bg-white border border-gray-200 rounded-lg p-4 grid grid-cols-2 gap-4 content-start">
+                    <input id="menu-editor-mode" type="hidden" value="create">
+                    <label class="space-y-1 col-span-2">
+                        <span class="text-xs font-bold text-gray-500">Menu Name</span>
+                        <input id="menu-editor-name" name="name" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="House Special Burger">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Menu ID</span>
+                        <input id="menu-editor-id" name="id" required pattern="[a-z0-9][a-z0-9-]*" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="house-special-burger">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Price</span>
+                        <input id="menu-editor-price" name="price" type="number" min="0" step="0.01" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="0.00">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Category ID</span>
+                        <input id="menu-editor-category" name="category" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="burgers">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Category Label</span>
+                        <input id="menu-editor-category-label" name="category_label" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="Burgers & Sandwiches">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Sort Order</span>
+                        <input id="menu-editor-sort-order" name="sort_order" type="number" step="1" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" value="100">
+                    </label>
+                    <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-2.5 flex items-center gap-3 self-end">
+                        <input id="menu-editor-active" name="is_active" type="checkbox" checked class="w-4 h-4 accent-teal-700">
+                        <span class="text-sm font-black text-gray-700">Available on POS</span>
+                    </label>
+                    <label class="space-y-1 col-span-2">
+                        <span class="text-xs font-bold text-gray-500">Recipe / Kitchen Notes</span>
+                        <textarea id="menu-editor-description" name="description" rows="4" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" placeholder="Ingredients, modifiers, or kitchen prep notes"></textarea>
+                    </label>
+                    <div class="col-span-2 border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-3 py-2 border-b border-gray-100 flex items-center justify-between">
+                            <span class="text-xs font-black text-gray-700">Recipe Ingredients</span>
+                            <button type="button" onclick="addRecipeRow()" class="bg-white border border-gray-200 hover:bg-slate-50 text-gray-700 px-3 py-1.5 rounded-lg text-xs font-black flex items-center gap-1">
+                                <i data-lucide="plus" class="w-3 h-3"></i> Ingredient
+                            </button>
+                        </div>
+                        <div id="recipe-editor-rows" class="divide-y divide-gray-100"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-5 py-4 bg-white border-t border-gray-100 flex items-center justify-between">
+                <p id="menu-editor-error" class="text-xs font-bold text-red-500"></p>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="closeMenuEditor()" class="px-4 py-2.5 rounded-lg border border-gray-200 text-sm font-black text-gray-600 hover:bg-slate-50">Cancel</button>
+                    <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2">
+                        <i data-lucide="save" class="w-4 h-4"></i> Save Menu
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <script>
+        const TENANT_ID = "tenant_001";
+        const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
+        const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
+        const API_BASE = window.GEZI_API_BASE || (window.location.port === "8000" ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
+        let reportData = null;
+        let products = [];
+        let inventoryItems = [];
+        let settings = {};
+        let activeTab = "reports";
+        let activeEditorProductId = null;
+        let activeRecipe = [];
+        const FALLBACK_THUMBNAIL = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=360&auto=format&fit=crop&q=70";
+
+        window.onload = async function() {
+            const session = await MokaAuth.requireAuth();
+            if (!session) return;
+            lucide.createIcons();
+            bindTabs();
+            const requestedTab = window.location.hash.replace('#', '');
+            if (requestedTab === 'settings') {
+                window.location.replace('settings.html');
+                return;
+            }
+            if (['reports', 'menu'].includes(requestedTab)) {
+                switchTab(requestedTab);
+            }
+            refreshDashboard();
+        };
+
+        function escapeHtml(value) {
+            return String(value ?? "")
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;')
+                .replaceAll("'", '&#039;');
+        }
+
+        function money(value) {
+            const currency = settings.currency || "Br";
+            return `${Number(value || 0).toFixed(2)} ${escapeHtml(currency)}`;
+        }
+
+        function setSyncStatus(text, isError = false) {
+            const statusEl = document.getElementById('sync-status');
+            statusEl.innerText = text;
+            statusEl.className = `text-xs font-bold ${isError ? 'text-red-500' : 'text-gray-400'}`;
+        }
+
+        function bindTabs() {
+            document.querySelectorAll('.nav-tab').forEach(tab => {
+                tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+            });
+        }
+
+        function switchTab(tabName) {
+            activeTab = tabName;
+            if (window.location.hash !== `#${tabName}`) {
+                history.replaceState(null, '', `#${tabName}`);
+            }
+            const titles = {
+                reports: ["POS Reporting", "Live sales, order flow, and item performance from the POS."],
+                menu: ["Menu Configuration", "Manage product pricing, categories, and POS availability."],
+                settings: ["Settings and Configuration", "Restaurant-level POS and kitchen behavior controls."]
+            };
+
+            document.getElementById('page-title').innerText = titles[tabName][0];
+            document.getElementById('page-subtitle').innerText = titles[tabName][1];
+
+            document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.add('hidden'));
+            document.getElementById(`${tabName}-panel`).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-tab').forEach(tab => {
+                if (tab.dataset.tab === tabName) {
+                    tab.className = "nav-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold bg-geziTeal-soft text-geziTeal";
+                } else {
+                    tab.className = "nav-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800";
+                }
+            });
+            lucide.createIcons();
+        }
+
+        async function apiFetch(path, options = {}) {
+            const response = await fetch(`${API_BASE}${path}`, {
+                headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+                ...options
+            });
+            if (!response.ok) {
+                throw new Error(`Request failed: ${response.status}`);
+            }
+            return response.json();
+        }
+
+        async function refreshDashboard() {
+            setSyncStatus("Syncing...");
+            try {
+                const [settingsPayload, reportPayload, productPayload, inventoryPayload] = await Promise.all([
+                    apiFetch(`/api/settings/${TENANT_ID}`),
+                    apiFetch(`/api/reports/pos/${TENANT_ID}`),
+                    apiFetch(`/api/products/${TENANT_ID}?include_inactive=true`),
+                    apiFetch(`/api/inventory/${TENANT_ID}?include_inactive=true`)
+                ]);
+
+                settings = settingsPayload.settings || {};
+                reportData = reportPayload;
+                products = productPayload.products || [];
+                inventoryItems = inventoryPayload.items || [];
+
+                renderSettings();
+                renderReports();
+                renderProductConfig();
+                setSyncStatus("Synced");
+            } catch (err) {
+                console.error("Dashboard refresh failed:", err);
+                setSyncStatus("Sync failed", true);
+            }
+        }
+
+        function renderReports() {
+            if (!reportData) return;
+            const summary = reportData.summary || {};
+
+            document.getElementById('metric-revenue').innerHTML = money(summary.revenue);
+            document.getElementById('metric-tickets').innerText = summary.total_tickets || 0;
+            document.getElementById('metric-average').innerHTML = money(summary.average_ticket);
+            document.getElementById('metric-open').innerText = summary.open_tickets || 0;
+            document.getElementById('metric-completed').innerText = summary.completed_tickets || 0;
+
+            renderHourlyChart(reportData.hourly_sales || []);
+            renderStatusList(reportData.status_counts || {});
+            renderTopItems(reportData.top_items || []);
+            renderRecentOrders(reportData.recent_orders || []);
+        }
+
+        function renderHourlyChart(hourlySales) {
+            const chart = document.getElementById('hourly-chart');
+            if (hourlySales.length === 0) {
+                chart.innerHTML = `<div class="h-full w-full flex items-center justify-center text-sm font-semibold text-gray-400">No hourly sales yet.</div>`;
+                return;
+            }
+
+            const maxRevenue = Math.max(...hourlySales.map(item => item.revenue), 1);
+            chart.innerHTML = hourlySales.map(item => {
+                const height = Math.max(10, Math.round((item.revenue / maxRevenue) * 220));
+                return `
+                    <div class="flex-1 min-w-12 flex flex-col items-center gap-2">
+                        <div class="text-[10px] font-bold text-gray-400">${money(item.revenue)}</div>
+                        <div class="w-full bg-geziTeal rounded-t-md" style="height:${height}px"></div>
+                        <div class="text-[10px] font-bold text-gray-500">${escapeHtml(item.hour)}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderStatusList(statusCounts) {
+            const statusList = document.getElementById('status-list');
+            const rows = [
+                ["queued", "Queued", "bg-amber-500"],
+                ["ready", "Ready", "bg-teal-600"],
+                ["completed", "Completed", "bg-emerald-600"],
+                ["archived", "Archived", "bg-slate-400"]
+            ];
+            const total = rows.reduce((sum, row) => sum + Number(statusCounts[row[0]] || 0), 0) || 1;
+
+            statusList.innerHTML = rows.map(([key, label, colorClass]) => {
+                const count = Number(statusCounts[key] || 0);
+                const width = Math.round((count / total) * 100);
+                return `
+                    <div>
+                        <div class="flex justify-between text-xs font-bold text-gray-500 mb-1">
+                            <span>${label}</span><span>${count}</span>
+                        </div>
+                        <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div class="h-full ${colorClass}" style="width:${width}%"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderTopItems(topItems) {
+            const list = document.getElementById('top-items-list');
+            if (topItems.length === 0) {
+                list.innerHTML = `<div class="py-10 text-center text-sm font-semibold text-gray-400">No item sales yet.</div>`;
+                return;
+            }
+
+            list.innerHTML = topItems.map((item, index) => `
+                <div class="flex items-center justify-between bg-slate-50 border border-gray-100 rounded-lg px-3 py-2.5">
+                    <div class="min-w-0">
+                        <p class="text-sm font-black text-gray-800 truncate">${index + 1}. ${escapeHtml(item.name)}</p>
+                        <p class="text-xs font-bold text-gray-400">${Number(item.qty).toFixed(0)} sold</p>
+                    </div>
+                    <span class="text-sm font-black text-geziTeal">${money(item.revenue)}</span>
+                </div>
+            `).join('');
+        }
+
+        function renderRecentOrders(recentOrders) {
+            const list = document.getElementById('recent-orders-list');
+            if (recentOrders.length === 0) {
+                list.innerHTML = `<div class="py-10 text-center text-sm font-semibold text-gray-400">No orders recorded.</div>`;
+                return;
+            }
+
+            list.innerHTML = recentOrders.map(order => `
+                <div class="px-5 py-3 flex items-center justify-between">
+                    <div>
+                        <p class="font-black text-gray-800">Order #${escapeHtml(order.id)} <span class="text-xs text-gray-400">Table ${escapeHtml(order.table_number)}</span></p>
+                        <p class="text-xs font-semibold text-gray-400">${escapeHtml(order.items.map(item => `${item.qty}x ${item.name}`).join(', '))}</p>
+                    </div>
+                    <div class="text-right">
+                        <span class="inline-flex px-2 py-1 rounded-md bg-slate-100 text-xs font-black text-gray-600">${escapeHtml(order.status)}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderProductConfig() {
+            const list = document.getElementById('product-config-list');
+            document.getElementById('menu-count').innerText = `${products.length} item${products.length === 1 ? '' : 's'}`;
+
+            if (products.length === 0) {
+                list.innerHTML = `
+                    <div class="py-12 text-center">
+                        <p class="text-sm font-bold text-gray-500">No menu items yet.</p>
+                        <button type="button" onclick="openMenuEditor()" class="mt-4 bg-geziTeal hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-black inline-flex items-center gap-2">
+                            <i data-lucide="plus" class="w-4 h-4"></i> New Menu
+                        </button>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            list.innerHTML = products.map(product => `
+                <div class="px-5 py-4 grid grid-cols-[72px_1fr_auto] gap-4 items-center hover:bg-slate-50 transition">
+                    <img src="${escapeHtml(product.image_url || FALLBACK_THUMBNAIL)}" alt="${escapeHtml(product.name)}" class="w-20 h-20 rounded-lg object-cover border border-gray-100 bg-slate-100" onerror="this.src='${escapeHtml(FALLBACK_THUMBNAIL)}'">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <h4 class="font-black text-gray-900 truncate">${escapeHtml(product.name)}</h4>
+                            <span class="shrink-0 px-2 py-1 rounded-md text-[10px] font-black ${product.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${product.is_active ? 'Active' : 'Hidden'}</span>
+                        </div>
+                        <p class="text-xs font-bold text-gray-400 mt-1">${escapeHtml(product.category_label)} · ${escapeHtml(product.id)}</p>
+                        <p class="text-xs text-gray-500 mt-1 truncate">${escapeHtml(product.description || 'No kitchen notes yet.')}</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="text-sm font-black text-geziTeal">${money(product.price)}</span>
+                        <button type="button" onclick="openMenuEditor('${escapeHtml(product.id)}')" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-geziTeal hover:bg-white flex items-center justify-center" aria-label="Edit ${escapeHtml(product.name)}">
+                            <i data-lucide="pencil" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        function slugifyMenuId(value) {
+            const slug = String(value || "")
+                .toLowerCase()
+                .trim()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '');
+            return slug || `menu-${Date.now()}`;
+        }
+
+        function nextSortOrder() {
+            if (products.length === 0) return 10;
+            return Math.max(...products.map(product => Number(product.sort_order || 0))) + 10;
+        }
+
+        function setMenuEditorError(message = "") {
+            document.getElementById('menu-editor-error').innerText = message;
+        }
+
+        function updateMenuThumbnailPreview() {
+            const imageUrl = document.getElementById('menu-editor-image-url').value.trim() || FALLBACK_THUMBNAIL;
+            document.getElementById('menu-editor-preview').src = imageUrl;
+        }
+
+        async function openMenuEditor(productId = null) {
+            activeEditorProductId = productId;
+            const product = productId ? products.find(item => item.id === productId) : null;
+            const modal = document.getElementById('menu-editor-modal');
+            const form = document.getElementById('menu-editor-form');
+            const isEdit = Boolean(product);
+
+            form.reset();
+            setMenuEditorError();
+            document.getElementById('menu-editor-mode').value = isEdit ? 'edit' : 'create';
+            document.getElementById('menu-editor-kicker').innerText = isEdit ? 'Edit menu' : 'New menu';
+            document.getElementById('menu-editor-title').innerText = isEdit ? product.name : 'Add Menu Item';
+
+            document.getElementById('menu-editor-id').value = product?.id || "";
+            document.getElementById('menu-editor-id').readOnly = isEdit;
+            document.getElementById('menu-editor-id').classList.toggle('text-gray-400', isEdit);
+            document.getElementById('menu-editor-name').value = product?.name || "";
+            document.getElementById('menu-editor-category').value = product?.category || "";
+            document.getElementById('menu-editor-category-label').value = product?.category_label || "";
+            document.getElementById('menu-editor-description').value = product?.description || "";
+            document.getElementById('menu-editor-price').value = product ? Number(product.price).toFixed(2) : "";
+            document.getElementById('menu-editor-image-url').value = product?.image_url || FALLBACK_THUMBNAIL;
+            document.getElementById('menu-editor-sort-order').value = product?.sort_order ?? nextSortOrder();
+            document.getElementById('menu-editor-active').checked = product ? Boolean(product.is_active) : true;
+            updateMenuThumbnailPreview();
+            activeRecipe = [];
+            renderRecipeEditorRows();
+
+            modal.classList.remove('is-closing');
+            modal.classList.add('is-open');
+            modal.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('overflow-hidden');
+            setTimeout(() => document.getElementById('menu-editor-name').focus(), 80);
+            lucide.createIcons();
+            if (productId) {
+                try {
+                    const payload = await apiFetch(`/api/products/${TENANT_ID}/${encodeURIComponent(productId)}/recipe`);
+                    activeRecipe = payload.recipe || [];
+                    renderRecipeEditorRows();
+                } catch (err) {
+                    console.error("Recipe load failed:", err);
+                }
+            }
+        }
+
+        function closeMenuEditor() {
+            const modal = document.getElementById('menu-editor-modal');
+            modal.classList.add('is-closing');
+            modal.classList.remove('is-open');
+            modal.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('overflow-hidden');
+            setTimeout(() => {
+                modal.classList.remove('is-closing');
+                activeEditorProductId = null;
+            }, 260);
+        }
+
+        function loadMenuThumbnailFile(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+                setMenuEditorError("Choose an image file for the thumbnail.");
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = () => {
+                document.getElementById('menu-editor-image-url').value = reader.result;
+                updateMenuThumbnailPreview();
+                setMenuEditorError();
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function recipeItemOptions(selectedId = "") {
+            return inventoryItems.map(item => `
+                <option value="${escapeHtml(item.id)}" ${item.id === selectedId ? 'selected' : ''}>${escapeHtml(item.name)} (${escapeHtml(item.unit)})</option>
+            `).join('');
+        }
+
+        function renderRecipeEditorRows() {
+            const rows = document.getElementById('recipe-editor-rows');
+            if (!rows) return;
+            if (!inventoryItems.length) {
+                rows.innerHTML = `<div class="px-3 py-6 text-center text-xs font-bold text-gray-400">Add inventory items before mapping recipes.</div>`;
+                return;
+            }
+            if (!activeRecipe.length) {
+                rows.innerHTML = `<div class="px-3 py-6 text-center text-xs font-bold text-gray-400">No ingredients mapped yet.</div>`;
+                return;
+            }
+            rows.innerHTML = activeRecipe.map((ingredient, index) => `
+                <div class="px-3 py-3 grid grid-cols-[1fr_120px_36px] gap-2 items-center">
+                    <select onchange="updateRecipeRow(${index}, 'inventory_item_id', this.value)" class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-geziTeal">
+                        ${recipeItemOptions(ingredient.inventory_item_id)}
+                    </select>
+                    <input type="number" min="0.001" step="0.001" value="${Number(ingredient.quantity || 1)}" onchange="updateRecipeRow(${index}, 'quantity', this.value)" class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-xs font-bold outline-none focus:border-geziTeal">
+                    <button type="button" onclick="removeRecipeRow(${index})" class="w-9 h-9 rounded-lg border border-gray-200 text-gray-500 hover:text-red-600 hover:bg-red-50 flex items-center justify-center">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        function addRecipeRow() {
+            if (!inventoryItems.length) return;
+            activeRecipe.push({ inventory_item_id: inventoryItems[0].id, quantity: 1 });
+            renderRecipeEditorRows();
+        }
+
+        function updateRecipeRow(index, key, value) {
+            if (!activeRecipe[index]) return;
+            activeRecipe[index][key] = key === 'quantity' ? Number(value) : value;
+        }
+
+        function removeRecipeRow(index) {
+            activeRecipe.splice(index, 1);
+            renderRecipeEditorRows();
+        }
+
+        document.getElementById('menu-editor-name').addEventListener('input', event => {
+            if (document.getElementById('menu-editor-mode').value === 'create') {
+                document.getElementById('menu-editor-id').value = slugifyMenuId(event.target.value);
+            }
+        });
+
+        document.getElementById('menu-editor-modal').addEventListener('click', event => {
+            if (event.target.id === 'menu-editor-modal') {
+                closeMenuEditor();
+            }
+        });
+
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && document.getElementById('menu-editor-modal').classList.contains('is-open')) {
+                closeMenuEditor();
+            }
+        });
+
+        async function saveMenuEditor(event) {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const mode = document.getElementById('menu-editor-mode').value;
+            const productId = document.getElementById('menu-editor-id').value.trim();
+
+            const payload = {
+                id: productId,
+                name: form.elements.name.value.trim(),
+                category: form.elements.category.value.trim(),
+                category_label: form.elements.category_label.value.trim(),
+                description: form.elements.description.value.trim(),
+                price: Number(form.elements.price.value),
+                image_url: form.elements.image_url.value.trim(),
+                sort_order: Number(form.elements.sort_order.value),
+                is_active: form.elements.is_active.checked
+            };
+
+            if (!payload.id || !payload.name || !payload.category || !payload.category_label || !payload.image_url) {
+                setMenuEditorError("Fill in the required menu details before saving.");
+                return;
+            }
+
+            setSyncStatus("Saving...");
+            setMenuEditorError();
+            try {
+                if (mode === 'create') {
+                    await apiFetch(`/api/products/${TENANT_ID}`, {
+                        method: 'POST',
+                        body: JSON.stringify(payload)
+                    });
+                } else {
+                    const { id, ...updatePayload } = payload;
+                    await apiFetch(`/api/products/${TENANT_ID}/${encodeURIComponent(activeEditorProductId)}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify(updatePayload)
+                    });
+                }
+                const recipePayload = activeRecipe
+                    .filter(ingredient => ingredient.inventory_item_id && Number(ingredient.quantity) > 0)
+                    .map(ingredient => ({
+                        inventory_item_id: ingredient.inventory_item_id,
+                        quantity: Number(ingredient.quantity)
+                    }));
+                await apiFetch(`/api/products/${TENANT_ID}/${encodeURIComponent(productId)}/recipe`, {
+                    method: 'PUT',
+                    body: JSON.stringify(recipePayload)
+                });
+                await refreshDashboard();
+                closeMenuEditor();
+                setSyncStatus(mode === 'create' ? "Menu added" : "Menu saved");
+            } catch (err) {
+                console.error("Menu save failed:", err);
+                setMenuEditorError(err.message.includes('409') ? "That menu ID already exists." : "Menu could not be saved.");
+                setSyncStatus("Save failed", true);
+            }
+        }
+
+        function renderSettings() {
+            document.getElementById('setting-restaurant-name').value = settings.restaurant_name || "";
+            document.getElementById('setting-currency').value = settings.currency || "Br";
+            document.getElementById('setting-tax-rate').value = settings.tax_rate ?? 0;
+            document.getElementById('setting-service-charge').value = settings.service_charge ?? 0;
+            document.getElementById('setting-receipt-footer').value = settings.receipt_footer || "";
+            document.getElementById('setting-auto-print-kitchen').checked = Boolean(settings.auto_print_kitchen);
+            document.getElementById('setting-allow-discount').checked = Boolean(settings.allow_discount);
+            document.getElementById('setting-low-stock-alerts').checked = Boolean(settings.low_stock_alerts);
+        }
+
+        async function saveSettings(event) {
+            event.preventDefault();
+            const payload = {
+                restaurant_name: document.getElementById('setting-restaurant-name').value.trim(),
+                currency: document.getElementById('setting-currency').value.trim(),
+                tax_rate: Number(document.getElementById('setting-tax-rate').value),
+                service_charge: Number(document.getElementById('setting-service-charge').value),
+                receipt_footer: document.getElementById('setting-receipt-footer').value.trim(),
+                auto_print_kitchen: document.getElementById('setting-auto-print-kitchen').checked,
+                allow_discount: document.getElementById('setting-allow-discount').checked,
+                low_stock_alerts: document.getElementById('setting-low-stock-alerts').checked,
+                module_settings: settings.module_settings || {}
+            };
+
+            setSyncStatus("Saving...");
+            try {
+                const response = await apiFetch(`/api/settings/${TENANT_ID}`, {
+                    method: 'PUT',
+                    body: JSON.stringify(payload)
+                });
+                settings = response.settings || payload;
+                renderReports();
+                setSyncStatus("Settings saved");
+            } catch (err) {
+                console.error("Settings save failed:", err);
+                setSyncStatus("Save failed", true);
+            }
+        }
+    </script>
+</body>
+</html>

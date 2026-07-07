@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOKA GRAND - Inventory</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .bg-geziTeal { background-color: #5c2e13; }
+        .text-geziTeal { color: #5c2e13; }
+        .border-geziTeal { border-color: #5c2e13; }
+        .bg-geziTeal-soft { background-color: rgba(169, 101, 36, 0.12); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+    <link rel="stylesheet" href="assets/moka-theme.css">
+    <script src="assets/auth.js"></script>
+</head>
+<body class="bg-slate-50 text-gray-800 font-sans min-h-screen">
+    <div class="h-screen flex overflow-hidden">
+        <aside class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0">
+            <div class="px-5 py-5 border-b border-gray-100">
+                <div class="flex items-center gap-3">
+                    <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+                    <div>
+                        <h1 class="font-black text-gray-900 leading-tight">Inventory</h1>
+                        <p class="text-xs text-gray-400">MOKA GRAND stock</p>
+                    </div>
+                </div>
+            </div>
+
+            <nav class="p-3 space-y-1">
+                <button type="button" data-view="overview" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold bg-geziTeal-soft text-geziTeal">
+                    <i data-lucide="layout-dashboard" class="w-4 h-4"></i> Overview
+                </button>
+                <button type="button" data-view="stock" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="boxes" class="w-4 h-4"></i> Stock Items
+                </button>
+                <button type="button" data-view="recipes" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="utensils" class="w-4 h-4"></i> Menu Recipes
+                </button>
+                <button type="button" data-view="ledger" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="history" class="w-4 h-4"></i> Ledger
+                </button>
+                <button type="button" data-view="warehouse" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="warehouse" class="w-4 h-4"></i> Warehouse
+                </button>
+            </nav>
+
+            <div class="mt-auto p-4 border-t border-gray-100 space-y-2">
+                <a href="apps.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="home" class="w-4 h-4"></i> Home
+                </a>
+                <a href="pos.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="shopping-cart" class="w-4 h-4"></i> Open POS
+                </a>
+                <a href="dashboard.html#menu" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="settings-2" class="w-4 h-4"></i> Menu Config
+                </a>
+                <a href="employees.html" class="flex items-center gap-2 text-xs font-bold text-gray-500 hover:text-geziTeal">
+                    <i data-lucide="users" class="w-4 h-4"></i> Employees
+                </a>
+            </div>
+        </aside>
+
+        <main class="flex-1 flex flex-col min-w-0">
+            <header class="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between shrink-0">
+                <div>
+                    <h2 id="page-title" class="text-xl font-black text-gray-900">Inventory Overview</h2>
+                    <p id="page-subtitle" class="text-xs text-gray-400 mt-0.5">Live stock value, reorder risks, and POS recipe consumption.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="sync-status" class="text-xs font-bold text-gray-400">Ready</span>
+                    <button type="button" onclick="openItemEditor()" class="bg-geziTeal hover:bg-teal-700 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                        <i data-lucide="plus" class="w-4 h-4"></i> Item
+                    </button>
+                    <button type="button" onclick="refreshInventory()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i> Refresh
+                    </button>
+                </div>
+            </header>
+
+            <section id="overview-view" class="view-panel flex-1 overflow-y-auto p-6 space-y-5">
+                <div class="grid grid-cols-5 gap-4">
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Stock Value</p>
+                        <h3 id="metric-stock-value" class="text-2xl font-black text-gray-900 mt-1">0 Br</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Active SKUs</p>
+                        <h3 id="metric-skus" class="text-2xl font-black text-gray-900 mt-1">0</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Low Stock</p>
+                        <h3 id="metric-low" class="text-2xl font-black text-amber-600 mt-1">0</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Critical</p>
+                        <h3 id="metric-critical" class="text-2xl font-black text-red-600 mt-1">0</h3>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg p-4">
+                        <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Recipe Cover</p>
+                        <h3 id="metric-recipes" class="text-2xl font-black text-geziTeal mt-1">0%</h3>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-[1.05fr_0.95fr] gap-5">
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                            <h3 class="font-black text-gray-900">Reorder Queue</h3>
+                            <span class="text-xs font-bold text-gray-400">Priority first</span>
+                        </div>
+                        <div id="low-stock-list" class="divide-y divide-gray-100"></div>
+                    </div>
+
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                            <h3 class="font-black text-gray-900">Recent Movements</h3>
+                            <button type="button" onclick="switchView('ledger')" class="text-xs font-black text-geziTeal">View all</button>
+                        </div>
+                        <div id="recent-movements-list" class="divide-y divide-gray-100"></div>
+                    </div>
+                </div>
+
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <h3 class="font-black text-gray-900">Menu Cost Intelligence</h3>
+                        <span id="avg-recipe-cost" class="text-xs font-bold text-gray-400">0 Br avg cost</span>
+                    </div>
+                    <div id="recipe-summary-list" class="divide-y divide-gray-100"></div>
+                </div>
+            </section>
+
+            <section id="stock-view" class="view-panel hidden flex-1 overflow-y-auto p-6 space-y-4">
+                <div class="bg-white border border-gray-200 rounded-lg p-4 flex items-center gap-3">
+                    <div class="relative flex-1">
+                        <i data-lucide="search" class="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input id="stock-search" oninput="renderStockTable()" class="w-full bg-slate-50 border border-gray-200 rounded-lg pl-9 pr-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" placeholder="Search items, suppliers, categories">
+                    </div>
+                    <select id="stock-status-filter" onchange="renderStockTable()" class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                        <option value="all">All status</option>
+                        <option value="critical">Critical</option>
+                        <option value="low">Low</option>
+                        <option value="healthy">Healthy</option>
+                    </select>
+                </div>
+
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div id="stock-table" class="divide-y divide-gray-100"></div>
+                </div>
+            </section>
+
+            <section id="recipes-view" class="view-panel hidden flex-1 overflow-y-auto p-6">
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <div>
+                            <h3 class="font-black text-gray-900">Recipe Sync</h3>
+                            <p class="text-xs text-gray-400 mt-0.5">Every POS order consumes the ingredients mapped here.</p>
+                        </div>
+                        <span class="text-xs font-bold text-gray-400">Read-only cost view</span>
+                    </div>
+                    <div id="recipe-table" class="divide-y divide-gray-100"></div>
+                </div>
+            </section>
+
+            <section id="ledger-view" class="view-panel hidden flex-1 overflow-y-auto p-6">
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                        <h3 class="font-black text-gray-900">Inventory Ledger</h3>
+                        <span class="text-xs font-bold text-gray-400">Latest 200 movements</span>
+                    </div>
+                    <div id="movement-table" class="divide-y divide-gray-100"></div>
+                </div>
+            </section>
+
+            <section id="warehouse-view" class="view-panel hidden flex-1 overflow-y-auto p-6 space-y-5">
+                <div class="grid grid-cols-[1fr_1fr] gap-5">
+                    <form onsubmit="saveTransfer(event)" class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100">
+                            <h3 class="font-black text-gray-900">Transfer Stock</h3>
+                        </div>
+                        <div class="p-5 grid grid-cols-2 gap-3">
+                            <label class="space-y-1">
+                                <span class="text-xs font-bold text-gray-500">Item</span>
+                                <select id="transfer-item" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal"></select>
+                            </label>
+                            <label class="space-y-1">
+                                <span class="text-xs font-bold text-gray-500">Quantity</span>
+                                <input id="transfer-qty" type="number" min="0.001" step="0.001" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                            </label>
+                            <label class="space-y-1">
+                                <span class="text-xs font-bold text-gray-500">From</span>
+                                <select id="transfer-from" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal"></select>
+                            </label>
+                            <label class="space-y-1">
+                                <span class="text-xs font-bold text-gray-500">To</span>
+                                <select id="transfer-to" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal"></select>
+                            </label>
+                            <label class="space-y-1 col-span-2">
+                                <span class="text-xs font-bold text-gray-500">Reference</span>
+                                <input id="transfer-reference" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="warehouse-transfer">
+                            </label>
+                            <button type="submit" class="col-span-2 bg-geziTeal hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center justify-center gap-2">
+                                <i data-lucide="move-right" class="w-4 h-4"></i> Transfer
+                            </button>
+                        </div>
+                    </form>
+
+                    <form onsubmit="saveReservation(event)" class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100">
+                            <h3 class="font-black text-gray-900">Reserve Stock</h3>
+                        </div>
+                        <div class="p-5 grid grid-cols-2 gap-3">
+                            <label class="space-y-1">
+                                <span class="text-xs font-bold text-gray-500">Item</span>
+                                <select id="reservation-item" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal"></select>
+                            </label>
+                            <label class="space-y-1">
+                                <span class="text-xs font-bold text-gray-500">Quantity</span>
+                                <input id="reservation-qty" type="number" min="0.001" step="0.001" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                            </label>
+                            <label class="space-y-1">
+                                <span class="text-xs font-bold text-gray-500">Location</span>
+                                <select id="reservation-location" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal"></select>
+                            </label>
+                            <label class="space-y-1">
+                                <span class="text-xs font-bold text-gray-500">Reference</span>
+                                <input id="reservation-reference" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="prep-hold">
+                            </label>
+                            <button type="submit" class="col-span-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center justify-center gap-2">
+                                <i data-lucide="lock-keyhole" class="w-4 h-4"></i> Reserve
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="grid grid-cols-[1fr_1fr] gap-5">
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100"><h3 class="font-black text-gray-900">Stock By Location</h3></div>
+                        <div id="quant-table" class="divide-y divide-gray-100"></div>
+                    </div>
+                    <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                        <div class="px-5 py-4 border-b border-gray-100"><h3 class="font-black text-gray-900">Reservations</h3></div>
+                        <div id="reservation-table" class="divide-y divide-gray-100"></div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <div id="item-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 px-4 py-6 flex items-center justify-center backdrop-blur-sm">
+        <form id="item-form" onsubmit="saveItem(event)" class="w-full max-w-3xl max-h-[92vh] overflow-hidden bg-white rounded-xl shadow-2xl border border-white/20 flex flex-col">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <p id="item-editor-kicker" class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">New item</p>
+                    <h3 id="item-editor-title" class="text-xl font-black text-gray-950 mt-1">Inventory Item</h3>
+                </div>
+                <button type="button" onclick="closeItemEditor()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close inventory editor">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 bg-slate-50">
+                <div class="bg-white border border-gray-200 rounded-lg p-4 grid grid-cols-2 gap-4">
+                    <input id="item-editor-mode" type="hidden" value="create">
+                    <label class="space-y-1 col-span-2">
+                        <span class="text-xs font-bold text-gray-500">Item Name</span>
+                        <input id="item-name" name="name" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="Roma Tomatoes">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Item ID</span>
+                        <input id="item-id" name="id" required pattern="[a-z0-9][a-z0-9-]*" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="roma-tomatoes">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Category</span>
+                        <input id="item-category" name="category" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="Produce">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Unit</span>
+                        <input id="item-unit" name="unit" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="kg">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Opening Quantity</span>
+                        <input id="item-quantity" name="quantity_on_hand" type="number" min="0" step="0.001" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Par Level</span>
+                        <input id="item-par" name="par_level" type="number" min="0" step="0.001" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Reorder Point</span>
+                        <input id="item-reorder-point" name="reorder_point" type="number" min="0" step="0.001" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Reorder Qty</span>
+                        <input id="item-reorder-qty" name="reorder_qty" type="number" min="0" step="0.001" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Unit Cost</span>
+                        <input id="item-unit-cost" name="unit_cost" type="number" min="0" step="0.01" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Supplier</span>
+                        <input id="item-supplier" name="supplier" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                    </label>
+                    <label class="space-y-1">
+                        <span class="text-xs font-bold text-gray-500">Storage Location</span>
+                        <input id="item-location" name="storage_location" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
+                    </label>
+                    <label class="bg-slate-50 border border-gray-200 rounded-lg px-3 py-2.5 flex items-center gap-3 self-end">
+                        <input id="item-active" name="is_active" type="checkbox" checked class="w-4 h-4 accent-teal-700">
+                        <span class="text-sm font-black text-gray-700">Active</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="px-5 py-4 bg-white border-t border-gray-100 flex items-center justify-between">
+                <p id="item-editor-error" class="text-xs font-bold text-red-500"></p>
+                <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2">
+                    <i data-lucide="save" class="w-4 h-4"></i> Save Item
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <div id="adjust-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 px-4 py-6 flex items-center justify-center backdrop-blur-sm">
+        <form id="adjust-form" onsubmit="saveAdjustment(event)" class="w-full max-w-md bg-white rounded-xl shadow-2xl border border-white/20">
+            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+                <div>
+                    <p class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">Stock count</p>
+                    <h3 id="adjust-title" class="text-xl font-black text-gray-950 mt-1">Adjust Item</h3>
+                </div>
+                <button type="button" onclick="closeAdjustment()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close adjustment">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4">
+                <input id="adjust-item-id" type="hidden">
+                <label class="space-y-1 block">
+                    <span class="text-xs font-bold text-gray-500">Quantity Delta</span>
+                    <input id="adjust-delta" type="number" step="0.001" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" placeholder="-2.5 or 12">
+                </label>
+                <label class="space-y-1 block">
+                    <span class="text-xs font-bold text-gray-500">Reason</span>
+                    <input id="adjust-reason" required class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal" value="Cycle count">
+                </label>
+                <p id="adjust-error" class="text-xs font-bold text-red-500"></p>
+            </div>
+            <div class="px-5 py-4 border-t border-gray-100 flex justify-end">
+                <button type="submit" class="bg-geziTeal hover:bg-teal-700 text-white px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2">
+                    <i data-lucide="check" class="w-4 h-4"></i> Apply
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <script>
+        const TENANT_ID = "tenant_001";
+        const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
+        const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
+        const API_BASE = window.GEZI_API_BASE || (window.location.port === "8000" ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
+        let reportData = null;
+        let inventoryItems = [];
+        let movements = [];
+        let locations = [];
+        let quants = [];
+        let reservations = [];
+        let activeItemId = null;
+
+        window.onload = async function() {
+            const session = await MokaAuth.requireAuth();
+            if (!session) return;
+            lucide.createIcons();
+            document.querySelectorAll('.view-tab').forEach(tab => {
+                tab.addEventListener('click', () => switchView(tab.dataset.view));
+            });
+            document.getElementById('item-name').addEventListener('input', event => {
+                if (document.getElementById('item-editor-mode').value === 'create') {
+                    document.getElementById('item-id').value = slugify(event.target.value);
+                }
+            });
+            refreshInventory();
+        };
+
+        function escapeHtml(value) {
+            return String(value ?? "")
+                .replaceAll('&', '&amp;')
+                .replaceAll('<', '&lt;')
+                .replaceAll('>', '&gt;')
+                .replaceAll('"', '&quot;')
+                .replaceAll("'", '&#039;');
+        }
+
+        function money(value) {
+            return `${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} Br`;
+        }
+
+        function qty(value) {
+            return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 3 });
+        }
+
+        function slugify(value) {
+            const slug = String(value || "")
+                .toLowerCase()
+                .trim()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-+|-+$/g, '');
+            return slug || `item-${Date.now()}`;
+        }
+
+        async function apiFetch(path, options = {}) {
+            const response = await fetch(`${API_BASE}${path}`, {
+                headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+                ...options
+            });
+            if (!response.ok) {
+                const text = await response.text();
+                throw new Error(text || `Request failed: ${response.status}`);
+            }
+            return response.json();
+        }
+
+        function setSyncStatus(message, isError = false) {
+            const status = document.getElementById('sync-status');
+            status.innerText = message;
+            status.className = `text-xs font-bold ${isError ? 'text-red-500' : 'text-gray-400'}`;
+        }
+
+        function switchView(viewName) {
+            const titles = {
+                overview: ["Inventory Overview", "Live stock value, reorder risks, and POS recipe consumption."],
+                stock: ["Stock Items", "Count, cost, supplier, storage, and reorder controls."],
+                recipes: ["Menu Recipes", "Ingredient coverage and cost synced to menu sales."],
+                ledger: ["Inventory Ledger", "Auditable stock movements from POS and manual counts."],
+                warehouse: ["Warehouse Operations", "Internal stock transfers, availability, and reservations."]
+            };
+
+            document.getElementById('page-title').innerText = titles[viewName][0];
+            document.getElementById('page-subtitle').innerText = titles[viewName][1];
+            document.querySelectorAll('.view-panel').forEach(panel => panel.classList.add('hidden'));
+            document.getElementById(`${viewName}-view`).classList.remove('hidden');
+            document.querySelectorAll('.view-tab').forEach(tab => {
+                tab.className = tab.dataset.view === viewName
+                    ? "view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold bg-geziTeal-soft text-geziTeal"
+                    : "view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800";
+            });
+            lucide.createIcons();
+        }
+
+        async function refreshInventory() {
+            setSyncStatus("Syncing...");
+            try {
+                const [reportPayload, movementPayload, locationPayload, quantPayload, reservationPayload] = await Promise.all([
+                    apiFetch(`/api/inventory/${TENANT_ID}/report`),
+                    apiFetch(`/api/inventory/${TENANT_ID}/movements?limit=200`),
+                    apiFetch(`/api/inventory/${TENANT_ID}/locations`),
+                    apiFetch(`/api/inventory/${TENANT_ID}/quants`),
+                    apiFetch(`/api/inventory/${TENANT_ID}/reservations?active_only=false`)
+                ]);
+                reportData = reportPayload;
+                inventoryItems = reportPayload.items || [];
+                movements = movementPayload.movements || [];
+                locations = locationPayload.locations || [];
+                quants = quantPayload.quants || [];
+                reservations = reservationPayload.reservations || [];
+                renderAll();
+                setSyncStatus("Synced");
+            } catch (err) {
+                console.error("Inventory refresh failed:", err);
+                setSyncStatus("Sync failed", true);
+            }
+        }
+
+        function renderAll() {
+            renderMetrics();
+            renderLowStock();
+            renderRecentMovements();
+            renderRecipeSummary();
+            renderStockTable();
+            renderRecipeTable();
+            renderMovementTable();
+            renderWarehouse();
+            lucide.createIcons();
+        }
+
+        function statusBadge(item) {
+            const styles = {
+                critical: "bg-red-50 text-red-700 border-red-100",
+                low: "bg-amber-50 text-amber-700 border-amber-100",
+                healthy: "bg-emerald-50 text-emerald-700 border-emerald-100"
+            };
+            return `<span class="px-2 py-1 rounded-md border text-[10px] font-black uppercase ${styles[item.status] || styles.healthy}">${escapeHtml(item.status)}</span>`;
+        }
+
+        function renderMetrics() {
+            const summary = reportData?.summary || {};
+            document.getElementById('metric-stock-value').innerText = money(summary.stock_value);
+            document.getElementById('metric-skus').innerText = summary.sku_count || 0;
+            document.getElementById('metric-low').innerText = summary.low_stock_count || 0;
+            document.getElementById('metric-critical').innerText = summary.critical_count || 0;
+            document.getElementById('metric-recipes').innerText = `${summary.recipe_coverage || 0}%`;
+            document.getElementById('avg-recipe-cost').innerText = `${money(summary.average_recipe_cost)} avg cost`;
+        }
+
+        function renderLowStock() {
+            const list = document.getElementById('low-stock-list');
+            const lowStock = reportData?.low_stock || [];
+            if (!lowStock.length) {
+                list.innerHTML = `<div class="py-12 text-center text-sm font-semibold text-gray-400">No low-stock items right now.</div>`;
+                return;
+            }
+
+            list.innerHTML = lowStock.map(item => `
+                <div class="px-5 py-4 flex items-center justify-between gap-4">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <h4 class="font-black text-gray-900 truncate">${escapeHtml(item.name)}</h4>
+                            ${statusBadge(item)}
+                        </div>
+                        <p class="text-xs font-semibold text-gray-400 mt-1">${escapeHtml(item.supplier || 'No supplier')} · reorder ${qty(item.reorder_qty)} ${escapeHtml(item.unit)}</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <p class="text-sm font-black text-gray-900">${qty(item.quantity_on_hand)} ${escapeHtml(item.unit)}</p>
+                        <p class="text-xs font-bold text-gray-400">point ${qty(item.reorder_point)}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderRecentMovements() {
+            const list = document.getElementById('recent-movements-list');
+            const recent = (reportData?.movements || []).slice(0, 8);
+            if (!recent.length) {
+                list.innerHTML = `<div class="py-12 text-center text-sm font-semibold text-gray-400">No stock movements yet.</div>`;
+                return;
+            }
+            list.innerHTML = recent.map(renderMovementRow).join('');
+        }
+
+        function renderMovementRow(movement) {
+            const isPositive = Number(movement.quantity_delta) >= 0;
+            return `
+                <div class="px-5 py-3 flex items-center justify-between gap-4">
+                    <div class="min-w-0">
+                        <p class="font-black text-gray-800 truncate">${escapeHtml(movement.item_name)}</p>
+                        <p class="text-xs font-semibold text-gray-400 truncate">${escapeHtml(movement.reason)} · ${escapeHtml(movement.reference || 'manual')}</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <p class="text-sm font-black ${isPositive ? 'text-emerald-600' : 'text-red-600'}">${isPositive ? '+' : ''}${qty(movement.quantity_delta)}</p>
+                        <p class="text-xs font-bold text-gray-400">${qty(movement.balance_after)} bal</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderRecipeSummary() {
+            const list = document.getElementById('recipe-summary-list');
+            const recipes = (reportData?.recipes || []).slice(0, 6);
+            if (!recipes.length) {
+                list.innerHTML = `<div class="py-12 text-center text-sm font-semibold text-gray-400">No menu recipes configured.</div>`;
+                return;
+            }
+            list.innerHTML = recipes.map(recipe => `
+                <div class="px-5 py-3 grid grid-cols-[1fr_120px_120px_120px] gap-4 items-center">
+                    <div class="min-w-0">
+                        <p class="font-black text-gray-800 truncate">${escapeHtml(recipe.product_name)}</p>
+                        <p class="text-xs font-bold text-gray-400">${recipe.ingredients} ingredient${recipe.ingredients === 1 ? '' : 's'}</p>
+                    </div>
+                    <p class="text-sm font-black text-gray-700">${money(recipe.recipe_cost)}</p>
+                    <p class="text-sm font-black ${Number(recipe.margin) >= 0 ? 'text-emerald-600' : 'text-red-600'}">${money(recipe.margin)}</p>
+                    <span class="text-xs font-black ${recipe.has_recipe ? 'text-geziTeal' : 'text-amber-600'}">${recipe.has_recipe ? 'Mapped' : 'Missing'}</span>
+                </div>
+            `).join('');
+        }
+
+        function renderStockTable() {
+            const table = document.getElementById('stock-table');
+            const search = document.getElementById('stock-search')?.value?.toLowerCase() || "";
+            const statusFilter = document.getElementById('stock-status-filter')?.value || "all";
+            const filtered = inventoryItems.filter(item => {
+                const haystack = `${item.name} ${item.category} ${item.supplier} ${item.storage_location}`.toLowerCase();
+                return haystack.includes(search) && (statusFilter === 'all' || item.status === statusFilter);
+            });
+
+            if (!filtered.length) {
+                table.innerHTML = `<div class="py-12 text-center text-sm font-semibold text-gray-400">No inventory items match the current filter.</div>`;
+                return;
+            }
+
+            table.innerHTML = filtered.map(item => `
+                <div class="px-5 py-4 grid grid-cols-[1.1fr_0.7fr_0.7fr_0.7fr_0.8fr_auto] gap-4 items-center hover:bg-slate-50 transition">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <h4 class="font-black text-gray-900 truncate">${escapeHtml(item.name)}</h4>
+                            ${statusBadge(item)}
+                        </div>
+                        <p class="text-xs font-bold text-gray-400 mt-1">${escapeHtml(item.category)} · ${escapeHtml(item.id)}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-gray-400">On hand</p>
+                        <p class="text-sm font-black text-gray-900">${qty(item.quantity_on_hand)} ${escapeHtml(item.unit)}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-gray-400">Par / Point</p>
+                        <p class="text-sm font-black text-gray-900">${qty(item.par_level)} / ${qty(item.reorder_point)}</p>
+                    </div>
+                    <div>
+                        <p class="text-xs font-bold text-gray-400">Value</p>
+                        <p class="text-sm font-black text-geziTeal">${money(item.stock_value)}</p>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-gray-400">Supplier</p>
+                        <p class="text-sm font-black text-gray-700 truncate">${escapeHtml(item.supplier || 'None')}</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="openAdjustment('${escapeHtml(item.id)}')" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-geziTeal hover:bg-white flex items-center justify-center" aria-label="Adjust ${escapeHtml(item.name)}">
+                            <i data-lucide="plus-minus" class="w-4 h-4"></i>
+                        </button>
+                        <button type="button" onclick="openItemEditor('${escapeHtml(item.id)}')" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-geziTeal hover:bg-white flex items-center justify-center" aria-label="Edit ${escapeHtml(item.name)}">
+                            <i data-lucide="pencil" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        function renderRecipeTable() {
+            const table = document.getElementById('recipe-table');
+            const recipes = reportData?.recipes || [];
+            if (!recipes.length) {
+                table.innerHTML = `<div class="py-12 text-center text-sm font-semibold text-gray-400">No menu recipes configured.</div>`;
+                return;
+            }
+            table.innerHTML = recipes.map(recipe => `
+                <div class="px-5 py-4 grid grid-cols-[1fr_130px_130px_130px_110px] gap-4 items-center hover:bg-slate-50 transition">
+                    <div class="min-w-0">
+                        <p class="font-black text-gray-900 truncate">${escapeHtml(recipe.product_name)}</p>
+                        <p class="text-xs font-bold text-gray-400">${escapeHtml(recipe.product_id)}</p>
+                    </div>
+                    <p class="text-sm font-black text-gray-700">${recipe.ingredients} ingredient${recipe.ingredients === 1 ? '' : 's'}</p>
+                    <p class="text-sm font-black text-geziTeal">${money(recipe.recipe_cost)}</p>
+                    <p class="text-sm font-black ${Number(recipe.margin) >= 0 ? 'text-emerald-600' : 'text-red-600'}">${money(recipe.margin)}</p>
+                    <span class="text-xs font-black ${recipe.has_recipe ? 'text-geziTeal' : 'text-amber-600'}">${recipe.has_recipe ? 'Mapped' : 'Missing'}</span>
+                </div>
+            `).join('');
+        }
+
+        function renderMovementTable() {
+            const table = document.getElementById('movement-table');
+            if (!movements.length) {
+                table.innerHTML = `<div class="py-12 text-center text-sm font-semibold text-gray-400">No movements recorded.</div>`;
+                return;
+            }
+            table.innerHTML = movements.map(renderMovementRow).join('');
+        }
+
+        function renderWarehouse() {
+            renderWarehouseSelectors();
+            renderQuants();
+            renderReservations();
+        }
+
+        function renderWarehouseSelectors() {
+            const itemOptions = inventoryItems.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} (${escapeHtml(item.unit)})</option>`).join('');
+            const internalLocations = locations.filter(location => location.usage === 'internal');
+            const locationOptions = internalLocations.map(location => `<option value="${escapeHtml(location.id)}">${escapeHtml(location.name)}</option>`).join('');
+            ['transfer-item', 'reservation-item'].forEach(id => {
+                const element = document.getElementById(id);
+                if (element) element.innerHTML = itemOptions;
+            });
+            ['transfer-from', 'transfer-to', 'reservation-location'].forEach(id => {
+                const element = document.getElementById(id);
+                if (element) element.innerHTML = locationOptions;
+            });
+        }
+
+        function renderQuants() {
+            const table = document.getElementById('quant-table');
+            if (!table) return;
+            if (!quants.length) {
+                table.innerHTML = `<div class="py-12 text-center text-sm font-semibold text-gray-400">No location balances yet.</div>`;
+                return;
+            }
+            table.innerHTML = quants.map(quant => {
+                const available = Number(quant.quantity || 0) - Number(quant.reserved_quantity || 0);
+                return `
+                    <div class="px-5 py-3 grid grid-cols-[1fr_120px_120px] gap-4 items-center">
+                        <div class="min-w-0">
+                            <p class="font-black text-gray-900 truncate">${escapeHtml(quant.item_name)}</p>
+                            <p class="text-xs font-bold text-gray-400">${escapeHtml(quant.location_name)} · ${escapeHtml(quant.location_usage)}</p>
+                        </div>
+                        <p class="text-sm font-black text-gray-800">${qty(quant.quantity)}</p>
+                        <p class="text-sm font-black ${available >= 0 ? 'text-geziTeal' : 'text-red-600'}">${qty(available)} avail</p>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderReservations() {
+            const table = document.getElementById('reservation-table');
+            if (!table) return;
+            if (!reservations.length) {
+                table.innerHTML = `<div class="py-12 text-center text-sm font-semibold text-gray-400">No reservations yet.</div>`;
+                return;
+            }
+            table.innerHTML = reservations.map(reservation => `
+                <div class="px-5 py-3 grid grid-cols-[1fr_100px_auto] gap-4 items-center">
+                    <div class="min-w-0">
+                        <p class="font-black text-gray-900 truncate">${escapeHtml(reservation.item_name)}</p>
+                        <p class="text-xs font-bold text-gray-400">${escapeHtml(reservation.location_name)} · ${escapeHtml(reservation.reference || 'no reference')}</p>
+                    </div>
+                    <span class="text-xs font-black px-2 py-1 rounded-md ${reservation.status === 'active' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}">${escapeHtml(reservation.status)}</span>
+                    ${reservation.status === 'active' ? `<button type="button" onclick="releaseReservation(${Number(reservation.id)})" class="bg-white border border-gray-200 hover:bg-slate-50 text-gray-700 px-3 py-2 rounded-lg text-xs font-black">Release</button>` : `<span class="text-sm font-black text-gray-700">${qty(reservation.quantity)}</span>`}
+                </div>
+            `).join('');
+        }
+
+        async function saveTransfer(event) {
+            event.preventDefault();
+            const payload = {
+                source_location_id: document.getElementById('transfer-from').value,
+                destination_location_id: document.getElementById('transfer-to').value,
+                reason: "Internal transfer",
+                reference: document.getElementById('transfer-reference').value.trim() || "warehouse-transfer",
+                lines: [{
+                    item_id: document.getElementById('transfer-item').value,
+                    quantity: Number(document.getElementById('transfer-qty').value)
+                }]
+            };
+            if (payload.source_location_id === payload.destination_location_id) {
+                setSyncStatus("Choose two locations", true);
+                return;
+            }
+            setSyncStatus("Transferring...");
+            try {
+                await apiFetch(`/api/inventory/${TENANT_ID}/transfers`, { method: 'POST', body: JSON.stringify(payload) });
+                event.currentTarget.reset();
+                await refreshInventory();
+                setSyncStatus("Transfer posted");
+            } catch (err) {
+                console.error("Transfer failed:", err);
+                setSyncStatus("Transfer failed", true);
+            }
+        }
+
+        async function saveReservation(event) {
+            event.preventDefault();
+            const payload = {
+                item_id: document.getElementById('reservation-item').value,
+                quantity: Number(document.getElementById('reservation-qty').value),
+                source_location_id: document.getElementById('reservation-location').value,
+                reference: document.getElementById('reservation-reference').value.trim() || "reservation"
+            };
+            setSyncStatus("Reserving...");
+            try {
+                await apiFetch(`/api/inventory/${TENANT_ID}/reservations`, { method: 'POST', body: JSON.stringify(payload) });
+                event.currentTarget.reset();
+                await refreshInventory();
+                setSyncStatus("Stock reserved");
+            } catch (err) {
+                console.error("Reservation failed:", err);
+                setSyncStatus("Reservation failed", true);
+            }
+        }
+
+        async function releaseReservation(reservationId) {
+            setSyncStatus("Releasing...");
+            try {
+                await apiFetch(`/api/inventory/${TENANT_ID}/reservations/${reservationId}/release`, { method: 'POST' });
+                await refreshInventory();
+                setSyncStatus("Reservation released");
+            } catch (err) {
+                console.error("Release failed:", err);
+                setSyncStatus("Release failed", true);
+            }
+        }
+
+        function openItemEditor(itemId = null) {
+            activeItemId = itemId;
+            const item = itemId ? inventoryItems.find(entry => entry.id === itemId) : null;
+            const isEdit = Boolean(item);
+            const form = document.getElementById('item-form');
+            form.reset();
+            document.getElementById('item-editor-error').innerText = "";
+            document.getElementById('item-editor-mode').value = isEdit ? 'edit' : 'create';
+            document.getElementById('item-editor-kicker').innerText = isEdit ? 'Edit item' : 'New item';
+            document.getElementById('item-editor-title').innerText = isEdit ? item.name : 'Inventory Item';
+            document.getElementById('item-id').value = item?.id || "";
+            document.getElementById('item-id').readOnly = isEdit;
+            document.getElementById('item-id').classList.toggle('text-gray-400', isEdit);
+            document.getElementById('item-name').value = item?.name || "";
+            document.getElementById('item-category').value = item?.category || "";
+            document.getElementById('item-unit').value = item?.unit || "";
+            document.getElementById('item-quantity').value = item ? item.quantity_on_hand : 0;
+            document.getElementById('item-quantity').readOnly = isEdit;
+            document.getElementById('item-quantity').classList.toggle('text-gray-400', isEdit);
+            document.getElementById('item-par').value = item?.par_level ?? 0;
+            document.getElementById('item-reorder-point').value = item?.reorder_point ?? 0;
+            document.getElementById('item-reorder-qty').value = item?.reorder_qty ?? 0;
+            document.getElementById('item-unit-cost').value = item?.unit_cost ?? 0;
+            document.getElementById('item-supplier').value = item?.supplier || "";
+            document.getElementById('item-location').value = item?.storage_location || "";
+            document.getElementById('item-active').checked = item ? Boolean(item.is_active) : true;
+            document.getElementById('item-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('item-name').focus(), 60);
+            lucide.createIcons();
+        }
+
+        function closeItemEditor() {
+            document.getElementById('item-modal').classList.add('hidden');
+            activeItemId = null;
+        }
+
+        async function saveItem(event) {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const mode = document.getElementById('item-editor-mode').value;
+            const itemId = document.getElementById('item-id').value.trim();
+            const payload = {
+                id: itemId,
+                name: form.elements.name.value.trim(),
+                category: form.elements.category.value.trim(),
+                unit: form.elements.unit.value.trim(),
+                quantity_on_hand: Number(form.elements.quantity_on_hand.value),
+                par_level: Number(form.elements.par_level.value),
+                reorder_point: Number(form.elements.reorder_point.value),
+                reorder_qty: Number(form.elements.reorder_qty.value),
+                unit_cost: Number(form.elements.unit_cost.value),
+                supplier: form.elements.supplier.value.trim(),
+                storage_location: form.elements.storage_location.value.trim(),
+                is_active: form.elements.is_active.checked
+            };
+
+            setSyncStatus("Saving...");
+            try {
+                if (mode === 'create') {
+                    await apiFetch(`/api/inventory/${TENANT_ID}`, {
+                        method: 'POST',
+                        body: JSON.stringify(payload)
+                    });
+                } else {
+                    const { id, quantity_on_hand, ...updatePayload } = payload;
+                    await apiFetch(`/api/inventory/${TENANT_ID}/${encodeURIComponent(activeItemId)}`, {
+                        method: 'PATCH',
+                        body: JSON.stringify(updatePayload)
+                    });
+                }
+                closeItemEditor();
+                await refreshInventory();
+                setSyncStatus(mode === 'create' ? "Item added" : "Item saved");
+            } catch (err) {
+                console.error("Inventory item save failed:", err);
+                document.getElementById('item-editor-error').innerText = "Inventory item could not be saved.";
+                setSyncStatus("Save failed", true);
+            }
+        }
+
+        function openAdjustment(itemId) {
+            const item = inventoryItems.find(entry => entry.id === itemId);
+            if (!item) return;
+            document.getElementById('adjust-item-id').value = itemId;
+            document.getElementById('adjust-title').innerText = item.name;
+            document.getElementById('adjust-delta').value = "";
+            document.getElementById('adjust-reason').value = "Cycle count";
+            document.getElementById('adjust-error').innerText = "";
+            document.getElementById('adjust-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('adjust-delta').focus(), 60);
+            lucide.createIcons();
+        }
+
+        function closeAdjustment() {
+            document.getElementById('adjust-modal').classList.add('hidden');
+        }
+
+        async function saveAdjustment(event) {
+            event.preventDefault();
+            const payload = {
+                item_id: document.getElementById('adjust-item-id').value,
+                quantity_delta: Number(document.getElementById('adjust-delta').value),
+                reason: document.getElementById('adjust-reason').value.trim(),
+                reference: "inventory-app"
+            };
+            setSyncStatus("Adjusting...");
+            try {
+                await apiFetch(`/api/inventory/${TENANT_ID}/adjustments`, {
+                    method: 'POST',
+                    body: JSON.stringify(payload)
+                });
+                closeAdjustment();
+                await refreshInventory();
+                setSyncStatus("Stock adjusted");
+            } catch (err) {
+                console.error("Inventory adjustment failed:", err);
+                document.getElementById('adjust-error').innerText = "Adjustment could not be applied.";
+                setSyncStatus("Adjustment failed", true);
+            }
+        }
+    </script>
+</body>
+</html>

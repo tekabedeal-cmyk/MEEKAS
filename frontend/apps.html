@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOKA GRAND - Apps</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .bg-geziTeal { background-color: #5c2e13; }
+        .text-geziTeal { color: #5c2e13; }
+        .border-geziTeal { border-color: #5c2e13; }
+        .app-tile {
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
+            background:
+                linear-gradient(145deg, rgba(255,255,255,0.58), rgba(248,250,252,0.36)),
+                var(--tile-wash);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255,255,255,0.62);
+            backdrop-filter: blur(8px);
+        }
+        .app-tile::before,
+        .app-tile::after {
+            content: "";
+            position: absolute;
+            z-index: -1;
+            pointer-events: none;
+        }
+        .app-tile::before {
+            width: 104px;
+            height: 104px;
+            right: -36px;
+            top: -40px;
+            border-radius: 24px;
+            background: linear-gradient(135deg, var(--tile-strong), transparent 72%);
+            border: 1px solid rgba(255,255,255,.36);
+            opacity: .34;
+            transform: rotate(18deg);
+        }
+        .app-tile::after {
+            width: 68px;
+            height: 68px;
+            left: -22px;
+            bottom: -28px;
+            border-radius: 18px;
+            background:
+                linear-gradient(135deg, rgba(255,255,255,.26), rgba(255,255,255,0)),
+                var(--tile-accent);
+            opacity: .24;
+            transform: rotate(-14deg);
+        }
+        .app-tile:hover { box-shadow: 0 18px 40px rgba(15, 23, 42, 0.12); transform: translateY(-2px); }
+        .app-tile > div,
+        .app-tile > span { position: relative; z-index: 1; }
+        .app-icon-box { background-color: rgba(255,255,255,.42); border: 1px solid rgba(255,255,255,.52); }
+        .tone-pos { --tile-wash: linear-gradient(135deg, rgba(255,243,216,.54), rgba(255,252,246,.2)); --tile-strong: rgba(92,46,19,.34); --tile-accent: rgba(215,166,74,.28); }
+        .tone-kds { --tile-wash: linear-gradient(135deg, rgba(255,247,237,.5), rgba(255,252,246,.2)); --tile-strong: rgba(169,101,36,.34); --tile-accent: rgba(215,166,74,.24); }
+        .tone-dashboard { --tile-wash: linear-gradient(135deg, rgba(240,253,245,.34), rgba(255,252,246,.2)); --tile-strong: rgba(64,112,84,.24); --tile-accent: rgba(92,46,19,.16); }
+        .tone-menu { --tile-wash: linear-gradient(135deg, rgba(255,243,216,.42), rgba(255,252,246,.2)); --tile-strong: rgba(215,166,74,.32); --tile-accent: rgba(169,101,36,.2); }
+        .tone-inventory { --tile-wash: linear-gradient(135deg, rgba(240,249,255,.34), rgba(255,252,246,.2)); --tile-strong: rgba(79,115,132,.22); --tile-accent: rgba(92,46,19,.16); }
+        .tone-employees { --tile-wash: linear-gradient(135deg, rgba(250,245,255,.34), rgba(255,252,246,.2)); --tile-strong: rgba(111,83,128,.2); --tile-accent: rgba(169,101,36,.16); }
+        .tone-accounting { --tile-wash: linear-gradient(135deg, rgba(247,254,231,.32), rgba(255,252,246,.2)); --tile-strong: rgba(101,123,56,.22); --tile-accent: rgba(215,166,74,.2); }
+        .tone-customers { --tile-wash: linear-gradient(135deg, rgba(253,242,248,.32), rgba(255,252,246,.2)); --tile-strong: rgba(151,83,96,.2); --tile-accent: rgba(92,46,19,.15); }
+        .tone-suppliers { --tile-wash: linear-gradient(135deg, rgba(236,254,255,.34), rgba(255,252,246,.2)); --tile-strong: rgba(79,115,132,.22); --tile-accent: rgba(169,101,36,.18); }
+        .tone-purchasing { --tile-wash: linear-gradient(135deg, rgba(238,242,255,.32), rgba(255,252,246,.2)); --tile-strong: rgba(92,87,137,.2); --tile-accent: rgba(215,166,74,.18); }
+        .tone-reports { --tile-wash: linear-gradient(135deg, rgba(255,241,242,.32), rgba(255,252,246,.2)); --tile-strong: rgba(148,73,62,.2); --tile-accent: rgba(92,46,19,.16); }
+        .tone-settings { --tile-wash: linear-gradient(135deg, rgba(248,250,252,.32), rgba(255,252,246,.2)); --tile-strong: rgba(71,85,105,.2); --tile-accent: rgba(215,166,74,.18); }
+        .tone-pos .app-icon-box { color: #5c2e13; }
+        .tone-kds .app-icon-box { color: #a96524; }
+        .tone-dashboard .app-icon-box { color: #407054; }
+        .tone-menu .app-icon-box { color: #8b4a19; }
+        .tone-inventory .app-icon-box { color: #4f7384; }
+        .tone-employees .app-icon-box { color: #6f5380; }
+        .tone-accounting .app-icon-box { color: #657b38; }
+        .tone-customers .app-icon-box { color: #975360; }
+        .tone-suppliers .app-icon-box { color: #4f7384; }
+        .tone-purchasing .app-icon-box { color: #5c5789; }
+        .tone-reports .app-icon-box { color: #94493e; }
+        .tone-settings .app-icon-box { color: #475569; }
+    </style>
+    <link rel="stylesheet" href="assets/moka-theme.css">
+    <script src="assets/auth.js"></script>
+</head>
+<body class="min-h-screen bg-slate-100 text-gray-900 font-sans lg:overflow-hidden">
+    <main class="min-h-screen lg:h-screen grid grid-cols-1 lg:grid-cols-[420px_1fr]">
+        <aside class="relative min-h-[430px] lg:min-h-0 bg-slate-950 text-white p-8 lg:p-10 flex flex-col overflow-hidden">
+            <div class="absolute inset-0 opacity-90">
+                <div class="absolute inset-0 bg-[radial-gradient(circle_at_24%_18%,rgba(215,166,74,0.38),transparent_30%),radial-gradient(circle_at_88%_16%,rgba(255,243,216,0.12),transparent_28%),linear-gradient(145deg,#1f1008_0%,#3b1d0f_58%,#5c2e13_100%)]"></div>
+            </div>
+
+            <div class="relative z-10 flex-1 flex flex-col">
+                <div class="my-auto py-10 text-center lg:text-left">
+                    <img src="assets/logo_mark_white.png" alt="MOKA GRAND" class="w-72 max-w-full h-auto object-contain mx-auto mb-10">
+                    <p class="text-xs font-black uppercase tracking-[0.28em] text-teal-200">MOKA GRAND</p>
+                    <h2 class="mt-4 text-4xl lg:text-5xl font-black tracking-tight leading-tight">Choose your workspace.</h2>
+                    <div class="mt-8 grid grid-cols-3 gap-3 max-w-xs">
+                        <div class="h-2 rounded-full bg-geziTeal"></div>
+                        <div class="h-2 rounded-full bg-[#a96524]"></div>
+                        <div class="h-2 rounded-full bg-amber-400"></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 text-xs font-bold">
+                    <div class="rounded-lg border border-white/10 bg-white/5 p-3">
+                        <p class="text-teal-100">Tenant</p>
+                        <p class="text-white mt-1">tenant_001</p>
+                    </div>
+                    <div class="rounded-lg border border-white/10 bg-white/5 p-3">
+                        <p class="text-teal-100">Status</p>
+                        <p class="text-white mt-1 flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Online</p>
+                    </div>
+                    <div class="col-span-2 rounded-lg border border-white/10 bg-white/5 p-3">
+                        <p class="text-teal-100">Signed in</p>
+                        <p id="signed-in-label" class="text-white mt-1 truncate">Checking session...</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <section class="min-h-screen lg:h-screen overflow-y-auto px-6 py-8 lg:px-10 lg:py-10">
+            <div class="max-w-5xl mx-auto">
+                <div class="flex items-center justify-between gap-4 mb-8">
+                    <div>
+                        <h2 class="text-2xl font-black text-gray-950">Apps</h2>
+                    </div>
+                    <div class="hidden sm:flex items-center gap-2 rounded-full bg-white border border-gray-200 px-3 py-1.5 text-xs font-black text-gray-500">
+                        <i data-lucide="grid-3x3" class="w-4 h-4 text-geziTeal"></i>
+                        Modules
+                    </div>
+                    <button type="button" onclick="MokaAuth.logout()" class="flex items-center gap-2 rounded-full bg-white border border-gray-200 px-3 py-1.5 text-xs font-black text-gray-500 hover:text-geziTeal">
+                        <i data-lucide="log-out" class="w-4 h-4 text-geziTeal"></i>
+                        Logout
+                    </button>
+                    <button type="button" onclick="openPasswordModal()" class="flex items-center gap-2 rounded-full bg-white border border-gray-200 px-3 py-1.5 text-xs font-black text-gray-500 hover:text-geziTeal">
+                        <i data-lucide="key-round" class="w-4 h-4 text-geziTeal"></i>
+                        Password
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-4 gap-4">
+                    <a href="pos.html" class="app-tile tone-pos border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="shopping-cart" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">POS</span>
+                    </a>
+
+                    <a href="kds.html" class="app-tile tone-kds border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="chef-hat" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">KDS</span>
+                    </a>
+
+                    <a href="dashboard.html" class="app-tile tone-dashboard border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="layout-dashboard" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Dashboard</span>
+                    </a>
+
+                    <a href="dashboard.html#menu" class="app-tile tone-menu border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="utensils" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Menu</span>
+                    </a>
+
+                    <a href="inventory.html" class="app-tile tone-inventory border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="boxes" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Inventory</span>
+                    </a>
+
+                    <a href="employees.html" class="app-tile tone-employees border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="users" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Employees</span>
+                    </a>
+
+                    <a href="erp.html?module=accounting" class="app-tile tone-accounting border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="calculator" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Accounting</span>
+                    </a>
+
+                    <a href="erp.html?module=customers" class="app-tile tone-customers border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="contact-round" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Customers</span>
+                    </a>
+
+                    <a href="erp.html?module=suppliers" class="app-tile tone-suppliers border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="truck" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Suppliers</span>
+                    </a>
+
+                    <a href="erp.html?module=purchasing" class="app-tile tone-purchasing border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="clipboard-list" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Purchasing</span>
+                    </a>
+
+                    <a href="erp.html?module=reports" class="app-tile tone-reports border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="chart-no-axes-combined" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Reports</span>
+                    </a>
+
+                    <a href="settings.html" class="app-tile tone-settings border border-gray-200 rounded-lg p-4 h-32 flex flex-col items-center justify-center gap-3 transition">
+                        <div class="app-icon-box w-12 h-12 rounded-xl flex items-center justify-center">
+                            <i data-lucide="settings" class="w-8 h-8"></i>
+                        </div>
+                        <span class="text-sm font-black">Settings</span>
+                    </a>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div id="password-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 px-4 py-6 backdrop-blur-sm items-center justify-center">
+        <form id="password-form" class="w-full max-w-md rounded-2xl border border-white/30 bg-white p-6 shadow-2xl">
+            <div class="flex items-center justify-between gap-4">
+                <div>
+                    <p class="text-xs font-black uppercase tracking-[0.22em] text-geziTeal">Account security</p>
+                    <h3 class="mt-1 text-2xl font-black text-gray-950">Change password</h3>
+                </div>
+                <button type="button" onclick="closePasswordModal()" class="grid h-10 w-10 place-items-center rounded-lg border border-gray-200 text-gray-500 hover:bg-slate-50" aria-label="Close password dialog">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="mt-6 space-y-4">
+                <label class="block">
+                    <span class="text-xs font-black uppercase tracking-wider text-gray-500">Current password</span>
+                    <input id="current-password" type="password" required class="mt-2 w-full rounded-xl border border-gray-200 bg-slate-50 px-4 py-3 text-sm font-bold outline-none focus:border-geziTeal">
+                </label>
+                <label class="block">
+                    <span class="text-xs font-black uppercase tracking-wider text-gray-500">New password</span>
+                    <input id="new-password" type="password" required minlength="6" class="mt-2 w-full rounded-xl border border-gray-200 bg-slate-50 px-4 py-3 text-sm font-bold outline-none focus:border-geziTeal">
+                </label>
+                <label class="block">
+                    <span class="text-xs font-black uppercase tracking-wider text-gray-500">Confirm new password</span>
+                    <input id="confirm-password" type="password" required minlength="6" class="mt-2 w-full rounded-xl border border-gray-200 bg-slate-50 px-4 py-3 text-sm font-bold outline-none focus:border-geziTeal">
+                </label>
+            </div>
+
+            <p id="password-status" class="mt-4 min-h-5 text-sm font-bold text-gray-500"></p>
+
+            <div class="mt-5 flex justify-end gap-3">
+                <button type="button" onclick="closePasswordModal()" class="rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-black text-gray-500 hover:bg-slate-50">Cancel</button>
+                <button id="password-submit" type="submit" class="rounded-xl bg-geziTeal px-4 py-3 text-sm font-black text-white hover:opacity-95">Save password</button>
+            </div>
+        </form>
+    </div>
+
+    <script>
+        window.onload = async function() {
+            const session = await MokaAuth.requireAuth();
+            if (!session) return;
+            document.getElementById("signed-in-label").innerText = MokaAuth.currentUserLabel();
+            lucide.createIcons();
+
+        };
+
+        function openPasswordModal() {
+            document.getElementById("password-form").reset();
+            document.getElementById("password-status").innerText = "";
+            document.getElementById("password-status").className = "mt-4 min-h-5 text-sm font-bold text-gray-500";
+            document.getElementById("password-modal").classList.remove("hidden");
+            document.getElementById("password-modal").classList.add("flex");
+            document.getElementById("current-password").focus();
+        }
+
+        function closePasswordModal() {
+            document.getElementById("password-modal").classList.add("hidden");
+            document.getElementById("password-modal").classList.remove("flex");
+        }
+
+        document.getElementById("password-form").addEventListener("submit", async function (event) {
+            event.preventDefault();
+            const currentPassword = document.getElementById("current-password").value;
+            const newPassword = document.getElementById("new-password").value;
+            const confirmPassword = document.getElementById("confirm-password").value;
+            const status = document.getElementById("password-status");
+            const submit = document.getElementById("password-submit");
+
+            if (newPassword !== confirmPassword) {
+                status.innerText = "New passwords do not match.";
+                status.className = "mt-4 min-h-5 text-sm font-bold text-red-600";
+                return;
+            }
+
+            submit.disabled = true;
+            status.innerText = "Updating password...";
+            status.className = "mt-4 min-h-5 text-sm font-bold text-gray-500";
+
+            try {
+                await MokaAuth.changePassword(currentPassword, newPassword);
+                status.innerText = "Password updated.";
+                status.className = "mt-4 min-h-5 text-sm font-bold text-emerald-600";
+                setTimeout(closePasswordModal, 700);
+            } catch (err) {
+                status.innerText = err.message.includes("401") ? "Current password is incorrect." : "Password could not be updated.";
+                status.className = "mt-4 min-h-5 text-sm font-bold text-red-600";
+            } finally {
+                submit.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>

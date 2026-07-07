@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOKA GRAND - Login</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="assets/moka-theme.css">
+    <script src="assets/auth.js"></script>
+    <style>
+        :root {
+            --intro-duration: 3200ms;
+        }
+
+        html, body {
+            min-height: 100%;
+            overflow-x: hidden;
+        }
+
+        body {
+            background:
+                radial-gradient(circle at 12% 18%, rgba(215, 166, 74, 0.24), transparent 30rem),
+                radial-gradient(circle at 82% 12%, rgba(255, 243, 216, 0.18), transparent 26rem),
+                linear-gradient(135deg, #1f1008 0%, #3b1d0f 48%, #5c2e13 100%) !important;
+        }
+
+        .login-stage {
+            min-height: 100vh;
+            position: relative;
+            isolation: isolate;
+            overflow: hidden;
+        }
+
+        .login-stage::before {
+            content: "";
+            position: absolute;
+            inset: -10%;
+            z-index: -3;
+            background:
+                linear-gradient(115deg, rgba(255, 243, 216, 0.06) 0 14%, transparent 14% 24%, rgba(215, 166, 74, 0.08) 24% 38%, transparent 38% 100%),
+                radial-gradient(circle at 62% 78%, rgba(169, 101, 36, 0.34), transparent 28rem);
+            transform: rotate(-4deg) scale(1.08);
+        }
+
+        .login-stage::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: -2;
+            opacity: .18;
+            background-image:
+                linear-gradient(rgba(255, 243, 216, .22) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 243, 216, .18) 1px, transparent 1px);
+            background-size: 52px 52px;
+            mask-image: radial-gradient(circle at center, black, transparent 72%);
+        }
+
+        .ambient-bean {
+            position: absolute;
+            width: clamp(90px, 13vw, 190px);
+            aspect-ratio: .72 / 1;
+            border-radius: 50%;
+            background:
+                linear-gradient(90deg, transparent 44%, rgba(255, 243, 216, .22) 47%, rgba(255, 243, 216, .08) 51%, transparent 55%),
+                linear-gradient(135deg, rgba(169, 101, 36, .78), rgba(59, 29, 15, .86));
+            box-shadow: inset -20px -18px 40px rgba(31, 16, 8, .44), 0 30px 80px rgba(0,0,0,.24);
+            opacity: .38;
+            filter: blur(.1px);
+            animation: floatBean 11s ease-in-out infinite;
+        }
+
+        .bean-one { left: 4%; bottom: 8%; transform: rotate(-24deg); }
+        .bean-two { right: 5%; top: 8%; width: clamp(70px, 10vw, 150px); transform: rotate(24deg); animation-delay: -4s; }
+        .bean-three { right: 20%; bottom: 14%; width: clamp(54px, 8vw, 110px); opacity: .2; transform: rotate(-58deg); animation-delay: -7s; }
+
+        .intro {
+            position: fixed;
+            inset: 0;
+            z-index: 50;
+            display: grid;
+            place-items: center;
+            background:
+                radial-gradient(circle at center, rgba(215, 166, 74, .18), transparent 24rem),
+                linear-gradient(145deg, #1f1008 0%, #32180c 58%, #5c2e13 100%);
+            animation: introExit 620ms ease forwards;
+            animation-delay: calc(var(--intro-duration) - 620ms);
+        }
+
+        .intro-mark {
+            position: relative;
+            display: grid;
+            place-items: center;
+            width: min(76vw, 480px);
+            aspect-ratio: 1;
+        }
+
+        .steam {
+            position: absolute;
+            bottom: 54%;
+            width: 3px;
+            height: 92px;
+            border-radius: 999px;
+            background: linear-gradient(180deg, transparent, rgba(255,243,216,.72), transparent);
+            filter: blur(.4px);
+            animation: steamRise 1700ms ease-in-out infinite;
+        }
+
+        .steam:nth-child(2) { transform: translateX(-42px); animation-delay: -420ms; }
+        .steam:nth-child(3) { transform: translateX(0); animation-delay: -120ms; }
+        .steam:nth-child(4) { transform: translateX(42px); animation-delay: -680ms; }
+
+        .intro-logo {
+            width: min(58vw, 320px);
+            transform: translateY(12px) scale(.9);
+            opacity: 0;
+            animation: logoReveal 1200ms cubic-bezier(.2,.9,.2,1) 620ms forwards;
+        }
+
+        .intro-line {
+            position: absolute;
+            bottom: 18%;
+            width: min(58vw, 340px);
+            height: 3px;
+            border-radius: 999px;
+            overflow: hidden;
+            background: rgba(255,243,216,.12);
+        }
+
+        .intro-line::before {
+            content: "";
+            display: block;
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, transparent, #d7a64a, #fff3d8);
+            transform: translateX(-100%);
+            animation: lineBrew 2100ms ease 520ms forwards;
+        }
+
+        .login-card {
+            background: rgba(255, 252, 246, .9);
+            border: 1px solid rgba(255, 243, 216, .56);
+            box-shadow: 0 30px 90px rgba(15, 9, 4, .36);
+            backdrop-filter: blur(18px);
+        }
+
+        .field-shell {
+            background: rgba(255, 255, 255, .72);
+            border: 1px solid rgba(234, 220, 201, .95);
+        }
+
+        .field-shell:focus-within {
+            border-color: var(--moka-gold);
+            box-shadow: 0 0 0 4px rgba(215, 166, 74, .18);
+        }
+
+        .login-content {
+            opacity: 0;
+            transform: translateY(22px);
+            animation: contentIn 760ms ease forwards;
+            animation-delay: calc(var(--intro-duration) - 180ms);
+        }
+
+        @keyframes introExit {
+            to { opacity: 0; visibility: hidden; transform: scale(1.025); }
+        }
+
+        @keyframes steamRise {
+            0% { opacity: 0; height: 36px; transform: translateY(28px) translateX(var(--x, 0)) scaleX(1); }
+            40% { opacity: .9; }
+            100% { opacity: 0; height: 120px; transform: translateY(-54px) translateX(var(--x, 0)) scaleX(2.4); }
+        }
+
+        @keyframes logoReveal {
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        @keyframes lineBrew {
+            to { transform: translateX(100%); }
+        }
+
+        @keyframes contentIn {
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes floatBean {
+            0%, 100% { translate: 0 0; }
+            50% { translate: 0 -18px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 1ms !important;
+                animation-iteration-count: 1 !important;
+                scroll-behavior: auto !important;
+            }
+
+            .intro { display: none; }
+            .login-content { opacity: 1; transform: none; }
+        }
+    </style>
+</head>
+<body class="font-sans text-gray-900">
+    <div class="intro" aria-hidden="true">
+        <div class="intro-mark">
+            <div class="steam" style="--x:-18px"></div>
+            <div class="steam" style="--x:0"></div>
+            <div class="steam" style="--x:18px"></div>
+            <img src="assets/logo_mark_white.png" alt="" class="intro-logo">
+            <div class="intro-line"></div>
+        </div>
+    </div>
+
+    <main class="login-stage grid min-h-screen grid-cols-1 lg:grid-cols-[1fr_520px]">
+        <span class="ambient-bean bean-one"></span>
+        <span class="ambient-bean bean-two"></span>
+        <span class="ambient-bean bean-three"></span>
+
+        <section class="login-content flex min-h-[44vh] items-end lg:items-center px-6 py-8 sm:px-10 lg:px-16">
+            <div class="max-w-2xl text-white">
+                <img src="assets/logo_mark_white.png" alt="MOKA GRAND" class="w-64 max-w-full h-auto object-contain mb-8">
+                <p class="text-xs font-black uppercase tracking-[0.32em] text-[#d7a64a]">Cafe &amp; Restaurant</p>
+                <h1 class="mt-5 text-5xl sm:text-6xl xl:text-7xl font-black leading-[0.95] tracking-tight">MOKA GRAND</h1>
+                <p class="mt-6 max-w-xl text-base sm:text-lg font-semibold leading-8 text-[#fff3d8]/82">ቡናማው ቤት</p>
+                <div class="mt-8 grid max-w-md grid-cols-3 gap-3">
+                    <div class="h-2 rounded-full bg-[#5c2e13] border border-white/10"></div>
+                    <div class="h-2 rounded-full bg-[#a96524]"></div>
+                    <div class="h-2 rounded-full bg-[#d7a64a]"></div>
+                </div>
+            </div>
+        </section>
+
+        <section class="login-content flex items-center px-5 pb-8 pt-0 sm:px-10 lg:min-h-screen lg:px-12 lg:py-10">
+            <form id="login-form" class="login-card w-full max-w-md rounded-2xl p-6 sm:p-8" autocomplete="on">
+                <div class="flex items-center justify-between gap-4">
+                    <div>
+                        <p class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">Secure login</p>
+                        <h2 class="mt-2 text-3xl font-black text-gray-950">Welcome back</h2>
+                    </div>
+                    <div class="h-14 w-14 rounded-2xl border border-[#eadcc9] bg-white/70 grid place-items-center text-geziTeal">
+                        <i data-lucide="coffee" class="w-7 h-7"></i>
+                    </div>
+                </div>
+
+                <div class="mt-8 space-y-4">
+                    <label class="block">
+                        <span class="text-xs font-black uppercase tracking-wider text-gray-500">Email</span>
+                        <span class="field-shell mt-2 flex items-center gap-3 rounded-xl px-4 py-3">
+                            <i data-lucide="mail" class="w-5 h-5 text-geziTeal"></i>
+                            <input id="login-email" name="email" type="email" required inputmode="email" autocomplete="email" placeholder="name@mokagrand.local" class="w-full bg-transparent text-sm font-bold text-gray-900 outline-none placeholder:text-gray-400">
+                        </span>
+                    </label>
+
+                    <label class="block">
+                        <span class="text-xs font-black uppercase tracking-wider text-gray-500">Password</span>
+                        <span class="field-shell mt-2 flex items-center gap-3 rounded-xl px-4 py-3">
+                            <i data-lucide="lock-keyhole" class="w-5 h-5 text-geziTeal"></i>
+                            <input id="login-password" name="password" type="password" required minlength="6" autocomplete="current-password" placeholder="Enter password" class="w-full bg-transparent text-sm font-bold text-gray-900 outline-none placeholder:text-gray-400">
+                            <button id="toggle-password" type="button" class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-[#fff3d8]" aria-label="Show password">
+                                <i data-lucide="eye" class="w-4 h-4"></i>
+                            </button>
+                        </span>
+                    </label>
+                </div>
+
+                <p id="login-error" class="mt-4 min-h-5 text-sm font-bold text-red-600"></p>
+
+                <button id="login-submit" type="submit" class="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-geziTeal px-5 py-4 text-sm font-black text-white shadow-lg shadow-[#5c2e13]/20 transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60">
+                    <i data-lucide="log-in" class="w-5 h-5"></i>
+                    <span>Sign in</span>
+                </button>
+
+                <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#eadcc9] pt-5 text-xs font-black text-gray-500">
+                    <span class="flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-emerald-500"></span> tenant_001</span>
+                    <span id="server-label">Local server</span>
+                </div>
+            </form>
+        </section>
+    </main>
+
+    <script>
+        window.addEventListener("load", function () {
+            lucide.createIcons();
+            document.getElementById("server-label").innerText = MokaAuth.API_BASE.replace(/^https?:\/\//, "");
+        });
+
+        document.getElementById("toggle-password").addEventListener("click", function () {
+            const input = document.getElementById("login-password");
+            const showing = input.type === "text";
+            input.type = showing ? "password" : "text";
+            this.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+            this.innerHTML = `<i data-lucide="${showing ? "eye" : "eye-off"}" class="w-4 h-4"></i>`;
+            lucide.createIcons();
+        });
+
+        document.getElementById("login-form").addEventListener("submit", async function (event) {
+            event.preventDefault();
+            const email = document.getElementById("login-email").value.trim();
+            const password = document.getElementById("login-password").value;
+            const error = document.getElementById("login-error");
+            const submit = document.getElementById("login-submit");
+            const submitLabel = submit.querySelector("span");
+
+            if (!email || !password) return;
+
+            error.innerText = "";
+            submit.disabled = true;
+            submitLabel.innerText = "Signing in...";
+
+            try {
+                await MokaAuth.login(email, password);
+                const redirectTo = new URLSearchParams(window.location.search).get("redirect") || "apps.html";
+                window.location.href = redirectTo;
+            } catch (err) {
+                error.innerText = err.message || "Login failed.";
+                submit.disabled = false;
+                submitLabel.innerText = "Sign in";
+            }
+        });
+    </script>
+</body>
+</html>
