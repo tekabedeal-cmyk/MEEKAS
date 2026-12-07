@@ -27,7 +27,17 @@
         }
         .nav-panel summary::-webkit-details-marker { display: none; }
         .product-card { min-height: 7rem; }
-        .floor-table-card{min-height:132px;transition:transform .15s,box-shadow .15s}.floor-table-card:not([disabled]):hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(61,42,5,.13)}
+        /* Tables sit on an invisible, responsive grid: each card occupies one magnetic row/column cell. */
+        #pos-floor-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(clamp(78px, 10vw, 99px), 99px));
+            grid-auto-rows: clamp(78px, 10vw, 99px);
+            gap: clamp(.55rem, 1.2vw, .9rem);
+            justify-content: start;
+            align-content: start;
+        }
+        .floor-table-card{min-height:0;aspect-ratio:1/1;transition:transform .15s,box-shadow .15s}.floor-table-card:not([disabled]):hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(61,42,5,.13)}
+        @media (max-width: 480px) { #pos-floor-grid { grid-template-columns:repeat(auto-fill,minmax(76px,1fr));grid-auto-rows:auto; } }
         .floor-available{background:#eaf7ed;border-color:#9ed3a9}.floor-occupied{background:#e8f0fa;border-color:#9bc0e7}.floor-reserved{background:#f0edf2;border-color:#c9b7d4}.floor-cleaning{background:#f1f1ec;border-color:#c9cac1}
         .product-image-edit {
             position: absolute;
@@ -316,47 +326,9 @@
             
             <!-- Standard Cart Mode Subpanel -->
             <div id="odoo-cart-view" class="flex flex-col flex-1 overflow-hidden">
-                <div class="bg-white px-4 py-3 border-b border-gray-200 shrink-0 space-y-3">
-                    <div class="grid grid-cols-2 gap-2">
-                        <label class="block">
-                            <span class="text-xs font-black text-gray-500">Waiter</span>
-                            <select id="waiter-name-input" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal"></select>
-                        </label>
-                        <label class="block">
-                            <span class="text-xs font-black text-gray-500">Table/Ticket</span>
-                            <select id="table-selector" onchange="switchTable()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
-                            </select>
-                        </label>
-                    </div>
-                    <div class="grid grid-cols-3 gap-2">
-                        <label class="block">
-                            <span class="text-xs font-black text-gray-500">Guests</span>
-                            <input id="guest-count-input" type="number" min="1" step="1" value="1" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
-                        </label>
-                        <label class="block">
-                            <span class="text-xs font-black text-gray-500">Order Disc %</span>
-                            <input id="order-discount-input" type="number" min="0" max="100" step="0.01" value="0" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
-                        </label>
-                        <label class="block">
-                            <span class="text-xs font-black text-gray-500">Service %</span>
-                            <input id="service-charge-input" type="number" min="0" max="100" step="0.01" value="0" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
-                        </label>
-                    </div>
-                    <div class="flex justify-between items-center gap-2">
-                    <button onclick="toggleCustomerSelect()" class="flex-1 flex items-center gap-2 px-3 py-1.5 bg-slate-50 border border-gray-200 rounded-lg text-left text-xs font-semibold text-gray-700 hover:bg-slate-100 transition">
-                        <i data-lucide="user" class="w-4 h-4 text-geziTeal"></i>
-                        <span id="active-customer-name">Walk-In Customer</span>
-                    </button>
-                    <button onclick="clearCart()" class="text-xs text-red-500 hover:bg-red-50 font-bold px-2.5 py-1.5 rounded-lg transition">
-                        Clear All
-                    </button>
-                    </div>
-                    <button id="release-table-btn" type="button" onclick="releaseSelectedTable()" class="hidden w-full rounded-lg border border-[#d9bf7b] bg-[#fff8e6] px-3 py-2 text-xs font-black text-[#76500a] hover:bg-[#f9edca]">Release table</button>
-                </div>
-
-                <!-- Customer Selection Micro-Dropdown -->
-                <div id="customer-dropdown" class="hidden bg-white border-b border-gray-200 p-2 shrink-0 grid grid-cols-2 gap-1 text-xs">
-                </div>
+                <!-- The table is selected only from the floor plan; these keep the selected table and guest count for order data. -->
+                <select id="table-selector" onchange="switchTable()" class="hidden" aria-hidden="true" tabindex="-1"></select>
+                <input id="guest-count-input" type="hidden" min="1" step="1" value="1">
                 
                 <!-- Ticket Row Listing Container -->
                 <div id="cart-items-container" class="flex-1 bg-white overflow-y-auto divide-y divide-gray-100 select-none">
@@ -382,6 +354,25 @@
                         <button onclick="switchScreen('payment')" id="payment-trigger-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl transition text-sm tracking-wider uppercase flex items-center justify-center gap-2 shadow-md opacity-50 cursor-not-allowed" disabled>
                             Payment <i data-lucide="arrow-right" class="w-4 h-4"></i>
                         </button>
+                    </div>
+
+                    <!-- Kept below the actions so the order itself remains the visual focus. -->
+                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <label class="block">
+                            <span class="text-xs font-black text-gray-500">Waiter</span>
+                            <select id="waiter-name-input" class="mt-1 w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal"></select>
+                        </label>
+                        <label class="block">
+                            <span class="text-xs font-black text-gray-500">Order Disc %</span>
+                            <input id="order-discount-input" type="number" min="0" max="100" step="0.01" value="0" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
+                        </label>
+                        <label class="block">
+                            <span class="text-xs font-black text-gray-500">Service %</span>
+                            <input id="service-charge-input" type="number" min="0" max="100" step="0.01" value="0" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
+                        </label>
+                    </div>
+                    <div class="flex justify-end">
+                        <button onclick="clearCart()" class="text-xs text-red-500 hover:bg-red-50 font-bold px-2.5 py-1.5 rounded-lg transition">Clear all items</button>
                     </div>
 
                     <!-- Complete Responsive Odoo Numpad Grid Layout -->
@@ -860,7 +851,7 @@
             grid.innerHTML = planTables.map(table => {
                 const disabled = !registerOpen || ['reserved', 'cleaning'].includes(table.status);
                 const label = table.status === 'available' ? 'Free' : table.status === 'occupied' ? 'Open service' : `${table.status[0].toUpperCase()}${table.status.slice(1)}`;
-                return `<button ${disabled ? 'disabled' : ''} data-floor-table="${escapeHtml(table.id)}" class="floor-table-card floor-${escapeHtml(table.status)} rounded-2xl border-2 p-4 text-left disabled:opacity-60"><div class="flex items-start justify-between gap-2"><span class="text-lg font-black">${escapeHtml(table.name)}</span><span class="rounded-full bg-white/70 px-2 py-1 text-[10px] font-black uppercase">${escapeHtml(label)}</span></div><p class="mt-3 text-sm font-bold text-gray-600">${Number(table.seats)} seats · ${Number(table.guest_count)} guests</p><p class="mt-4 text-xs font-black text-geziTeal">${table.current_order_id ? `Order #${escapeHtml(table.current_order_id)}` : 'Tap to start service'}</p></button>`;
+                return `<button ${disabled ? 'disabled' : ''} data-floor-table="${escapeHtml(table.id)}" class="floor-table-card floor-${escapeHtml(table.status)} rounded-xl border-2 p-3 text-left disabled:opacity-60"><div class="flex items-start justify-between gap-1"><span class="text-base font-black leading-tight">${escapeHtml(table.name)}</span><span class="rounded-full bg-white/70 px-1.5 py-0.5 text-[8px] font-black uppercase">${escapeHtml(label)}</span></div><p class="mt-2 text-[11px] font-bold text-gray-600">${Number(table.seats)} seats · ${Number(table.guest_count)} guests</p><p class="mt-2 text-[10px] font-black leading-tight text-geziTeal">${table.current_order_id ? `Order #${escapeHtml(table.current_order_id)}` : 'Tap to serve'}</p></button>`;
             }).join('');
             grid.querySelectorAll('[data-floor-table]').forEach(button => button.addEventListener('click', () => openTableFromPlan(button.dataset.floorTable)));
         }
@@ -1009,22 +1000,34 @@
 
         function openTableFromPlan(tableId) {
             const selector = document.getElementById('table-selector');
+            const currentTableId = selector?.value;
+            if (currentTableId && currentTableId !== tableId && (cart.length || activeOrderId)) {
+                alert('Finish, clear, or cancel the current ticket before selecting another table.');
+                return;
+            }
             if (selector) selector.value = tableId;
-            updateReleaseTableButton();
+            renderCart();
             goToSelling();
+        }
+
+        function selectedTableHasActiveOrder() {
+            const tableId = document.getElementById('table-selector')?.value;
+            const table = floorTables.find(item => item.id === tableId);
+            return Boolean(activeOrderId || table?.current_order_id);
         }
 
         function updateReleaseTableButton() {
             const button = document.getElementById('release-table-btn');
             const tableId = document.getElementById('table-selector')?.value;
             if (!button) return;
-            button.classList.toggle('hidden', !tableId);
+            const canRelease = Boolean(tableId) && cart.length === 0 && !selectedTableHasActiveOrder();
+            button.classList.toggle('hidden', !canRelease);
         }
 
         async function releaseSelectedTable() {
             const tableId = document.getElementById('table-selector')?.value;
             if (!tableId) return;
-            if (cart.length) { alert('Clear the unsent cart before releasing this table.'); return; }
+            if (cart.length || selectedTableHasActiveOrder()) { alert('This table has an active order and cannot be released. Complete, cancel, or clear the order first.'); return; }
             if (!confirm(`Release Table ${tableId}? This is allowed only when it has no active orders or all orders are cancelled.`)) return;
             try {
                 const response = await fetch(`${API_BASE}/api/tables/${TENANT_ID}/${encodeURIComponent(tableId)}/release`, { method: 'POST' });
@@ -2577,12 +2580,13 @@
             const payBtn = document.getElementById('payment-trigger-btn');
             
             if (cart.length === 0) {
-                container.innerHTML = `<p id="empty-cart-msg" class="text-sm text-gray-400 text-center py-12">Ticket is currently empty.</p>`;
+                container.innerHTML = `<div class="flex min-h-full flex-col items-center justify-center gap-4 px-6 py-12 text-center"><p id="empty-cart-msg" class="text-sm font-semibold text-gray-400">Ticket is currently empty.</p><button id="release-table-btn" type="button" onclick="releaseSelectedTable()" class="hidden rounded-xl border border-[#d9bf7b] bg-[#fff8e6] px-5 py-3 text-sm font-black text-[#76500a] hover:bg-[#f9edca]">Release table</button></div>`;
                 document.getElementById('cart-subtotal').innerText = '0.00 Br';
                 document.getElementById('cart-item-count').innerText = '(0 items)';
                 payBtn.disabled = true;
                 payBtn.className = "bg-emerald-600 opacity-50 cursor-not-allowed text-white font-black py-3 rounded-xl text-sm uppercase flex items-center justify-center gap-2 w-full";
                 updateKitchenSendButton();
+                updateReleaseTableButton();
                 return;
             }
             
@@ -2626,6 +2630,7 @@
             if (lineSubtotal !== runningTotal) {
                 document.getElementById('cart-item-count').innerText += ` • base ${lineSubtotal.toFixed(2)} Br`;
             }
+            updateReleaseTableButton();
             lucide.createIcons();
         }
 
@@ -2750,6 +2755,10 @@
             }
             const tableSelectValue = document.getElementById('table-selector').value;
             const waiterName = document.getElementById('waiter-name-input').value.trim() || "Unassigned";
+            if (waiterName === 'Unassigned') {
+                alert('Choose the waiter responsible for this order before sending it to the kitchen.');
+                return;
+            }
             const isNewOrder = !activeOrderId;
             const generatedOrderId = activeOrderId || Date.now();
             const clientOrderUid = makeClientUid();
