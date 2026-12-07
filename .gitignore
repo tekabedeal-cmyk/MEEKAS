@@ -6,6 +6,7 @@ venv/
 .env
 .env.*
 !.env.example
+!.env.vps.example
 backend/gezi.db
 backend/gezi.db-*
 tmp/

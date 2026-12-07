@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      # This directory is backed up independently from the application image.
+      GEZI_SQLITE_DB_PATH: /data/gezi.db
+      GEZI_AUTH_SECRET: ${GEZI_AUTH_SECRET:?Set GEZI_AUTH_SECRET in .env}
+      GEZI_MASTER_PINS: ${GEZI_MASTER_PINS:?Set GEZI_MASTER_PINS in .env}
+    volumes:
+      - ./data:/data
+    expose:
+      - "8000"
+
+  web:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+
