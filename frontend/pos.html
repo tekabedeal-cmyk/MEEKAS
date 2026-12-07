@@ -26,7 +26,7 @@
             min-width: 190px;
         }
         .nav-panel summary::-webkit-details-marker { display: none; }
-        .product-card { min-height: 7rem; }
+        .product-card { min-height: 6.5rem; }
         /* Tables sit on an invisible, responsive grid: each card occupies one magnetic row/column cell. */
         #pos-floor-grid {
             display: grid;
@@ -315,8 +315,8 @@
 
             <!-- House Specials Menu Grid Layout -->
             <div class="flex-1 overflow-y-auto">
-                <div id="product-grid" class="grid grid-cols-3 gap-4">
-                    <p class="text-sm text-gray-400 col-span-3 py-12 text-center">Loading menu...</p>
+                <div id="product-grid" class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                    <p class="text-sm text-gray-400 col-span-full py-12 text-center">Loading menu...</p>
                 </div>
             </div>
         </div>
@@ -358,21 +358,9 @@
 
                     <!-- Kept below the actions so the order itself remains the visual focus. -->
                     <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                        <label class="block">
-                            <span class="text-xs font-black text-gray-500">Waiter</span>
-                            <select id="waiter-name-input" class="mt-1 w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal"></select>
-                        </label>
-                        <label class="block">
-                            <span class="text-xs font-black text-gray-500">Order Disc %</span>
-                            <input id="order-discount-input" type="number" min="0" max="100" step="0.01" value="0" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
-                        </label>
-                        <label class="block">
-                            <span class="text-xs font-black text-gray-500">Service %</span>
-                            <input id="service-charge-input" type="number" min="0" max="100" step="0.01" value="0" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
-                        </label>
-                    </div>
-                    <div class="flex justify-end">
-                        <button onclick="clearCart()" class="text-xs text-red-500 hover:bg-red-50 font-bold px-2.5 py-1.5 rounded-lg transition">Clear all items</button>
+                        <select id="waiter-name-input" aria-label="Waiter" class="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal"></select>
+                        <input id="order-discount-input" aria-label="Order discount percentage" placeholder="Discount %" type="number" min="0" max="100" step="0.01" value="" oninput="markTicketChanged(); renderCart()" class="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none placeholder:text-gray-400 focus:border-geziTeal">
+                        <button type="button" onclick="clearCart()" class="w-full rounded-lg border border-red-100 bg-white px-3 py-2 text-sm font-black text-red-500 hover:bg-red-50">Clear All</button>
                     </div>
 
                     <!-- Complete Responsive Odoo Numpad Grid Layout -->
@@ -756,7 +744,7 @@
             document.getElementById('product-editor-image-file')?.addEventListener('change', handleProductImageUpload);
             document.getElementById('table-selector')?.addEventListener('change', () => { markTicketChanged(); updateReleaseTableButton(); });
             document.getElementById('new-table-form')?.addEventListener('submit', createRestaurantTable);
-            document.getElementById('waiter-name-input')?.addEventListener('change', markTicketChanged);
+            document.getElementById('waiter-name-input')?.addEventListener('change', event => setTicketWaiter(event.target.value));
             if (new URLSearchParams(window.location.search).get('table')) {
                 if (registerSession?.isOpen) goToSelling();
                 else {
@@ -2314,10 +2302,13 @@
                 serviceEmployees = [{ full_name: ownName }];
             }
             const names = [...new Set(serviceEmployees.map(employee => employee.full_name).filter(Boolean))];
-            select.innerHTML = names.length
-                ? names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('')
-                : `<option value="${escapeHtml(ownName || 'Unassigned')}">${escapeHtml(ownName || 'Unassigned')}</option>`;
-            select.value = isWaiterOnly() ? ownName : (names[0] || ownName || 'Unassigned');
+            select.innerHTML = [
+                `<option value="" disabled ${isWaiterOnly() ? '' : 'selected'}>Waiter</option>`,
+                ...(names.length
+                    ? names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+                    : [`<option value="${escapeHtml(ownName || 'Unassigned')}">${escapeHtml(ownName || 'Unassigned')}</option>`])
+            ].join('');
+            select.value = isWaiterOnly() ? ownName : '';
         }
 
         function waiterOptions(selectedName) {
@@ -2330,6 +2321,12 @@
             event?.stopPropagation();
             if (!cart[index]) return;
             cart[index].responsible_waiter = waiterName;
+            markTicketChanged();
+            renderCart();
+        }
+
+        function setTicketWaiter(waiterName) {
+            cart.forEach(item => { item.responsible_waiter = waiterName; });
             markTicketChanged();
             renderCart();
         }
@@ -2393,22 +2390,20 @@
             }
 
             grid.innerHTML = availableProducts.map(product => `
-                <div role="button" tabindex="0" data-category="${escapeHtml(product.category)}" data-product-id="${escapeHtml(product.id)}" class="product-card relative text-left bg-white p-3 rounded-xl shadow-sm border border-gray-100 hover:border-geziTeal cursor-pointer transition select-none">
-                    <div class="flex justify-between items-start gap-2">
-                        <div class="flex-1 min-w-0">
-                            <h3 class="font-bold text-gray-800 text-sm leading-tight line-clamp-2">${escapeHtml(product.name)}</h3>
-                            <p class="text-xs text-gray-400 mt-0.5 line-clamp-1">${escapeHtml(product.description)}</p>
-                            <span class="inline-block mt-2 font-bold text-geziTeal">${Number(product.price).toFixed(0)} Br</span>
-                        </div>
-                        <div class="relative shrink-0">
-                            ${product.image_url
-                                ? `<img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.name)}" class="w-14 h-14 object-contain rounded-lg shrink-0 border border-gray-100 menu-image-frame">`
-                                : `<div class="w-14 h-14 rounded-lg shrink-0 border border-dashed border-gray-200 menu-image-frame grid place-items-center text-[9px] font-black uppercase tracking-wider text-gray-400">No image</div>`
-                            }
-                            <button type="button" data-edit-product-image="${escapeHtml(product.id)}" class="product-image-edit h-8 w-8 rounded-lg bg-white/95 border border-gray-200 shadow-sm text-geziTeal grid place-items-center" title="Edit image">
-                                <i data-lucide="image-plus" class="w-4 h-4"></i>
-                            </button>
-                        </div>
+                <div role="button" tabindex="0" data-category="${escapeHtml(product.category)}" data-product-id="${escapeHtml(product.id)}" class="product-card relative flex overflow-hidden rounded-xl border border-gray-100 bg-white text-left shadow-sm transition hover:border-geziTeal cursor-pointer select-none">
+                    <div class="relative w-[30%] shrink-0 self-stretch">
+                        ${product.image_url
+                            ? `<img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.name)}" class="h-full w-full object-cover">`
+                            : `<div class="menu-image-frame grid h-full w-full place-items-center border-r border-dashed border-gray-200 px-1 text-center text-[8px] font-black uppercase tracking-wider text-gray-400">No image</div>`
+                        }
+                        <button type="button" data-edit-product-image="${escapeHtml(product.id)}" class="product-image-edit h-7 w-7 rounded-lg bg-white/95 border border-gray-200 shadow-sm text-geziTeal grid place-items-center" title="Edit image">
+                            <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                    <div class="min-w-0 flex-1 px-3 py-2.5">
+                        <h3 class="font-bold text-gray-800 text-sm leading-tight line-clamp-2">${escapeHtml(product.name)}</h3>
+                        <p class="mt-0.5 text-xs text-gray-400 line-clamp-1">${escapeHtml(product.description)}</p>
+                        <span class="mt-2 inline-block font-bold text-geziTeal">${Number(product.price).toFixed(0)} Br</span>
                     </div>
                 </div>
             `).join('');
@@ -2611,12 +2606,6 @@
                                 <span class="text-geziTeal font-bold">${item.qty}</span> units x ${item.price.toFixed(2)} Br
                                 ${item.discount > 0 ? `<span class="text-red-500 font-medium ml-1">(-${item.discount}%)</span>` : ''}
                             </p>
-                            <label class="mt-1.5 flex items-center gap-1 text-[10px] font-black text-gray-400" onclick="event.stopPropagation()">
-                                <span>WAITER</span>
-                                <select onchange="setItemWaiter(${index}, this.value, event)" class="max-w-32 rounded border border-gray-200 bg-white px-1 py-0.5 text-[10px] font-bold text-geziTeal">
-                                    ${waiterOptions(item.responsible_waiter || document.getElementById('waiter-name-input')?.value || '')}
-                                </select>
-                            </label>
                         </div>
                         <span class="text-sm font-bold text-gray-800">${rowTotal.toFixed(2)} Br</span>
                     </div>
