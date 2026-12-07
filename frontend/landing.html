@@ -93,12 +93,6 @@
     </div>
     <script>
         document.getElementById("year").textContent = new Date().getFullYear();
-        const isLocal = ["localhost", "127.0.0.1", "::1", ""].includes(window.location.hostname) || window.location.protocol === "file:";
-        if (!isLocal) {
-            document.querySelectorAll(".destination-cafe").forEach(link => link.href = "https://cafe.meekastrading.com");
-            document.querySelectorAll(".destination-cloud").forEach(link => link.href = "https://cloud.meekastrading.com");
-            document.querySelectorAll(".destination-erp").forEach(link => link.href = "https://erp.meekastrading.com");
-        }
     </script>
 </body>
 </html>

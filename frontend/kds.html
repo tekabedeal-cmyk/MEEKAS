@@ -149,10 +149,10 @@
         const TENANT_ID = "tenant_001";
         const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
         const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
-        const API_BASE = window.GEZI_API_BASE || (window.location.port === "8000" ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
+        const API_BASE = window.GEZI_API_BASE || window.location.origin;
         const WS_PROTOCOL = API_PROTOCOL === "https:" ? "wss:" : "ws:";
         const authToken = () => GezhiAuth.readSession()?.access_token || "";
-        const wsUrl = () => `${WS_PROTOCOL}//${API_HOST}:8000/ws/kds/${TENANT_ID}?access_token=${encodeURIComponent(authToken())}`;
+        const wsUrl = () => `${WS_PROTOCOL}//${window.location.host}/ws/kds/${TENANT_ID}?access_token=${encodeURIComponent(authToken())}`;
         let socket = null;
         let reconnectTimer = null;
 

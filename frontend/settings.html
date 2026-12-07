@@ -198,7 +198,7 @@
         const TENANT_ID = "tenant_001";
         const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
         const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
-        const API_BASE = window.GEZI_API_BASE || (window.location.port === "8000" ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
+        const API_BASE = window.GEZI_API_BASE || window.location.origin;
         const GENERAL_KEYS = ["restaurant_name", "currency", "tax_rate", "service_charge", "receipt_footer", "auto_print_kitchen", "allow_discount", "low_stock_alerts"];
         const MODULE_DEFINITIONS = [
             {
