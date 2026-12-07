@@ -13,19 +13,19 @@ DESKTOP_DIR="$HOME/Desktop"
 mkdir -p "$DESKTOP_DIR"
 
 if [ "$(uname -s)" = "Darwin" ]; then
-    SHORTCUT="$DESKTOP_DIR/MOKA GRAND.command"
+    SHORTCUT="$DESKTOP_DIR/MEEKA'S ERP.command"
     cat > "$SHORTCUT" <<EOF
 #!/usr/bin/env bash
 open "$URL"
 EOF
     chmod +x "$SHORTCUT"
 else
-    SHORTCUT="$DESKTOP_DIR/moka-grand.desktop"
+    SHORTCUT="$DESKTOP_DIR/meekas-erp.desktop"
     cat > "$SHORTCUT" <<EOF
 [Desktop Entry]
 Type=Application
-Name=MOKA GRAND
-Comment=Open MOKA GRAND from the local server
+Name=MEEKA'S ERP
+Comment=Open MEEKA'S ERP from the local server
 Exec=xdg-open $URL
 Terminal=false
 Categories=Office;
@@ -33,4 +33,4 @@ EOF
     chmod +x "$SHORTCUT"
 fi
 
-echo "MOKA GRAND client shortcut created on the Desktop."
+echo "MEEKA'S ERP client shortcut created on the Desktop."

@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: moka-grand-erp
+    name: meekas-erp
     env: python
     plan: free
     buildCommand: pip install -r requirements.txt

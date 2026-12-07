@@ -4,7 +4,7 @@
     const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
     const SAME_ORIGIN_API = window.location.origin && window.location.origin !== "null" && window.location.protocol !== "file:";
     const API_BASE = window.GEZI_API_BASE || (SAME_ORIGIN_API ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
-    const SESSION_KEY = `moka-auth-session-${TENANT_ID}`;
+    const SESSION_KEY = `gezhi-auth-session-${TENANT_ID}`;
     const nativeFetch = window.fetch.bind(window);
 
     function readSession() {
@@ -75,14 +75,15 @@
         return response.json();
     }
 
-    async function login(email, password) {
-        const response = await nativeFetch(`${API_BASE}/auth/login`, {
+    async function loginWithPin(pin) {
+        const response = await nativeFetch(`${API_BASE}/auth/pin-login`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username: email, password })
+            body: JSON.stringify({ pin })
         });
         if (!response.ok) {
-            throw new Error(response.status === 401 ? "Invalid email or password." : "Login failed. Check the server connection.");
+            const payload = await response.json().catch(() => ({}));
+            throw new Error(payload.detail || "PIN sign-in failed. Check the server connection.");
         }
         const session = await response.json();
         session.signed_in_at = new Date().toISOString();
@@ -105,32 +106,6 @@
             clearSession();
             window.location.href = "index.html";
         }
-    }
-
-    async function changePassword(currentPassword, newPassword) {
-        const response = await nativeFetch(`${API_BASE}/auth/change-password`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                ...getAuthHeader()
-            },
-            body: JSON.stringify({
-                current_password: currentPassword,
-                new_password: newPassword
-            })
-        });
-        if (response.status === 401) {
-            throw new Error("Current password is incorrect.");
-        }
-        if (!response.ok) {
-            throw new Error(await response.text() || `Request failed: ${response.status}`);
-        }
-        const payload = await response.json();
-        const session = readSession();
-        if (session && payload.user) {
-            writeSession({ ...session, user: payload.user });
-        }
-        return payload;
     }
 
     async function requireAuth() {
@@ -156,12 +131,18 @@
         window.location.replace(redirectTo);
     }
 
+    function workspaceForUser(user, fallback = "apps.html") {
+        const roles = new Set(user?.roles || []);
+        if (roles.has("WAITER") || roles.has("CASHIER") || roles.has("SYSTEM_ADMIN") || roles.has("DEPARTMENT_MANAGER")) return "pos.html?screen=tables";
+        return fallback;
+    }
+
     function currentUserLabel() {
         const user = readSession()?.user || {};
         return user.email || user.username || "Signed in";
     }
 
-    window.MokaAuth = {
+    window.GezhiAuth = {
         TENANT_ID,
         API_BASE,
         readSession,
@@ -169,11 +150,11 @@
         clearSession,
         getAuthHeader,
         authFetch,
-        login,
+        loginWithPin,
         logout,
-        changePassword,
         requireAuth,
         redirectIfAuthenticated,
+        workspaceForUser,
         currentUserLabel
     };
 })();

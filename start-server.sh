@@ -14,7 +14,7 @@ if [ ! -x ".venv/bin/python" ]; then
     exit 1
 fi
 
-echo "Starting MOKA GRAND local server..."
+echo "Starting MEEKA'S ERP local server..."
 echo
 echo "Open this on the server computer:"
 echo "  http://127.0.0.1:${PORT}/index.html"

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -15,6 +15,10 @@ import os
 import re
 import secrets
 import sqlite3
+from zoneinfo import ZoneInfo
+from urllib.parse import quote
+import qrcode
+import qrcode.image.svg
 
 try:
     import psycopg
@@ -23,12 +27,18 @@ except ImportError:  # Local SQLite-only installs do not need psycopg.
     psycopg = None
     RowMaker = Any
 
-app = FastAPI(title="MOKA GRAND - Cloud Core")
-DB_PATH = Path(__file__).with_name("gezi.db")
+app = FastAPI(title="MEEKA'S ERP - Cloud Core")
+# A local Docker environment uses its own mounted database so test orders and
+# catalogue changes never touch the developer's normal backend/gezi.db file.
+DB_PATH = Path(os.environ.get("GEZI_SQLITE_DB_PATH", Path(__file__).with_name("gezi.db"))).expanduser()
 FRONTEND_PATH = Path(__file__).resolve().parent.parent / "frontend"
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 AUTH_SECRET = os.environ.get("GEZI_AUTH_SECRET", "gezi-dev-auth-secret-change-me")
 TOKEN_TTL_HOURS = 12
+BUSINESS_TIMEZONE = ZoneInfo("Africa/Addis_Ababa")
+MASTER_PIN_VALUES = tuple(
+    pin.strip() for pin in os.environ.get("GEZI_MASTER_PINS", "1142,3900").split(",") if re.fullmatch(r"\d{4}", pin.strip())
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -65,6 +75,7 @@ kds_hub = KDSManager()
 
 class OrderStatus(str, Enum):
     queued = "queued"
+    preparing = "preparing"
     draft = "draft"
     held = "held"
     ready = "ready"
@@ -91,6 +102,7 @@ class SyncStatus(str, Enum):
 
 class ItemStatus(str, Enum):
     queued = "queued"
+    preparing = "preparing"
     ready = "ready"
     completed = "completed"
 
@@ -103,6 +115,10 @@ class OrderItem(BaseModel):
     discount: float = Field(default=0, ge=0, le=100)
     recipe: str = ""
     status: ItemStatus = ItemStatus.queued
+    entered_by: str = ""
+    entered_by_name: str = ""
+    entry_source: str = Field(default="C", pattern=r"^[CW]$")
+    responsible_waiter: str = ""
 
 
 class OrderCreate(BaseModel):
@@ -124,6 +140,34 @@ class OrderCreate(BaseModel):
     fulfillment_type: str = "dine_in"
     notes: str = ""
     payments: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class OrderUpdate(BaseModel):
+    """Editable POS fields for a ticket that has already reached the kitchen."""
+    waiter_name: str = "Unassigned"
+    items: List[OrderItem]
+    table_number: int | str
+    payment_method: str = "Cash"
+    guest_count: int = Field(default=1, ge=1)
+    order_discount: float = Field(default=0, ge=0, le=100)
+    service_charge_rate: float = Field(default=0, ge=0, le=100)
+    vat_rate: float = Field(default=15, ge=0, le=100)
+    priority: str = "normal"
+    kitchen_station: str = "Main Kitchen"
+    notes: str = ""
+
+
+class PublicOrderItem(BaseModel):
+    product_id: str
+    qty: float = Field(gt=0, le=50)
+
+
+class PublicOrderCreate(BaseModel):
+    table_number: str = ""
+    items: List[PublicOrderItem]
+    guest_count: int = Field(default=1, ge=1, le=20)
+    notes: str = Field(default="", max_length=500)
+    fulfillment_type: str = "dine_in"
 
 
 class PosSessionOpen(BaseModel):
@@ -435,7 +479,6 @@ class EmployeeDocumentCreate(BaseModel):
 class UserCreate(BaseModel):
     username: str
     email: str = ""
-    password: str = Field(min_length=6)
     employee_id: str = ""
     is_active: bool = True
 
@@ -447,13 +490,8 @@ class UserUpdate(BaseModel):
     is_active: bool | None = None
 
 
-class PasswordReset(BaseModel):
-    password: str = Field(min_length=6)
-
-
-class PasswordChange(BaseModel):
-    current_password: str = Field(min_length=1)
-    new_password: str = Field(min_length=6)
+class PinReset(BaseModel):
+    pin: str | None = Field(default=None, pattern=r"^\d{4}$")
 
 
 class RoleCreate(BaseModel):
@@ -474,9 +512,13 @@ class PermissionCreate(BaseModel):
     module: str = "general"
 
 
-class LoginRequest(BaseModel):
-    username: str
-    password: str
+class PinLoginRequest(BaseModel):
+    user_id: str = ""
+    pin: str = Field(pattern=r"^\d{4}$")
+
+
+class AttendanceClockIn(BaseModel):
+    note: str = ""
 
 
 class UserRoleAssignment(BaseModel):
@@ -492,7 +534,6 @@ class RolePermissionAssignment(BaseModel):
 class EmployeeUserCreate(BaseModel):
     username: str = ""
     email: str = ""
-    password: str = Field(default="ChangeMe123", min_length=6)
     role_ids: list[str] = Field(default_factory=list)
 
 
@@ -514,6 +555,30 @@ class ErpRecordUpdate(BaseModel):
 DEFAULT_DATA_SCOPES = ["SELF", "TEAM", "DEPARTMENT", "BRANCH", "COMPANY", "ALL"]
 
 DEFAULT_SECURITY_ROLES = [
+    {
+        "id": "waiter",
+        "name": "WAITER",
+        "description": "Table service and own order entry only",
+        "level": 15,
+        "permissions": ["pos.waiter", "table.view", "order.create.own", "order.view.own"],
+        "scope": "SELF",
+    },
+    {
+        "id": "cashier",
+        "name": "CASHIER",
+        "description": "Register, table orders, and settlement",
+        "level": 25,
+        "permissions": ["pos.cashier", "table.view", "order.create", "payment.create"],
+        "scope": "BRANCH",
+    },
+    {
+        "id": "kitchen",
+        "name": "KITCHEN",
+        "description": "Kitchen display and food preparation workflow",
+        "level": 20,
+        "permissions": ["kds.view", "kds.update"],
+        "scope": "BRANCH",
+    },
     {
         "id": "employee",
         "name": "EMPLOYEE",
@@ -596,7 +661,7 @@ DEFAULT_MODULE_SETTINGS = {
         "show_hourly_sales": True,
     },
     "inventory": {"enabled": True, "low_stock_threshold": 10, "track_recipe_usage": True},
-    "employee": {"enabled": True, "require_pin_login": False, "track_waiter_sales": True},
+    "employee": {"enabled": True, "require_pin_login": True, "track_waiter_sales": True},
     "accounting": {"enabled": False, "daily_close_required": False, "export_format": "CSV"},
     "customers": {"enabled": False, "loyalty_points": False, "customer_credit": False},
     "suppliers": {"enabled": False, "purchase_approval_required": False},
@@ -640,7 +705,7 @@ PAYMENT_ADAPTERS = {
 
 
 class TenantSettings(BaseModel):
-    restaurant_name: str = "MOKA GRAND"
+    restaurant_name: str = "MEEKA'S ERP"
     currency: str = "Br"
     tax_rate: float = Field(default=15, ge=0, le=100)
     service_charge: float = Field(default=0, ge=0, le=100)
@@ -652,18 +717,18 @@ class TenantSettings(BaseModel):
 
 
 MENU_SECTIONS = [
-    ("breakfast", "Breakfast", [("Moka Full Breakfast", 680), ("Normal Omelet", 390), ("Special Omelet", 450), ("Fried Egg", 260), ("Scrambled Eggs", 280), ("Pancake", 250)]),
+    ("breakfast", "Breakfast", [("MEEKA'S Full Breakfast", 680), ("Normal Omelet", 390), ("Special Omelet", 450), ("Fried Egg", 260), ("Scrambled Eggs", 280), ("Pancake", 250)]),
     ("soups", "Soups", [("Fisherman's Soup", 670), ("Tomato Soup", 540), ("Chicken Cream Soup", 730), ("Vegetable Soup", 550)]),
     ("pasta-rice", "Pasta & Rice", [("Spaghetti With Tuna Sauce", 655), ("Spaghetti With Chicken", 800), ("Rice With Chicken", 775), ("Spaghetti With Tomato Sauce", 500), ("Spaghetti With Meat", 600), ("Rice With Tuna", 625), ("Rice With Meat", 600), ("Spaghetti With Vegetables", 500), ("Rice With Vegetables", 495), ("Spaghetti Carbonara", 580), ("Rice With Tomato Sauce", 480), ("Stir-Fried Chicken / Beef / Fish", 900)]),
     ("traditional-breakfast", "Traditional Breakfast", [("Special Fetera", 520), ("Normal Fetera", 390), ("Special Chechebsa", 480), ("Normal Chechebsa", 350)]),
-    ("salad", "Salad", [("Moka Mexican Salad", 785), ("Mixed Salad", 580), ("Avocado Salad", 640), ("Tuna Salad", 790), ("Chicken Salad", 590)]),
+    ("salad", "Salad", [("MEEKA'S Mexican Salad", 785), ("Mixed Salad", 580), ("Avocado Salad", 640), ("Tuna Salad", 790), ("Chicken Salad", 590)]),
     ("fish", "Fish", [("Grilled Fish", 1080), ("Fish Cutlet", 980), ("Fish Goulash", 860), ("Fish Fingers", 850)]),
     ("european-dishes", "European Dishes", [("Roasted Lamb", 2250), ("Special Shawarma", 1050), ("Normal Shawarma", 790), ("Vegetable Wrap", 590), ("Chicken Wrap", 885), ("Beef Wrap", 775), ("Lasagna", 1140)]),
-    ("pizza", "Pizza", [("Family Size Pizza", 2350), ("Moka Special Pizza", 995), ("Margherita Pizza", 780), ("Tuna Pizza", 860), ("Fasting Tuna Pizza", 720), ("Beef Pizza", 830), ("Chicken Pizza", 890), ("Vegetable Pizza", 610), ("Calzone Pizza", 1080)]),
-    ("burger", "Burger", [("Moka Special Burger", 850), ("Cheeseburger", 725), ("Beef Burger", 695), ("Double Burger", 1080), ("Chicken Club Sandwich", 780), ("Beef Club Sandwich", 730), ("Tuna Club Sandwich", 690), ("Fasting Tuna Sandwich", 560), ("Egg Sandwich", 465), ("Vegetable Sandwich", 395), ("French Fries", 395)]),
+    ("pizza", "Pizza", [("Family Size Pizza", 2350), ("MEEKA'S Special Pizza", 995), ("Margherita Pizza", 780), ("Tuna Pizza", 860), ("Fasting Tuna Pizza", 720), ("Beef Pizza", 830), ("Chicken Pizza", 890), ("Vegetable Pizza", 610), ("Calzone Pizza", 1080)]),
+    ("burger", "Burger", [("MEEKA'S Special Burger", 850), ("Cheeseburger", 725), ("Beef Burger", 695), ("Double Burger", 1080), ("Chicken Club Sandwich", 780), ("Beef Club Sandwich", 730), ("Tuna Club Sandwich", 690), ("Fasting Tuna Sandwich", 560), ("Egg Sandwich", 465), ("Vegetable Sandwich", 395), ("French Fries", 395)]),
     ("chicken", "Chicken", [("Full Roasted Chicken", 3550), ("Half Roasted Chicken", 1900), ("Chicken Crisps (3 pcs)", 1300), ("Chicken Tibs", 1250), ("Chicken Breast", 1300), ("Chicken Nuggets", 1080)]),
     ("juices-shakes", "Juices & Shakes", [("Special Juice", 380), ("Mango Juice", 320), ("Avocado Juice", 320), ("Strawberry Juice", 360), ("Chocolate Shake", 420), ("Strawberry Shake", 440), ("Special Fasting Juice", 330), ("Milk Shake", 320), ("Papaya Juice", 320), ("Pineapple Juice", 350), ("Watermelon Juice", 320), ("Orange Juice", 380), ("Mixed Juice", 330), ("Mint (Nana) With Lemon", 330), ("Mint (Nana) Shake", 400)]),
-    ("cold-drinks", "Cold Drinks", [("Moka Frappe", 240), ("Caramel Frappe", 260), ("Iced Coffee", 200), ("Iced Latte", 220), ("Iced Mocha", 250), ("Iced Caramel Latte", 270), ("Mocha Coffee", 250), ("Caramel Macchiato", 350)]),
+    ("cold-drinks", "Cold Drinks", [("MEEKA'S Frappe", 240), ("Caramel Frappe", 260), ("Iced Coffee", 200), ("Iced Latte", 220), ("Iced Mocha", 250), ("Iced Caramel Latte", 270), ("Mocha Coffee", 250), ("Caramel Macchiato", 350)]),
     ("hot-drinks", "Hot Drinks", [("Macchiato", 140), ("Special Tea", 200), ("Caffe Latte", 150), ("Fasting Macchiato", 200), ("Spris Tea", 100), ("Lemon Tea", 55), ("Milk (Big)", 180), ("Tea", 50), ("Mango Tea", 95), ("Pineapple Tea", 95), ("Peanut Tea", 185), ("Cappuccino", 260), ("Double Macchiato", 280), ("Ginger Tea", 80), ("Green Tea", 80), ("Tosign Tea", 80), ("Hot Chocolate", 260)]),
     ("cakes", "Cakes", [("English Cake", 245), ("Millefeuille Cake", 280), ("Boksegna Cake", 250), ("Orange Cake", 230), ("Cheesecake", 230), ("Mini Cake", 280), ("Torta Cake 1 Kg", 1850), ("Torta Cake 2 Kg", 3700), ("Cookies 1 Kg", 1000), ("Cookies 1/2 Kg", 500)]),
     ("soft-drinks", "Soft Drinks", [("Soft Drink", 70), ("Ambo Water", 70), ("1 Liter Water", 50), ("1/2 Liter Water", 40)]),
@@ -796,7 +861,7 @@ DEFAULT_INVENTORY_ITEMS = [
 ]
 
 DEFAULT_RECIPE_INGREDIENTS = {
-    "moka-grand-signature-burger": [
+    "meekas-erp-signature-burger": [
         {"inventory_item_id": "angus-beef-patty", "quantity": 1},
         {"inventory_item_id": "brioche-bun", "quantity": 1},
     ],
@@ -841,7 +906,7 @@ DEFAULT_EMPLOYEES = [
         "first_name": "Selam",
         "last_name": "Tadesse",
         "preferred_name": "Selam",
-        "work_email": "selam.tadesse@mokagrand.local",
+        "work_email": "selam.tadesse@meekas.local",
         "mobile_phone": "+251 911 000 101",
         "employee_number": "GZ-001",
         "department_id": "operations",
@@ -851,7 +916,7 @@ DEFAULT_EMPLOYEES = [
         "employment_status": "Active",
         "joining_date": "2024-01-15",
         "work_location": "Main Restaurant",
-        "company": "MOKA GRAND",
+        "company": "MEEKA'S ERP",
         "branch": "Bole",
         "roles": ["HR", "Manager"],
         "permissions": ["employees:read", "employees:write", "departments:write"],
@@ -862,7 +927,7 @@ DEFAULT_EMPLOYEES = [
         "first_name": "Dawit",
         "last_name": "Mekonnen",
         "preferred_name": "Dawit",
-        "work_email": "dawit.mekonnen@mokagrand.local",
+        "work_email": "dawit.mekonnen@meekas.local",
         "mobile_phone": "+251 911 000 102",
         "employee_number": "GZ-002",
         "department_id": "kitchen",
@@ -873,7 +938,7 @@ DEFAULT_EMPLOYEES = [
         "employment_status": "Active",
         "joining_date": "2024-02-01",
         "work_location": "Kitchen",
-        "company": "MOKA GRAND",
+        "company": "MEEKA'S ERP",
         "branch": "Bole",
         "roles": ["Manager"],
         "permissions": ["employees:read", "team:write"],
@@ -884,7 +949,7 @@ DEFAULT_EMPLOYEES = [
         "first_name": "Hana",
         "last_name": "Bekele",
         "preferred_name": "Hana",
-        "work_email": "hana.bekele@mokagrand.local",
+        "work_email": "hana.bekele@meekas.local",
         "mobile_phone": "+251 911 000 103",
         "employee_number": "GZ-003",
         "department_id": "operations",
@@ -895,7 +960,7 @@ DEFAULT_EMPLOYEES = [
         "employment_status": "Active",
         "joining_date": "2024-03-10",
         "work_location": "Front Counter",
-        "company": "MOKA GRAND",
+        "company": "MEEKA'S ERP",
         "branch": "Bole",
         "roles": ["Employee"],
         "permissions": ["profile:read", "documents:read"],
@@ -1378,6 +1443,11 @@ def init_db():
                 username TEXT NOT NULL,
                 email TEXT NOT NULL DEFAULT '',
                 password_hash TEXT NOT NULL,
+                pin_hash TEXT NOT NULL DEFAULT '',
+                pin_lookup TEXT NOT NULL DEFAULT '',
+                pin_created_at TEXT NOT NULL DEFAULT '',
+                pin_failed_attempts INTEGER NOT NULL DEFAULT 0,
+                pin_locked_until TEXT NOT NULL DEFAULT '',
                 employee_id TEXT NOT NULL DEFAULT '',
                 is_active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL,
@@ -1386,6 +1456,25 @@ def init_db():
                 UNIQUE (tenant_id, username)
             )
             """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS attendance_records (
+                tenant_id TEXT NOT NULL,
+                employee_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                attendance_date TEXT NOT NULL,
+                clock_in_at TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'pin',
+                note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, employee_id, attendance_date)
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_attendance_by_date ON attendance_records (tenant_id, attendance_date, clock_in_at)"
         )
         connection.execute(
             """
@@ -1573,6 +1662,7 @@ def init_db():
         connection.execute("CREATE INDEX IF NOT EXISTS idx_restaurant_tables_status ON restaurant_tables (tenant_id, status)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_reservations_time ON restaurant_reservations (tenant_id, reservation_time, status)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications (tenant_id, status, created_at)")
+        ensure_user_pin_columns(connection)
         seed_default_products(connection, "tenant_001")
         seed_default_locations(connection, "tenant_001")
         seed_default_inventory(connection, "tenant_001")
@@ -1583,6 +1673,21 @@ def init_db():
         seed_default_hr(connection, "tenant_001")
         seed_default_security(connection, "tenant_001")
         seed_default_restaurant_tables(connection, "tenant_001")
+
+
+def ensure_user_pin_columns(connection: sqlite3.Connection):
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)").fetchall()}
+    additions = {
+        "pin_hash": "TEXT NOT NULL DEFAULT ''",
+        "pin_lookup": "TEXT NOT NULL DEFAULT ''",
+        "pin_created_at": "TEXT NOT NULL DEFAULT ''",
+        "pin_failed_attempts": "INTEGER NOT NULL DEFAULT 0",
+        "pin_locked_until": "TEXT NOT NULL DEFAULT ''",
+    }
+    for name, definition in additions.items():
+        if name not in columns:
+            connection.execute(f"ALTER TABLE users ADD COLUMN {name} {definition}")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_users_pin_lookup ON users (tenant_id, pin_lookup)")
 
 
 def ensure_order_columns(connection: sqlite3.Connection):
@@ -1695,6 +1800,16 @@ def backfill_stock_quants(connection: sqlite3.Connection, tenant_id: str):
 
 
 def seed_default_products(connection: sqlite3.Connection, tenant_id: str):
+    # Starter products belong only to a brand-new tenant.  Once a catalogue has
+    # been imported or managed by an administrator, adding these defaults back
+    # would create a confusing second menu.
+    existing_catalog = connection.execute(
+        "SELECT 1 FROM products WHERE tenant_id = ? LIMIT 1",
+        (tenant_id,),
+    ).fetchone()
+    if existing_catalog is not None:
+        return
+
     connection.executemany(
         """
         INSERT OR IGNORE INTO products (
@@ -1921,10 +2036,33 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+def pin_lookup(pin: str) -> str:
+    """A deterministic lookup allows unique PIN generation without storing PINs."""
+    return hmac.new(AUTH_SECRET.encode("utf-8"), pin.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def generate_unique_pin(connection: sqlite3.Connection, tenant_id: str) -> str:
+    excluded = set(MASTER_PIN_VALUES)
+    for _ in range(10000):
+        candidate = f"{secrets.randbelow(10000):04d}"
+        if candidate in excluded:
+            continue
+        used = connection.execute(
+            "SELECT 1 FROM users WHERE tenant_id = ? AND pin_lookup = ?",
+            (tenant_id, pin_lookup(candidate)),
+        ).fetchone()
+        if used is None:
+            return candidate
+    raise HTTPException(status_code=503, detail="No unused staff PIN is available")
+
+
+def user_has_admin_clearance(user: dict) -> bool:
+    return "SYSTEM_ADMIN" in set(user.get("roles", [])) or "*" in set(user.get("permissions", []))
+
+
 def seed_default_security(connection: sqlite3.Connection, tenant_id: str):
     timestamp = datetime.now(timezone.utc).isoformat()
     default_admin_email = "tekabe91@gmail.com"
-    default_admin_password = "Teku@2026"
     permissions = sorted({permission for role in DEFAULT_SECURITY_ROLES for permission in role["permissions"]})
     connection.executemany(
         """
@@ -1990,6 +2128,24 @@ def seed_default_security(connection: sqlite3.Connection, tenant_id: str):
             (tenant_id, role["id"], role["scope"].lower()),
         )
 
+    # Kitchen department employees receive the KDS role automatically on a
+    # new/local installation. Administrators can still change assignments from
+    # the normal role-management screen afterwards.
+    connection.execute(
+        """
+        INSERT INTO user_roles (tenant_id, user_id, role_id)
+        SELECT users.tenant_id, users.id, 'kitchen'
+        FROM users
+        JOIN employees ON employees.tenant_id = users.tenant_id
+            AND employees.id = users.employee_id
+        WHERE users.tenant_id = ?
+            AND users.is_active = 1
+            AND employees.department_id = 'kitchen'
+        ON CONFLICT(tenant_id, user_id, role_id) DO NOTHING
+        """,
+        (tenant_id,),
+    )
+
     existing_admin = connection.execute(
         "SELECT * FROM users WHERE tenant_id = ? AND username = 'admin'",
         (tenant_id,),
@@ -2001,18 +2157,21 @@ def seed_default_security(connection: sqlite3.Connection, tenant_id: str):
             (tenant_id,),
         ).fetchone()
         admin_employee_id = employee["id"] if employee else ""
+        initial_pin = generate_unique_pin(connection, tenant_id)
         connection.execute(
             """
             INSERT INTO users (
-                tenant_id, id, username, email, password_hash, employee_id,
+                tenant_id, id, username, email, password_hash, pin_hash, pin_lookup, pin_created_at, employee_id,
                 is_active, created_at, updated_at
             )
-            VALUES (?, 'admin', 'admin', ?, ?, ?, 1, ?, ?)
+            VALUES (?, 'admin', 'admin', ?, '', ?, ?, ?, ?, 1, ?, ?)
             """,
             (
                 tenant_id,
                 default_admin_email,
-                hash_password(default_admin_password),
+                hash_password(initial_pin),
+                pin_lookup(initial_pin),
+                timestamp,
                 admin_employee_id,
                 timestamp,
                 timestamp,
@@ -2020,8 +2179,13 @@ def seed_default_security(connection: sqlite3.Connection, tenant_id: str):
         )
     else:
         updates = {"email": default_admin_email, "updated_at": timestamp}
-        if verify_password("admin123", existing_admin["password_hash"]):
-            updates["password_hash"] = hash_password(default_admin_password)
+        if not existing_admin["pin_hash"]:
+            initial_pin = generate_unique_pin(connection, tenant_id)
+            updates.update({
+                "pin_hash": hash_password(initial_pin),
+                "pin_lookup": pin_lookup(initial_pin),
+                "pin_created_at": timestamp,
+            })
         assignments = ", ".join(f"{key} = ?" for key in updates)
         connection.execute(
             f"UPDATE users SET {assignments} WHERE tenant_id = ? AND id = ?",
@@ -2178,6 +2342,10 @@ def normalize_order_items(items: list[dict]) -> list[dict]:
         item_record = dict(item)
         item_record.setdefault("recipe", "")
         item_record.setdefault("status", ItemStatus.queued.value)
+        item_record.setdefault("entered_by", "")
+        item_record.setdefault("entered_by_name", "")
+        item_record.setdefault("entry_source", "C")
+        item_record.setdefault("responsible_waiter", "")
         normalized_items.append(item_record)
     return normalized_items
 
@@ -2316,6 +2484,9 @@ def row_to_product(row: sqlite3.Row) -> dict:
         "image_url": row["image_url"],
         "sort_order": row["sort_order"],
         "is_active": bool(row["is_active"]),
+        "has_pin": bool(row["pin_hash"]) if "pin_hash" in row.keys() else False,
+        "pin_created_at": row["pin_created_at"] if "pin_created_at" in row.keys() else "",
+        "pin_locked_until": row["pin_locked_until"] if "pin_locked_until" in row.keys() else "",
     }
 
 
@@ -2688,9 +2859,10 @@ def seed_default_restaurant_tables(connection: sqlite3.Connection, tenant_id: st
         return
     timestamp = datetime.now(timezone.utc).isoformat()
     rows = []
-    for number in range(1, 13):
-        rows.append((tenant_id, str(number), f"Table {number}", "Main Floor", "available", 4, 0, None, 0, "{}", timestamp, timestamp))
-    rows.append((tenant_id, "Walk-in", "Walk-in", "Counter", "available", 1, 0, None, 0, "{}", timestamp, timestamp))
+    for prefix, zone, count in (("I", "Inside", 26), ("V", "Varanda", 10), ("T", "Takeaway", 20)):
+        for number in range(1, count + 1):
+            table_id = f"{prefix}-{number}"
+            rows.append((tenant_id, table_id, table_id, zone, "available", 4, 0, None, 0, "{}", timestamp, timestamp))
     connection.executemany(
         """
         INSERT INTO restaurant_tables (
@@ -2753,7 +2925,20 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
                 timestamp,
             ),
         ).fetchone()
-    return row_to_payment(row)
+    payment_record = row_to_payment(row)
+    payment_summary = get_order_payment_summary(tenant_id, order_id)
+    order_total = calculate_order_total(order_record)
+    if payment_summary["paid_total"] >= order_total:
+        metadata = dict(order_record.get("metadata", {}))
+        metadata["payment_state"] = "paid"
+        metadata["paid_at"] = timestamp
+        save_order(tenant_id, copy_order_with_updates(order_record, metadata=metadata))
+        # A paid restaurant table becomes available; its kitchen ticket remains
+        # available to the preparation display and session audit.
+        if str(order_record.get("table_number", "")) and str(order_record.get("table_number")) != "Walk-in":
+            with get_db_connection() as connection:
+                set_restaurant_table_state(connection, tenant_id, str(order_record["table_number"]), "available", 0, None)
+    return payment_record
 
 
 def create_notification_record(tenant_id: str, notification: NotificationCreate) -> dict:
@@ -2786,13 +2971,41 @@ def get_order_payment_summary(tenant_id: str, order_id: int) -> dict:
     return {"payments": payments, "paid_total": paid}
 
 
+def get_session_unsettled_table_orders(tenant_id: str, session_id: str) -> list[dict]:
+    """Odoo-style closing control: do not close a restaurant session with open table bills."""
+    blocked = []
+    excluded_statuses = {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}
+    for order in list_stored_orders(tenant_id):
+        if order.get("session_id") != session_id or order.get("status") in excluded_statuses:
+            continue
+        table_id = str(order.get("table_number", ""))
+        if not table_id or table_id == "Walk-in":
+            continue
+        total = calculate_order_total(order)
+        paid = get_order_payment_summary(tenant_id, order["id"])["paid_total"]
+        if paid + 0.009 < total:
+            blocked.append({
+                "id": order["id"], "table_number": table_id, "order_ref": order.get("order_ref", ""),
+                "status": order.get("status", "draft"), "total": total, "paid_total": paid,
+                "balance_due": round(total - paid, 2), "waiter_name": order.get("waiter_name", ""),
+            })
+    return blocked
+
+
 def list_restaurant_tables(tenant_id: str) -> list[dict]:
     with get_db_connection() as connection:
         rows = connection.execute(
             """
             SELECT * FROM restaurant_tables
             WHERE tenant_id = ?
-            ORDER BY zone ASC, CASE WHEN id GLOB '[0-9]*' THEN CAST(id AS INTEGER) ELSE 9999 END ASC, id ASC
+            ORDER BY
+                CASE zone WHEN 'Inside' THEN 1 WHEN 'Varanda' THEN 2 WHEN 'Takeaway' THEN 3 ELSE 99 END ASC,
+                CASE
+                    WHEN id GLOB '[0-9]*' THEN CAST(id AS INTEGER)
+                    WHEN id GLOB '?-[0-9]*' THEN CAST(substr(id, instr(id, '-') + 1) AS INTEGER)
+                    ELSE 9999
+                END ASC,
+                id ASC
             """,
             (tenant_id,),
         ).fetchall()
@@ -3031,7 +3244,7 @@ def set_restaurant_table_state(
     guest_count: int = 0,
     order_id: int | None = None,
 ):
-    if not table_id:
+    if not table_id or table_id == "Walk-in":
         return
     normalized_status = status if status in TABLE_STATUSES else "available"
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -3051,10 +3264,10 @@ def set_restaurant_table_state(
         (
             tenant_id,
             table_id,
-            "Walk-in" if table_id == "Walk-in" else f"Table {table_id}",
-            "Counter" if table_id == "Walk-in" else "Main Floor",
+            f"Table {table_id}",
+            "Main Floor",
             normalized_status,
-            1 if table_id == "Walk-in" else 4,
+            4,
             guest_count,
             order_id,
             0,
@@ -3277,6 +3490,12 @@ def close_pos_session(tenant_id: str, session_id: str, payload: PosSessionClose)
         return None
     if existing["status"] != PosSessionStatus.active.value:
         raise HTTPException(status_code=409, detail="Only active POS sessions can be closed")
+    unsettled_orders = get_session_unsettled_table_orders(tenant_id, session_id)
+    if unsettled_orders:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "Review or cancel open table orders before closing the register", "orders": unsettled_orders},
+        )
     now = datetime.now(timezone.utc).isoformat()
     expected_cash = calculate_session_expected_cash(tenant_id, existing)
     discrepancy = round(payload.counted_cash - expected_cash, 2)
@@ -3379,7 +3598,12 @@ def set_stored_order_status(tenant_id: str, order_id: int, status: OrderStatus) 
     if order_record is None:
         return None
 
-    if status == OrderStatus.ready:
+    if status == OrderStatus.preparing:
+        order_record["items"] = [
+            {**item, "status": ItemStatus.preparing.value}
+            for item in order_record["items"]
+        ]
+    elif status == OrderStatus.ready:
         order_record["items"] = [
             {**item, "status": ItemStatus.ready.value}
             for item in order_record["items"]
@@ -3423,6 +3647,8 @@ def set_stored_order_item_status(
         order_record["status"] = OrderStatus.completed.value
     elif item_statuses.issubset({ItemStatus.ready.value, ItemStatus.completed.value}):
         order_record["status"] = OrderStatus.ready.value
+    elif ItemStatus.preparing.value in item_statuses:
+        order_record["status"] = OrderStatus.preparing.value
     else:
         order_record["status"] = OrderStatus.queued.value
 
@@ -3530,6 +3756,26 @@ def update_stored_product(tenant_id: str, product_id: str, product_update: Produ
         )
 
     return get_product(tenant_id, product_id)
+
+
+def delete_stored_product(tenant_id: str, product_id: str) -> bool:
+    """Remove an unpublished menu item and its recipe mapping; order history remains intact."""
+    with get_db_connection() as connection:
+        product_exists = connection.execute(
+            "SELECT 1 FROM products WHERE tenant_id = ? AND id = ?",
+            (tenant_id, product_id),
+        ).fetchone()
+        if product_exists is None:
+            return False
+        connection.execute(
+            "DELETE FROM product_recipes WHERE tenant_id = ? AND product_id = ?",
+            (tenant_id, product_id),
+        )
+        connection.execute(
+            "DELETE FROM products WHERE tenant_id = ? AND id = ?",
+            (tenant_id, product_id),
+        )
+    return True
 
 
 def list_inventory_items(tenant_id: str, include_inactive: bool = False) -> list[dict]:
@@ -4430,6 +4676,32 @@ def consume_inventory_for_order(tenant_id: str, order_record: dict):
                     )
 
 
+def restore_inventory_for_order(tenant_id: str, order_record: dict):
+    """Reverse a prior POS consumption before replacing a sent ticket."""
+    with get_db_connection() as connection:
+        for order_item in order_record["items"]:
+            product_id = order_item.get("product_id")
+            if not product_id:
+                product_row = connection.execute(
+                    "SELECT id FROM products WHERE tenant_id = ? AND name = ? ORDER BY sort_order ASC LIMIT 1",
+                    (tenant_id, order_item.get("name", "")),
+                ).fetchone()
+                product_id = product_row["id"] if product_row else None
+            if not product_id:
+                continue
+            recipe_rows = connection.execute(
+                "SELECT inventory_item_id, quantity FROM product_recipes WHERE tenant_id = ? AND product_id = ?",
+                (tenant_id, product_id),
+            ).fetchall()
+            for recipe_row in recipe_rows:
+                quantity = float(recipe_row["quantity"]) * float(order_item.get("qty", 0))
+                if quantity:
+                    apply_stock_move(
+                        connection, tenant_id, recipe_row["inventory_item_id"], quantity,
+                        "customer", "stock", "POS order correction", f"order:{order_record['id']}:product:{product_id}", "return",
+                    )
+
+
 def list_inventory_movements(tenant_id: str, limit: int = 50) -> list[dict]:
     with get_db_connection() as connection:
         rows = connection.execute(
@@ -4844,6 +5116,77 @@ def get_user_row(connection: sqlite3.Connection, tenant_id: str, user_id: str) -
     ).fetchone()
 
 
+def attendance_now() -> datetime:
+    return datetime.now(BUSINESS_TIMEZONE)
+
+
+def record_pin_attendance(tenant_id: str, user: dict) -> dict | None:
+    """Clock an employee in once per Addis Ababa business day after a valid PIN login."""
+    employee_id = str(user.get("employee_id") or "")
+    if not employee_id:
+        return None
+    now = attendance_now()
+    attendance_date = now.date().isoformat()
+    timestamp = now.isoformat()
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO attendance_records (
+                tenant_id, employee_id, user_id, attendance_date, clock_in_at,
+                source, note, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'pin', '', ?, ?)
+            ON CONFLICT(tenant_id, employee_id, attendance_date) DO UPDATE SET
+                updated_at = excluded.updated_at
+            """,
+            (tenant_id, employee_id, user["id"], attendance_date, timestamp, timestamp, timestamp),
+        )
+        row = connection.execute(
+            "SELECT * FROM attendance_records WHERE tenant_id = ? AND employee_id = ? AND attendance_date = ?",
+            (tenant_id, employee_id, attendance_date),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def has_active_attendance(tenant_id: str, employee_id: str) -> bool:
+    if not employee_id:
+        return True
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT 1 FROM attendance_records WHERE tenant_id = ? AND employee_id = ? AND attendance_date = ?",
+            (tenant_id, employee_id, attendance_now().date().isoformat()),
+        ).fetchone()
+    return row is not None
+
+
+def get_attendance_report(tenant_id: str, attendance_date: str = "") -> dict:
+    business_date = attendance_date or attendance_now().date().isoformat()
+    employees = list_employees(tenant_id, include_inactive=False)
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM attendance_records WHERE tenant_id = ? AND attendance_date = ? ORDER BY clock_in_at ASC",
+            (tenant_id, business_date),
+        ).fetchall()
+    by_employee = {row["employee_id"]: row for row in rows}
+    records = []
+    for employee in employees:
+        attendance = by_employee.get(employee["id"])
+        records.append({
+            "employee_id": employee["id"],
+            "employee_number": employee["employee_id"],
+            "employee_name": employee["full_name"],
+            "position": employee["position"],
+            "department": employee["department_name"],
+            "status": "Present" if attendance else "Absent",
+            "clock_in_at": attendance["clock_in_at"] if attendance else "",
+        })
+    return {
+        "business_date": business_date,
+        "timezone": "Africa/Addis_Ababa",
+        "summary": {"employee_count": len(records), "present_count": len(rows), "absent_count": len(records) - len(rows)},
+        "records": records,
+    }
+
+
 def enrich_user(connection: sqlite3.Connection, tenant_id: str, row: sqlite3.Row) -> dict:
     access = get_user_access(connection, tenant_id, row["id"])
     user = row_to_user(row)
@@ -4854,6 +5197,7 @@ def enrich_user(connection: sqlite3.Connection, tenant_id: str, row: sqlite3.Row
             "permissions": access["permissions"],
             "scopes": access["scopes"],
             "access_scope": access["scope"],
+            "attendance_active": has_active_attendance(tenant_id, row["employee_id"]),
         }
     )
     return user
@@ -4894,20 +5238,23 @@ def create_user_record(tenant_id: str, user: UserCreate, actor_user_id: str = ""
             if employee_exists is None:
                 raise HTTPException(status_code=404, detail="Employee not found")
         try:
+            issued_pin = generate_unique_pin(connection, tenant_id)
             connection.execute(
                 """
                 INSERT INTO users (
-                    tenant_id, id, username, email, password_hash, employee_id,
+                    tenant_id, id, username, email, password_hash, pin_hash, pin_lookup, pin_created_at, employee_id,
                     is_active, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     tenant_id,
                     user_id,
                     payload["username"],
                     payload["email"],
-                    hash_password(payload["password"]),
+                    hash_password(issued_pin),
+                    pin_lookup(issued_pin),
+                    timestamp,
                     payload["employee_id"],
                     1 if payload["is_active"] else 0,
                     timestamp,
@@ -4919,7 +5266,8 @@ def create_user_record(tenant_id: str, user: UserCreate, actor_user_id: str = ""
         if payload["employee_id"]:
             sync_employee_security_fields(connection, tenant_id, payload["employee_id"], user_id)
         log_audit(connection, tenant_id, actor_user_id, "Create User", "users", user_id, {}, {"username": payload["username"], "employee_id": payload["employee_id"]})
-    return get_user(tenant_id, user_id)
+    created = get_user(tenant_id, user_id)
+    return {**created, "issued_pin": issued_pin}
 
 
 def update_user_record(tenant_id: str, user_id: str, user_update: UserUpdate, actor_user_id: str = "") -> dict | None:
@@ -4945,36 +5293,32 @@ def update_user_record(tenant_id: str, user_id: str, user_update: UserUpdate, ac
     return get_user(tenant_id, user_id)
 
 
-def reset_user_password(tenant_id: str, user_id: str, password: str, actor_user_id: str = "") -> dict | None:
+def reset_user_pin(tenant_id: str, user_id: str, requested_pin: str | None = None, actor_user_id: str = "") -> dict | None:
     if get_user(tenant_id, user_id) is None:
         return None
     timestamp = datetime.now(timezone.utc).isoformat()
     with get_db_connection() as connection:
-        connection.execute(
-            "UPDATE users SET password_hash = ?, updated_at = ? WHERE tenant_id = ? AND id = ?",
-            (hash_password(password), timestamp, tenant_id, user_id),
-        )
-        log_audit(connection, tenant_id, actor_user_id, "Reset Password", "users", user_id)
-    return get_user(tenant_id, user_id)
-
-
-def change_user_password(tenant_id: str, user_id: str, payload: PasswordChange) -> dict:
-    timestamp = datetime.now(timezone.utc).isoformat()
-    with get_db_connection() as connection:
-        row = connection.execute(
-            "SELECT * FROM users WHERE tenant_id = ? AND id = ?",
-            (tenant_id, user_id),
+        pin = requested_pin or generate_unique_pin(connection, tenant_id)
+        if pin in MASTER_PIN_VALUES:
+            raise HTTPException(status_code=400, detail="This PIN is reserved for emergency administrator access")
+        duplicate = connection.execute(
+            "SELECT 1 FROM users WHERE tenant_id = ? AND pin_lookup = ? AND id != ?",
+            (tenant_id, pin_lookup(pin), user_id),
         ).fetchone()
-        if row is None or not row["is_active"]:
-            raise HTTPException(status_code=404, detail="User not found")
-        if not verify_password(payload.current_password, row["password_hash"]):
-            raise HTTPException(status_code=401, detail="Current password is incorrect")
+        if duplicate:
+            raise HTTPException(status_code=409, detail="PIN is already assigned to another user")
         connection.execute(
-            "UPDATE users SET password_hash = ?, updated_at = ? WHERE tenant_id = ? AND id = ?",
-            (hash_password(payload.new_password), timestamp, tenant_id, user_id),
+            """
+            UPDATE users
+            SET pin_hash = ?, pin_lookup = ?, pin_created_at = ?, pin_failed_attempts = 0,
+                pin_locked_until = '', updated_at = ?
+            WHERE tenant_id = ? AND id = ?
+            """,
+            (hash_password(pin), pin_lookup(pin), timestamp, timestamp, tenant_id, user_id),
         )
-        log_audit(connection, tenant_id, user_id, "Change Password", "users", user_id)
-    return get_user(tenant_id, user_id)
+        log_audit(connection, tenant_id, actor_user_id, "Reset PIN", "users", user_id)
+    reset = get_user(tenant_id, user_id)
+    return {**reset, "issued_pin": pin}
 
 
 def deactivate_user(tenant_id: str, user_id: str, actor_user_id: str = "") -> dict | None:
@@ -5193,20 +5537,53 @@ def log_audit(
     )
 
 
-def authenticate_user(tenant_id: str, credentials: LoginRequest) -> dict:
+def authenticate_pin(tenant_id: str, credentials: PinLoginRequest) -> dict:
     with get_db_connection() as connection:
-        row = connection.execute(
-            """
-            SELECT * FROM users
-            WHERE tenant_id = ? AND (username = ? OR email = ?)
-            """,
-            (tenant_id, credentials.username, credentials.username),
-        ).fetchone()
-        if row is None or not row["is_active"] or not verify_password(credentials.password, row["password_hash"]):
-            raise HTTPException(status_code=401, detail="Invalid username or password")
+        is_master_pin = any(hmac.compare_digest(credentials.pin, master_pin) for master_pin in MASTER_PIN_VALUES)
+        if is_master_pin:
+            row = connection.execute(
+                "SELECT * FROM users WHERE tenant_id = ? AND id = 'admin' AND is_active = 1",
+                (tenant_id,),
+            ).fetchone()
+            if row is None:
+                raise HTTPException(status_code=401, detail="Emergency access is unavailable")
+            user = enrich_user(connection, tenant_id, row)
+            log_audit(connection, tenant_id, row["id"], "Master PIN Login", "auth", row["id"])
+        else:
+            # Normal staff PINs are unique per tenant. The login screen remains anonymous;
+            # identity is resolved here and never needs to be exposed at the terminal.
+            row = connection.execute(
+                "SELECT * FROM users WHERE tenant_id = ? AND pin_lookup = ? AND is_active = 1",
+                (tenant_id, pin_lookup(credentials.pin)),
+            ).fetchone()
+            if row is None or not row["is_active"]:
+                raise HTTPException(status_code=401, detail="Invalid PIN")
+            locked_until = row["pin_locked_until"] or ""
+            if locked_until:
+                try:
+                    if datetime.fromisoformat(locked_until) > datetime.now(timezone.utc):
+                        raise HTTPException(status_code=429, detail="PIN is temporarily locked. Ask a manager to reset it.")
+                except ValueError:
+                    pass
+            if not row["pin_hash"] or not verify_password(credentials.pin, row["pin_hash"]):
+                failures = int(row["pin_failed_attempts"] or 0) + 1
+                lock_until = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat() if failures >= 5 else ""
+                connection.execute(
+                    "UPDATE users SET pin_failed_attempts = ?, pin_locked_until = ?, updated_at = ? WHERE tenant_id = ? AND id = ?",
+                    (0 if lock_until else failures, lock_until, datetime.now(timezone.utc).isoformat(), tenant_id, row["id"]),
+                )
+                raise HTTPException(status_code=401, detail="Invalid PIN")
+            connection.execute(
+                "UPDATE users SET pin_failed_attempts = 0, pin_locked_until = '', updated_at = ? WHERE tenant_id = ? AND id = ?",
+                (datetime.now(timezone.utc).isoformat(), tenant_id, row["id"]),
+            )
+            user = enrich_user(connection, tenant_id, get_user_row(connection, tenant_id, row["id"]))
+            log_audit(connection, tenant_id, row["id"], "PIN Login", "auth", row["id"])
         token = create_access_token(tenant_id, row["id"])
-        user = enrich_user(connection, tenant_id, get_user_row(connection, tenant_id, row["id"]))
-        log_audit(connection, tenant_id, row["id"], "Login", "auth", row["id"])
+    attendance = record_pin_attendance(tenant_id, user)
+    if attendance:
+        user["attendance_active"] = True
+        user["clock_in_at"] = attendance["clock_in_at"]
     return {"access_token": token, "token_type": "bearer", "user": user}
 
 
@@ -5217,11 +5594,18 @@ def get_current_user_from_header(tenant_id: str, authorization: str = "") -> dic
     user = get_user(tenant_id, payload["user_id"])
     if user is None or not user["is_active"]:
         raise HTTPException(status_code=401, detail="User not active")
+    if user.get("employee_id") and not user.get("attendance_active"):
+        raise HTTPException(status_code=403, detail="Clock in with your four-digit PIN to activate today's access")
     return user
 
 
 @app.middleware("http")
 async def require_api_login(request: Request, call_next):
+    # A browser sends an unauthenticated CORS preflight before the real
+    # authenticated request.  Let CORSMiddleware answer it; enforce the token
+    # on the following request that actually changes or reads protected data.
+    if request.method == "OPTIONS":
+        return await call_next(request)
     if request.url.path.startswith("/api/") and not request.url.path.startswith("/api/auth/"):
         parts = request.url.path.strip("/").split("/")
         tenant_id = next((part for part in parts[1:] if part.startswith("tenant_")), "tenant_001")
@@ -5241,6 +5625,53 @@ def require_permission(user: dict, permission: str):
 def require_role(user: dict, role_name: str):
     if role_name not in set(user.get("roles", [])):
         raise HTTPException(status_code=403, detail=f"Role required: {role_name}")
+
+
+def require_pos_register_control(tenant_id: str, authorization: str) -> dict:
+    user = get_current_user_from_header(tenant_id, authorization)
+    roles = set(user.get("roles", []))
+    if not roles.intersection({"CASHIER", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"}) and "*" not in set(user.get("permissions", [])):
+        raise HTTPException(status_code=403, detail="Only a cashier or administrator can control the register")
+    return user
+
+
+def require_pos_service_user(tenant_id: str, authorization: str) -> dict:
+    user = get_current_user_from_header(tenant_id, authorization)
+    roles = set(user.get("roles", []))
+    if not roles.intersection({"WAITER", "CASHIER", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"}) and "*" not in set(user.get("permissions", [])):
+        raise HTTPException(status_code=403, detail="Restaurant service access is required")
+    return user
+
+
+def require_kitchen_user(tenant_id: str, authorization: str) -> dict:
+    """Allow only explicitly assigned kitchen staff or management on the KDS."""
+    user = get_current_user_from_header(tenant_id, authorization)
+    roles = set(user.get("roles", []))
+    permissions = set(user.get("permissions", []))
+    if not roles.intersection({"KITCHEN", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"}) and not permissions.intersection({"*", "kds.view", "kds.update"}):
+        raise HTTPException(status_code=403, detail="Kitchen display access is required")
+    return user
+
+
+def is_waiter_only_user(user: dict) -> bool:
+    roles = set(user.get("roles", []))
+    return "WAITER" in roles and not roles.intersection({"CASHIER", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"})
+
+
+def require_pos_reporting_user(tenant_id: str, authorization: str) -> dict:
+    user = get_current_user_from_header(tenant_id, authorization)
+    roles = set(user.get("roles", []))
+    if not roles.intersection({"CASHIER", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"}) and "*" not in set(user.get("permissions", [])):
+        raise HTTPException(status_code=403, detail="POS reporting is restricted to cashier and management roles")
+    return user
+
+
+def require_system_admin_user(tenant_id: str, authorization: str) -> dict:
+    """Protect PIN issuance and security administration at the API boundary."""
+    user = get_current_user_from_header(tenant_id, authorization)
+    if not user_has_admin_clearance(user):
+        raise HTTPException(status_code=403, detail="System administrator clearance is required")
+    return user
 
 
 def get_data_scope(user: dict) -> str:
@@ -5274,12 +5705,15 @@ def create_user_from_employee(tenant_id: str, employee_id: str, payload: Employe
     email = payload.email or employee["work_email"]
     user = create_user_record(
         tenant_id,
-        UserCreate(username=username, email=email, password=payload.password, employee_id=employee_id),
+        UserCreate(username=username, email=email, employee_id=employee_id),
         actor_user_id,
     )
+    issued_pin = user.get("issued_pin", "")
     for role_id in payload.role_ids:
         user = assign_user_role(tenant_id, UserRoleAssignment(user_id=user["id"], role_id=role_id), actor_user_id)
-    return user
+    # Role assignment refreshes the user record; retain the one-time PIN that
+    # was generated at account creation so an administrator can hand it over.
+    return {**user, "issued_pin": issued_pin}
 
 
 def get_security_dashboard(tenant_id: str) -> dict:
@@ -5423,13 +5857,12 @@ def normalize_pos_payment_method(method: str) -> str:
 
 
 def calculate_session_expected_cash(tenant_id: str, session: dict) -> float:
-    orders = [
-        order for order in list_stored_orders(tenant_id)
-        if order["session_id"] == session["id"]
-        and order["status"] not in {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}
-        and normalize_pos_payment_method(order.get("payment_method", "Cash")) == "Cash"
-    ]
-    cash_sales = sum(calculate_order_total(order) for order in orders)
+    cash_sales = sum(
+        payment["amount"]
+        for order in list_stored_orders(tenant_id) if order["session_id"] == session["id"]
+        for payment in list_order_payments(tenant_id, order["id"])
+        if payment["status"] in {"authorized", "captured"} and normalize_pos_payment_method(payment["method"]) == "Cash"
+    )
     cash_movements = sum(movement["amount"] for movement in list_pos_cash_movements(tenant_id, session["id"]))
     return round(float(session["opening_balance"]) + cash_sales + cash_movements, 2)
 
@@ -5441,7 +5874,7 @@ def build_pos_session_report(tenant_id: str, session_id: str) -> dict:
 
     orders = [order for order in list_stored_orders(tenant_id) if order["session_id"] == session_id]
     movements = list_pos_cash_movements(tenant_id, session_id)
-    counted_statuses = {OrderStatus.queued.value, OrderStatus.ready.value, OrderStatus.completed.value}
+    counted_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value}
     void_statuses = {OrderStatus.cancelled.value, OrderStatus.refunded.value}
     sale_orders = [order for order in orders if order["status"] in counted_statuses]
     void_orders = [order for order in orders if order["status"] in void_statuses]
@@ -5566,21 +5999,65 @@ def startup_event():
     init_db()
 
 @app.websocket("/ws/kds/{tenant_id}")
-async def kds_websocket_endpoint(websocket: WebSocket, tenant_id: str):
+async def kds_websocket_endpoint(websocket: WebSocket, tenant_id: str, access_token: str = Query(default="")):
+    try:
+        require_kitchen_user(tenant_id, f"Bearer {access_token}")
+    except HTTPException:
+        await websocket.close(code=1008)
+        return
     await kds_hub.connect(tenant_id, websocket)
     try:
         while True:
-            data = await websocket.receive_text()
-            event = json.loads(data)
-            print(f"🔄 Event received from kitchen: {event}")
-            await kds_hub.broadcast_order(tenant_id, event)
+            # The server is authoritative for status changes. KDS clients only
+            # receive broadcast events; status updates use the authenticated API.
+            await websocket.receive_text()
     except WebSocketDisconnect:
         kds_hub.disconnect(tenant_id, websocket)
 
 
-@app.post("/api/auth/{tenant_id}/login")
-async def login(tenant_id: str, credentials: LoginRequest):
-    return authenticate_user(tenant_id, credentials)
+def kitchen_order_payload(order: dict) -> dict:
+    """Return the preparation data required by an authenticated kitchen display."""
+    return {
+        "id": order["id"],
+        "table_number": order.get("table_number", ""),
+        "waiter_name": order.get("waiter_name", ""),
+        "guest_count": order.get("guest_count", 0),
+        "status": order.get("status", "queued"),
+        "notes": order.get("notes", ""),
+        "kitchen_station": order.get("kitchen_station", "Main Kitchen"),
+        "created_at": order.get("created_at", ""),
+        "updated_at": order.get("updated_at", ""),
+        "items": [
+            {
+                "name": item.get("name", ""), "qty": item.get("qty", 0), "recipe": item.get("recipe", ""),
+                "status": item.get("status", "queued"), "entry_source": item.get("entry_source", "C"),
+                "responsible_waiter": item.get("responsible_waiter") or order.get("waiter_name", ""),
+            }
+            for item in order.get("items", [])
+        ],
+    }
+
+
+@app.get("/api/kds/{tenant_id}/orders")
+async def kitchen_orders(tenant_id: str, authorization: str = Header(default="")):
+    require_kitchen_user(tenant_id, authorization)
+    return {"orders": [kitchen_order_payload(order) for order in list_stored_orders(tenant_id)]}
+
+
+@app.patch("/api/kds/{tenant_id}/orders/{order_id}/status")
+async def kitchen_order_status(tenant_id: str, order_id: int, status_update: OrderStatusUpdate, authorization: str = Header(default="")):
+    require_kitchen_user(tenant_id, authorization)
+    order_record = set_stored_order_status(tenant_id, order_id, status_update.status)
+    if order_record is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    payload = kitchen_order_payload(order_record)
+    await kds_hub.broadcast_order(tenant_id, {"event": "ORDER_STATUS_UPDATED", "data": payload})
+    return {"status": "success", "order": payload}
+
+
+@app.post("/api/auth/{tenant_id}/pin-login")
+async def pin_login(tenant_id: str, credentials: PinLoginRequest):
+    return authenticate_pin(tenant_id, credentials)
 
 
 @app.post("/api/auth/{tenant_id}/logout")
@@ -5596,15 +6073,19 @@ async def current_user(tenant_id: str, authorization: str = Header(default="")):
     return {"user": get_current_user_from_header(tenant_id, authorization)}
 
 
-@app.post("/api/auth/{tenant_id}/change-password")
-async def change_password(tenant_id: str, payload: PasswordChange, authorization: str = Header(default="")):
-    current_user = get_current_user_from_header(tenant_id, authorization)
-    return {"status": "success", "user": change_user_password(tenant_id, current_user["id"], payload)}
+@app.get("/api/attendance/{tenant_id}/report")
+async def attendance_report(
+    tenant_id: str,
+    attendance_date: str = Query(default=""),
+    authorization: str = Header(default=""),
+):
+    require_system_admin_user(tenant_id, authorization)
+    return get_attendance_report(tenant_id, attendance_date)
 
 
-@app.post("/auth/login")
-async def login_default_tenant(credentials: LoginRequest):
-    return authenticate_user("tenant_001", credentials)
+@app.post("/auth/pin-login")
+async def pin_login_default_tenant(credentials: PinLoginRequest):
+    return authenticate_pin("tenant_001", credentials)
 
 
 @app.post("/auth/logout")
@@ -5617,31 +6098,27 @@ async def current_user_default_tenant(authorization: str = Header(default="")):
     return await current_user("tenant_001", authorization)
 
 
-@app.post("/auth/change-password")
-async def change_password_default_tenant(payload: PasswordChange, authorization: str = Header(default="")):
-    return await change_password("tenant_001", payload, authorization)
-
-
 @app.get("/api/security/{tenant_id}/dashboard")
-async def security_dashboard(tenant_id: str):
+async def security_dashboard(tenant_id: str, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return get_security_dashboard(tenant_id)
 
 
 @app.get("/api/users/{tenant_id}")
-async def get_users(tenant_id: str, include_inactive: bool = Query(default=True)):
+async def get_users(tenant_id: str, include_inactive: bool = Query(default=True), authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"users": list_users(tenant_id, include_inactive)}
 
 
 @app.post("/api/users/{tenant_id}")
 async def create_user(tenant_id: str, user: UserCreate, authorization: str = Header(default="")):
-    actor = ""
-    if authorization:
-        actor = get_current_user_from_header(tenant_id, authorization)["id"]
+    actor = require_system_admin_user(tenant_id, authorization)["id"]
     return {"status": "success", "user": create_user_record(tenant_id, user, actor)}
 
 
 @app.get("/api/users/{tenant_id}/{user_id}")
-async def get_user_endpoint(tenant_id: str, user_id: str):
+async def get_user_endpoint(tenant_id: str, user_id: str, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     user = get_user(tenant_id, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -5650,17 +6127,17 @@ async def get_user_endpoint(tenant_id: str, user_id: str):
 
 @app.patch("/api/users/{tenant_id}/{user_id}")
 async def update_user(tenant_id: str, user_id: str, user_update: UserUpdate, authorization: str = Header(default="")):
-    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    actor = require_system_admin_user(tenant_id, authorization)["id"]
     user = update_user_record(tenant_id, user_id, user_update, actor)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return {"status": "success", "user": user}
 
 
-@app.post("/api/users/{tenant_id}/{user_id}/reset-password")
-async def reset_password(tenant_id: str, user_id: str, payload: PasswordReset, authorization: str = Header(default="")):
-    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
-    user = reset_user_password(tenant_id, user_id, payload.password, actor)
+@app.post("/api/users/{tenant_id}/{user_id}/reset-pin")
+async def reset_pin(tenant_id: str, user_id: str, payload: PinReset, authorization: str = Header(default="")):
+    actor = require_system_admin_user(tenant_id, authorization)["id"]
+    user = reset_user_pin(tenant_id, user_id, payload.pin, actor)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return {"status": "success", "user": user}
@@ -5668,7 +6145,7 @@ async def reset_password(tenant_id: str, user_id: str, payload: PasswordReset, a
 
 @app.post("/api/users/{tenant_id}/{user_id}/deactivate")
 async def deactivate_user_endpoint(tenant_id: str, user_id: str, authorization: str = Header(default="")):
-    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    actor = require_system_admin_user(tenant_id, authorization)["id"]
     user = deactivate_user(tenant_id, user_id, actor)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -5676,8 +6153,8 @@ async def deactivate_user_endpoint(tenant_id: str, user_id: str, authorization: 
 
 
 @app.get("/users")
-async def get_users_default_tenant(include_inactive: bool = Query(default=True)):
-    return await get_users("tenant_001", include_inactive)
+async def get_users_default_tenant(include_inactive: bool = Query(default=True), authorization: str = Header(default="")):
+    return await get_users("tenant_001", include_inactive, authorization)
 
 
 @app.post("/users")
@@ -5686,22 +6163,25 @@ async def create_user_default_tenant(user: UserCreate, authorization: str = Head
 
 
 @app.get("/users/{user_id}")
-async def get_user_default_tenant(user_id: str):
-    return await get_user_endpoint("tenant_001", user_id)
+async def get_user_default_tenant(user_id: str, authorization: str = Header(default="")):
+    return await get_user_endpoint("tenant_001", user_id, authorization)
 
 
 @app.get("/api/roles/{tenant_id}")
-async def get_roles(tenant_id: str):
+async def get_roles(tenant_id: str, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"roles": list_roles(tenant_id)}
 
 
 @app.post("/api/roles/{tenant_id}")
-async def create_role(tenant_id: str, role: RoleCreate):
+async def create_role(tenant_id: str, role: RoleCreate, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"status": "success", "role": create_role_record(tenant_id, role)}
 
 
 @app.get("/api/roles/{tenant_id}/{role_id}")
-async def get_role_endpoint(tenant_id: str, role_id: str):
+async def get_role_endpoint(tenant_id: str, role_id: str, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     role = get_role(tenant_id, role_id)
     if role is None:
         raise HTTPException(status_code=404, detail="Role not found")
@@ -5709,7 +6189,8 @@ async def get_role_endpoint(tenant_id: str, role_id: str):
 
 
 @app.patch("/api/roles/{tenant_id}/{role_id}")
-async def update_role(tenant_id: str, role_id: str, role_update: RoleUpdate):
+async def update_role(tenant_id: str, role_id: str, role_update: RoleUpdate, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     role = update_role_record(tenant_id, role_id, role_update)
     if role is None:
         raise HTTPException(status_code=404, detail="Role not found")
@@ -5717,44 +6198,47 @@ async def update_role(tenant_id: str, role_id: str, role_update: RoleUpdate):
 
 
 @app.get("/roles")
-async def get_roles_default_tenant():
-    return await get_roles("tenant_001")
+async def get_roles_default_tenant(authorization: str = Header(default="")):
+    return await get_roles("tenant_001", authorization)
 
 
 @app.get("/roles/{role_id}")
-async def get_role_default_tenant(role_id: str):
-    return await get_role_endpoint("tenant_001", role_id)
+async def get_role_default_tenant(role_id: str, authorization: str = Header(default="")):
+    return await get_role_endpoint("tenant_001", role_id, authorization)
 
 
 @app.get("/api/permissions/{tenant_id}")
-async def get_permissions(tenant_id: str):
+async def get_permissions(tenant_id: str, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"permissions": list_permissions(tenant_id)}
 
 
 @app.post("/api/permissions/{tenant_id}")
-async def create_permission(tenant_id: str, permission: PermissionCreate):
+async def create_permission(tenant_id: str, permission: PermissionCreate, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"status": "success", "permission": create_permission_record(tenant_id, permission)}
 
 
 @app.get("/permissions")
-async def get_permissions_default_tenant():
-    return await get_permissions("tenant_001")
+async def get_permissions_default_tenant(authorization: str = Header(default="")):
+    return await get_permissions("tenant_001", authorization)
 
 
 @app.get("/api/data-scopes/{tenant_id}")
-async def get_data_scopes(tenant_id: str):
+async def get_data_scopes(tenant_id: str, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"scopes": list_data_scopes(tenant_id)}
 
 
 @app.post("/api/user-roles/{tenant_id}")
 async def add_user_role(tenant_id: str, assignment: UserRoleAssignment, authorization: str = Header(default="")):
-    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    actor = require_system_admin_user(tenant_id, authorization)["id"]
     return {"status": "success", "user": assign_user_role(tenant_id, assignment, actor)}
 
 
 @app.delete("/api/user-roles/{tenant_id}")
 async def delete_user_role(tenant_id: str, assignment: UserRoleAssignment, authorization: str = Header(default="")):
-    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    actor = require_system_admin_user(tenant_id, authorization)["id"]
     return {"status": "success", "user": remove_user_role(tenant_id, assignment, actor)}
 
 
@@ -5764,23 +6248,25 @@ async def add_user_role_default_tenant(assignment: UserRoleAssignment, authoriza
 
 
 @app.post("/api/role-permissions/{tenant_id}")
-async def add_role_permission(tenant_id: str, assignment: RolePermissionAssignment):
+async def add_role_permission(tenant_id: str, assignment: RolePermissionAssignment, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"status": "success", "role": assign_role_permission(tenant_id, assignment)}
 
 
 @app.delete("/api/role-permissions/{tenant_id}")
-async def delete_role_permission(tenant_id: str, assignment: RolePermissionAssignment):
+async def delete_role_permission(tenant_id: str, assignment: RolePermissionAssignment, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"status": "success", "role": remove_role_permission(tenant_id, assignment)}
 
 
 @app.post("/role-permissions")
-async def add_role_permission_default_tenant(assignment: RolePermissionAssignment):
-    return await add_role_permission("tenant_001", assignment)
+async def add_role_permission_default_tenant(assignment: RolePermissionAssignment, authorization: str = Header(default="")):
+    return await add_role_permission("tenant_001", assignment, authorization)
 
 
 @app.post("/api/employees/{tenant_id}/{employee_id}/create-user")
 async def create_employee_user(tenant_id: str, employee_id: str, payload: EmployeeUserCreate, authorization: str = Header(default="")):
-    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    actor = require_system_admin_user(tenant_id, authorization)["id"]
     return {"status": "success", "user": create_user_from_employee(tenant_id, employee_id, payload, actor)}
 
 
@@ -5789,7 +6275,7 @@ async def assign_employee_role(tenant_id: str, employee_id: str, assignment: Use
     employee = get_employee(tenant_id, employee_id)
     if employee is None:
         raise HTTPException(status_code=404, detail="Employee not found")
-    actor = get_current_user_from_header(tenant_id, authorization)["id"] if authorization else ""
+    actor = require_system_admin_user(tenant_id, authorization)["id"]
     return {"status": "success", "user": assign_user_role(tenant_id, assignment, actor)}
 
 
@@ -5811,8 +6297,16 @@ async def update_product(tenant_id: str, product_id: str, product_update: Produc
     return {"status": "success", "product": product}
 
 
+@app.delete("/api/products/{tenant_id}/{product_id}")
+async def delete_product(tenant_id: str, product_id: str):
+    if not delete_stored_product(tenant_id, product_id):
+        raise HTTPException(status_code=404, detail="Product not found")
+    return {"status": "success", "deleted_product_id": product_id}
+
+
 @app.get("/api/reports/pos/{tenant_id}")
-async def get_pos_report(tenant_id: str):
+async def get_pos_report(tenant_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     return build_pos_report(tenant_id)
 
 
@@ -5822,22 +6316,36 @@ async def active_pos_session(tenant_id: str, cashier_name: str = Query(default="
 
 
 @app.get("/api/pos/{tenant_id}/sessions")
-async def get_pos_sessions(tenant_id: str):
+async def get_pos_sessions(tenant_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     return {"sessions": list_pos_sessions(tenant_id)}
 
 
 @app.get("/api/pos/{tenant_id}/sessions/{session_id}/report")
-async def get_pos_session_report(tenant_id: str, session_id: str):
+async def get_pos_session_report(tenant_id: str, session_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     return build_pos_session_report(tenant_id, session_id)
 
 
 @app.get("/api/pos/{tenant_id}/sessions/{session_id}/cash-movements")
-async def get_pos_cash_movements(tenant_id: str, session_id: str):
+async def get_pos_cash_movements(tenant_id: str, session_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     return {"movements": list_pos_cash_movements(tenant_id, session_id)}
 
 
+@app.get("/api/pos/{tenant_id}/sessions/{session_id}/closing-check")
+async def get_pos_session_closing_check(tenant_id: str, session_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
+    session = get_pos_session(tenant_id, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="POS session not found")
+    orders = get_session_unsettled_table_orders(tenant_id, session_id)
+    return {"can_close": not orders, "orders": orders}
+
+
 @app.post("/api/pos/{tenant_id}/cash-movements")
-async def post_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate):
+async def post_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate, authorization: str = Header(default="")):
+    require_pos_register_control(tenant_id, authorization)
     movement = create_pos_cash_movement(tenant_id, payload)
     return {
         "status": "success",
@@ -5847,12 +6355,14 @@ async def post_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate)
 
 
 @app.post("/api/pos/{tenant_id}/sessions/open")
-async def open_pos_session_endpoint(tenant_id: str, payload: PosSessionOpen):
+async def open_pos_session_endpoint(tenant_id: str, payload: PosSessionOpen, authorization: str = Header(default="")):
+    require_pos_register_control(tenant_id, authorization)
     return {"status": "success", "session": open_pos_session(tenant_id, payload)}
 
 
 @app.post("/api/pos/{tenant_id}/sessions/{session_id}/close")
-async def close_pos_session_endpoint(tenant_id: str, session_id: str, payload: PosSessionClose):
+async def close_pos_session_endpoint(tenant_id: str, session_id: str, payload: PosSessionClose, authorization: str = Header(default="")):
+    require_pos_register_control(tenant_id, authorization)
     session = close_pos_session(tenant_id, session_id, payload)
     if session is None:
         raise HTTPException(status_code=404, detail="POS session not found")
@@ -6100,14 +6610,156 @@ async def update_tenant_settings(tenant_id: str, settings: TenantSettings):
     return {"status": "success", "settings": save_settings(tenant_id, settings)}
 
 
+@app.get("/public/settings/{tenant_id}")
+async def get_public_settings(tenant_id: str):
+    settings = get_settings(tenant_id)
+    return {
+        "settings": {
+            "restaurant_name": settings.get("restaurant_name", DEFAULT_SETTINGS["restaurant_name"]),
+            "currency": settings.get("currency", DEFAULT_SETTINGS["currency"]),
+            "receipt_footer": settings.get("receipt_footer", DEFAULT_SETTINGS["receipt_footer"]),
+        }
+    }
+
+
+@app.get("/public/menu/{tenant_id}")
+async def get_public_menu(tenant_id: str, limit: int = Query(default=500, ge=1, le=500)):
+    def public_product_name(product: dict) -> str:
+        name = product["name"]
+        return re.sub(r"\bMeeka\b(?!'s)", "MEEKA'S", name, flags=re.IGNORECASE)
+
+    products = []
+    seen: set[tuple[str, str, float]] = set()
+    for product in list_products(tenant_id):
+        if product["category"].strip().lower() in {"extra", "extras", "management"}:
+            continue
+        public_name = public_product_name(product)
+        dedupe_key = (product["category"], public_name.lower(), float(product["price"]))
+        if dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+        products.append(
+            {
+                "id": product["id"],
+                "category": product["category"],
+                "category_label": product["category_label"],
+                "name": public_name,
+                "description": product["description"],
+                "price": product["price"],
+                "image_url": product["image_url"],
+                "sort_order": product["sort_order"],
+            }
+        )
+        if len(products) >= limit:
+            break
+    categories: dict[str, dict[str, Any]] = {}
+    for product in products:
+        category = product["category"]
+        categories.setdefault(
+            category,
+            {
+                "id": category,
+                "label": product["category_label"],
+                "count": 0,
+            },
+        )
+        categories[category]["count"] += 1
+    return {
+        "categories": list(categories.values()),
+        "products": products,
+    }
+
+
+@app.get("/public/order-context/{tenant_id}")
+async def get_public_order_context(tenant_id: str):
+    """Expose only the public availability needed by the mobile ordering page."""
+    session = get_active_pos_session(tenant_id)
+    return {
+        "ordering_available": session is not None,
+        "service": "table_service",
+        "message": "Order at your table" if session else "Self-ordering is temporarily unavailable. Please ask a member of staff.",
+    }
+
+
+@app.get("/public/tables/{tenant_id}/{table_id}/qr.svg")
+async def get_table_order_qr(tenant_id: str, table_id: str, request: Request):
+    """Return a printable QR code that opens the public ordering menu for one table."""
+    table = next((item for item in list_restaurant_tables(tenant_id) if item["id"] == table_id), None)
+    if table is None or table_id == "Walk-in":
+        raise HTTPException(status_code=404, detail="Table not found")
+    order_url = f"{str(request.base_url).rstrip('/')}/order.html?table={quote(table_id, safe='')}"
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=10, border=4)
+    qr.add_data(order_url)
+    qr.make(fit=True)
+    image = qr.make_image(image_factory=qrcode.image.svg.SvgPathImage)
+    return Response(content=image.to_string(encoding="unicode"), media_type="image/svg+xml")
+
+
+@app.post("/public/orders/{tenant_id}")
+async def create_public_order(tenant_id: str, public_order: PublicOrderCreate):
+    """Create a mobile self-order using live POS products, prices, and session state."""
+    session = get_active_pos_session(tenant_id)
+    if session is None:
+        raise HTTPException(status_code=409, detail="Self-ordering is unavailable until the POS session is open")
+
+    items: list[OrderItem] = []
+    for requested_item in public_order.items:
+        product = get_product(tenant_id, requested_item.product_id)
+        if product is None or not product["is_active"]:
+            raise HTTPException(status_code=404, detail="One or more menu items are no longer available")
+        if product["category"].strip().lower() in {"extra", "extras", "management"}:
+            raise HTTPException(status_code=403, detail="This item is not available for public ordering")
+        items.append(OrderItem(
+            product_id=product["id"],
+            name=re.sub(r"\bMeeka\b(?!'s)", "MEEKA'S", product["name"], flags=re.IGNORECASE),
+            price=float(product["price"]),
+            qty=requested_item.qty,
+        ))
+
+    if not items:
+        raise HTTPException(status_code=422, detail="Add at least one menu item before ordering")
+
+    order_id = int(datetime.now(timezone.utc).timestamp() * 1000)
+    while get_stored_order(tenant_id, order_id) is not None:
+        order_id += 1
+    table_number = public_order.table_number.strip()[:60]
+    table = next((item for item in list_restaurant_tables(tenant_id) if item["id"] == table_number), None)
+    if table is None:
+        raise HTTPException(status_code=404, detail="Scan the QR code on your table to start a self-order")
+    if table["status"] in {"reserved", "cleaning"}:
+        raise HTTPException(status_code=409, detail="This table is temporarily unavailable for self-ordering")
+    fulfillment_type = public_order.fulfillment_type if public_order.fulfillment_type in {"dine_in", "pickup"} else "dine_in"
+    order = OrderCreate(
+        id=order_id,
+        session_id=session["id"],
+        client_order_uid=f"web-{secrets.token_urlsafe(12)}",
+        order_ref=f"WEB-{order_id}",
+        table_number=table_number,
+        waiter_name="Self-order",
+        items=items,
+        payment_method="Cash",
+        guest_count=public_order.guest_count,
+        kitchen_station="Main Kitchen",
+        source="self_order",
+        fulfillment_type=fulfillment_type,
+        notes=public_order.notes.strip(),
+    )
+    return await create_order(tenant_id, order)
+
+
 @app.get("/api/orders/{tenant_id}")
 async def list_orders(
     tenant_id: str,
     search: str = Query(default=""),
     status: str = Query(default=""),
     limit: int = Query(default=200, ge=1, le=500),
+    authorization: str = Header(default=""),
 ):
+    current_user = require_pos_service_user(tenant_id, authorization)
     orders = list_stored_orders(tenant_id)
+    if is_waiter_only_user(current_user):
+        waiter_names = {str(current_user.get("employee_name") or ""), str(current_user.get("username") or "")}
+        orders = [order for order in orders if str(order.get("waiter_name") or "") in waiter_names]
     if status:
         orders = [order for order in orders if order["status"] == status]
     if search:
@@ -6123,15 +6775,32 @@ async def list_orders(
 
 
 @app.get("/api/orders/{tenant_id}/{order_id}")
-async def get_order(tenant_id: str, order_id: int):
+async def get_order(tenant_id: str, order_id: int, authorization: str = Header(default="")):
+    current_user = require_pos_service_user(tenant_id, authorization)
     order_record = get_stored_order(tenant_id, order_id)
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    if is_waiter_only_user(current_user):
+        waiter_names = {str(current_user.get("employee_name") or ""), str(current_user.get("username") or "")}
+        if str(order_record.get("waiter_name") or "") not in waiter_names:
+            raise HTTPException(status_code=403, detail="Waiters can only view their own orders")
     return {**order_record, **get_order_payment_summary(tenant_id, order_id)}
 
 
 @app.post("/api/orders/{tenant_id}")
-async def create_order(tenant_id: str, order: OrderCreate):
+async def create_order(tenant_id: str, order: OrderCreate, authorization: str = Header(default="")):
+    # Self-order checkout is deliberately unauthenticated; every staff-created
+    # ticket must be tied to the authenticated service worker.
+    if order.source != "self_order":
+        current_user = require_pos_service_user(tenant_id, authorization)
+        if is_waiter_only_user(current_user):
+            waiter_name = str(current_user.get("employee_name") or current_user.get("username") or "Waiter")
+            order.waiter_name = waiter_name
+            for item in order.items:
+                item.entry_source = "W"
+                item.entered_by = current_user["id"]
+                item.entered_by_name = waiter_name
+                item.responsible_waiter = waiter_name
     if not order.session_id:
         raise HTTPException(status_code=400, detail="A valid active POS session is required")
     session = get_pos_session(tenant_id, order.session_id)
@@ -6178,8 +6847,6 @@ async def create_order(tenant_id: str, order: OrderCreate):
             order.id,
         )
     consume_inventory_for_order(tenant_id, order_record)
-    if normalize_pos_payment_method(order_record.get("payment_method", "Cash")) == "Cash":
-        update_session_expected_cash(tenant_id, order.session_id, calculate_order_total(order_record))
     record_pos_sync_event(
         tenant_id,
         order.client_order_uid,
@@ -6192,7 +6859,7 @@ async def create_order(tenant_id: str, order: OrderCreate):
     print(f"New Order Received at POS: {order_record}")
     await kds_hub.broadcast_order(tenant_id, {
         "event": "NEW_ORDER",
-        "data": order_record
+        "data": kitchen_order_payload(order_record)
     })
     return {"status": "success", "order": order_record}
 
@@ -6214,6 +6881,50 @@ async def update_order_status(tenant_id: str, order_id: int, status_update: Orde
     return {"status": "success", "order": order_record}
 
 
+@app.put("/api/orders/{tenant_id}/{order_id}")
+async def update_order(
+    tenant_id: str,
+    order_id: int,
+    order_update: OrderUpdate,
+    authorization: str = Header(default=""),
+):
+    """Replace the editable contents of an open ticket and refresh its KDS card."""
+    current_user = require_pos_service_user(tenant_id, authorization)
+    existing = get_stored_order(tenant_id, order_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if existing["status"] in {"completed", "archived", "cancelled", "refunded"}:
+        raise HTTPException(status_code=409, detail="This order can no longer be edited")
+    if is_waiter_only_user(current_user):
+        waiter_name = str(current_user.get("employee_name") or current_user.get("username") or "Waiter")
+        if str(existing.get("waiter_name") or "") != waiter_name:
+            raise HTTPException(status_code=403, detail="Waiters can only edit their own orders")
+        order_update.waiter_name = waiter_name
+        for item in order_update.items:
+            item.entry_source = "W"
+            item.entered_by = current_user["id"]
+            item.entered_by_name = waiter_name
+            item.responsible_waiter = waiter_name
+    if not order_update.items:
+        raise HTTPException(status_code=422, detail="An order must contain at least one item")
+    if order_update.kitchen_station not in KITCHEN_STATIONS:
+        raise HTTPException(status_code=422, detail=f"Unsupported kitchen station. Allowed stations: {', '.join(KITCHEN_STATIONS)}")
+
+    updated = {
+        **existing,
+        **order_update.model_dump(),
+        "id": order_id,
+        "items": normalize_order_items([item.model_dump() for item in order_update.items]),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    restore_inventory_for_order(tenant_id, existing)
+    save_order(tenant_id, updated)
+    consume_inventory_for_order(tenant_id, updated)
+    record_pos_sync_event(tenant_id, f"update-{order_id}-{updated['updated_at']}", "orders", updated, SyncStatus.synced, str(order_id))
+    await kds_hub.broadcast_order(tenant_id, {"event": "ORDER_UPDATED", "data": kitchen_order_payload(updated)})
+    return {"status": "success", "order": updated}
+
+
 @app.patch("/api/orders/{tenant_id}/{order_id}/items/{item_index}/status")
 async def update_order_item_status(
     tenant_id: str,
@@ -6232,20 +6943,27 @@ async def update_order_item_status(
 
     await kds_hub.broadcast_order(tenant_id, {
         "event": "ORDER_ITEM_STATUS_UPDATED",
-        "data": order_record
+        "data": kitchen_order_payload(order_record)
     })
     return {"status": "success", "order": order_record}
 
 
 @app.post("/api/orders/{tenant_id}/{order_id}/payments")
-async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate):
+async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate, authorization: str = Header(default="")):
+    require_pos_register_control(tenant_id, authorization)
     return {"status": "success", "payment": add_order_payment(tenant_id, order_id, payment), **get_order_payment_summary(tenant_id, order_id)}
 
 
 @app.get("/api/orders/{tenant_id}/{order_id}/payments")
-async def get_order_payments(tenant_id: str, order_id: int):
-    if get_stored_order(tenant_id, order_id) is None:
+async def get_order_payments(tenant_id: str, order_id: int, authorization: str = Header(default="")):
+    current_user = require_pos_service_user(tenant_id, authorization)
+    order_record = get_stored_order(tenant_id, order_id)
+    if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    if is_waiter_only_user(current_user):
+        waiter_names = {str(current_user.get("employee_name") or ""), str(current_user.get("username") or "")}
+        if str(order_record.get("waiter_name") or "") not in waiter_names:
+            raise HTTPException(status_code=403, detail="Waiters can only view payments for their own orders")
     return get_order_payment_summary(tenant_id, order_id)
 
 
@@ -6288,9 +7006,35 @@ async def get_tables(tenant_id: str):
 
 
 @app.put("/api/tables/{tenant_id}/{table_id}")
-async def put_table(tenant_id: str, table_id: str, table: RestaurantTableUpsert):
+async def put_table(tenant_id: str, table_id: str, table: RestaurantTableUpsert, authorization: str = Header(default="")):
+    # Table definitions affect every service terminal.  Keep this separate from
+    # the waiter/cashier permission used to work with an already configured table.
+    require_system_admin_user(tenant_id, authorization)
     table.id = table_id
     return {"status": "success", "table": upsert_restaurant_table(tenant_id, table)}
+
+
+@app.post("/api/tables/{tenant_id}/{table_id}/release")
+async def release_table(tenant_id: str, table_id: str, authorization: str = Header(default="")):
+    user = get_current_user_from_header(tenant_id, authorization)
+    roles = set(user.get("roles", []))
+    if not roles.intersection({"WAITER", "CASHIER", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"}) and "*" not in set(user.get("permissions", [])):
+        raise HTTPException(status_code=403, detail="Only service staff can release a table")
+    if not any(table["id"] == table_id for table in list_restaurant_tables(tenant_id)):
+        raise HTTPException(status_code=404, detail="Table not found")
+    # A completed or cancelled ticket no longer occupies the table. Draft, queued
+    # and ready tickets still represent service that must be settled or cancelled.
+    active_statuses = {OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value}
+    active_orders = [
+        order for order in list_stored_orders(tenant_id)
+        if str(order.get("table_number")) == table_id and order.get("status") in active_statuses
+    ]
+    if active_orders:
+        raise HTTPException(status_code=409, detail="Table cannot be released while it has active orders")
+    with get_db_connection() as connection:
+        set_restaurant_table_state(connection, tenant_id, table_id, "available", 0, None)
+        log_audit(connection, tenant_id, "", "Release Table", "restaurant_tables", table_id)
+    return {"status": "success", "table": next(table for table in list_restaurant_tables(tenant_id) if table["id"] == table_id)}
 
 
 @app.get("/api/reservations/{tenant_id}")
@@ -6314,14 +7058,16 @@ async def post_notification(tenant_id: str, notification: NotificationCreate):
 
 
 @app.get("/api/kds/{tenant_id}/stations")
-async def get_kitchen_stations(tenant_id: str):
+async def get_kitchen_stations(tenant_id: str, authorization: str = Header(default="")):
+    require_kitchen_user(tenant_id, authorization)
     return {"stations": KITCHEN_STATIONS}
 
 
 @app.get("/api/kds/{tenant_id}/performance")
-async def get_kitchen_performance(tenant_id: str):
+async def get_kitchen_performance(tenant_id: str, authorization: str = Header(default="")):
+    require_kitchen_user(tenant_id, authorization)
     orders = list_stored_orders(tenant_id)
-    active = [order for order in orders if order["status"] in {OrderStatus.queued.value, OrderStatus.ready.value, OrderStatus.completed.value}]
+    active = [order for order in orders if order["status"] in {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value}]
     by_station: dict[str, dict[str, Any]] = {}
     for order in active:
         station = order.get("kitchen_station") or "Main Kitchen"
@@ -6331,6 +7077,12 @@ async def get_kitchen_performance(tenant_id: str):
         if order["status"] == OrderStatus.completed.value:
             by_station[station]["completed"] += 1
     return {"stations": list(by_station.values()), "orders": active[-100:]}
+
+
+@app.get("/", include_in_schema=False)
+async def trading_homepage():
+    """Serve the public MEEKAS Trading gateway at the root domain."""
+    return FileResponse(FRONTEND_PATH / "landing.html")
 
 
 if FRONTEND_PATH.exists():

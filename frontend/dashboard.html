@@ -3,14 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MOKA GRAND - Dashboard</title>
+    <title>MEEKA'S ERP - Dashboard</title>
+    <link rel="icon" type="image/png" href="assets/meekas-trading-crown.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
-        .bg-geziTeal { background-color: #5c2e13; }
-        .text-geziTeal { color: #5c2e13; }
-        .border-geziTeal { border-color: #5c2e13; }
-        .bg-geziTeal-soft { background-color: rgba(169, 101, 36, 0.12); }
+        .bg-geziTeal { background-color: #9a6b06; }
+        .text-geziTeal { color: #9a6b06; }
+        .border-geziTeal { border-color: #9a6b06; }
+        .bg-geziTeal-soft { background-color: rgba(201, 149, 16, 0.14); }
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         .menu-dialog-shell { opacity: 0; pointer-events: none; transition: opacity 220ms ease; }
@@ -20,18 +21,18 @@
         .menu-dialog-shell.is-closing { opacity: 0; }
         .menu-dialog-shell.is-closing .menu-dialog-panel { opacity: 0; transform: translateY(18px) scale(0.985); }
     </style>
-    <link rel="stylesheet" href="assets/moka-theme.css">
-    <script src="assets/auth.js"></script>
+    <link rel="stylesheet" href="assets/gezhi-theme.css">
+    <script src="assets/auth.js?v=20261012"></script>
 </head>
 <body class="bg-slate-50 text-gray-800 font-sans min-h-screen">
     <div class="h-screen flex overflow-hidden">
         <aside class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0">
             <div class="px-5 py-5 border-b border-gray-100">
                 <div class="flex items-center gap-3">
-                    <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+                    <img src="assets/meekas-trading-crown.png" alt="MEEKAS Trading" class="brand-logo trading-crown w-12 h-12 rounded-xl object-contain border border-teal-900/10">
                     <div>
                         <h1 class="font-black text-gray-900 leading-tight">ERP Dashboard</h1>
-                        <p class="text-xs text-gray-400">MOKA GRAND admin</p>
+                        <p class="text-xs text-gray-400">MEEKA'S ERP admin</p>
                     </div>
                 </div>
             </div>
@@ -160,13 +161,13 @@
             <section id="settings-panel" class="tab-panel hidden flex-1 overflow-y-auto p-6">
                 <form id="settings-form" onsubmit="saveSettings(event)" class="bg-white border border-gray-200 rounded-lg max-w-4xl">
                     <div class="px-5 py-4 border-b border-gray-100">
-                        <h3 class="font-black text-gray-900">Restaurant Settings</h3>
+                        <h3 class="font-black text-gray-900">Business Settings</h3>
                         <p class="text-xs text-gray-400 mt-0.5">Control POS labels, charges, receipts, and kitchen behavior.</p>
                     </div>
 
                     <div class="p-5 grid grid-cols-2 gap-4">
                         <label class="space-y-1">
-                            <span class="text-xs font-bold text-gray-500">Restaurant Name</span>
+                            <span class="text-xs font-bold text-gray-500">Business Name</span>
                             <input id="setting-restaurant-name" class="w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal" required>
                         </label>
                         <label class="space-y-1">
@@ -313,7 +314,7 @@
         const FALLBACK_THUMBNAIL = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=360&auto=format&fit=crop&q=70";
 
         window.onload = async function() {
-            const session = await MokaAuth.requireAuth();
+            const session = await GezhiAuth.requireAuth();
             if (!session) return;
             lucide.createIcons();
             bindTabs();
@@ -362,7 +363,7 @@
             const titles = {
                 reports: ["POS Reporting", "Live sales, order flow, and item performance from the POS."],
                 menu: ["Menu Configuration", "Manage product pricing, categories, and POS availability."],
-                settings: ["Settings and Configuration", "Restaurant-level POS and kitchen behavior controls."]
+                settings: ["Settings and Configuration", "Business-level POS and kitchen behavior controls."]
             };
 
             document.getElementById('page-title').innerText = titles[tabName][0];
@@ -550,6 +551,9 @@
                         <button type="button" onclick="openMenuEditor('${escapeHtml(product.id)}')" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-geziTeal hover:bg-white flex items-center justify-center" aria-label="Edit ${escapeHtml(product.name)}">
                             <i data-lucide="pencil" class="w-4 h-4"></i>
                         </button>
+                        <button type="button" onclick="deleteMenuProduct('${escapeHtml(product.id)}', '${escapeHtml(product.name).replace(/'/g, '&#039;')}')" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-red-600 hover:bg-red-50 flex items-center justify-center" aria-label="Delete ${escapeHtml(product.name)}">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
                     </div>
                 </div>
             `).join('');
@@ -568,6 +572,19 @@
         function nextSortOrder() {
             if (products.length === 0) return 10;
             return Math.max(...products.map(product => Number(product.sort_order || 0))) + 10;
+        }
+
+        async function deleteMenuProduct(productId, productName) {
+            if (!window.confirm(`Delete ${productName} from the menu? This does not remove past orders.`)) return;
+            setSyncStatus("Deleting...");
+            try {
+                await apiFetch(`/api/products/${TENANT_ID}/${encodeURIComponent(productId)}`, { method: 'DELETE' });
+                await refreshDashboard();
+                setSyncStatus("Menu item deleted");
+            } catch (err) {
+                console.error("Menu delete failed:", err);
+                setSyncStatus("Delete failed", true);
+            }
         }
 
         function setMenuEditorError(message = "") {

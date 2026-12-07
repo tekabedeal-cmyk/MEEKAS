@@ -1,4 +1,4 @@
-# MOKA GRAND
+# MEEKA'S ERP
 
 Restaurant ERP prototype with a cashier POS screen, kitchen display screen, inventory workspace, employees/HR workspace, admin dashboard, and FastAPI backend for live order, stock, and HR updates.
 
@@ -9,7 +9,7 @@ backend/
   main.py       FastAPI API and WebSocket server
   gezi.db       Local SQLite database, created automatically
 frontend/
-  index.html    Branded motion intro and email/password login
+  index.html    Branded motion intro and anonymous four-digit PIN login
   apps.html     Authenticated app launcher
   pos.html      Cashier order entry screen
   kds.html      Kitchen display screen
@@ -67,8 +67,8 @@ On Windows:
 3. The setup wizard shows minimum requirements.
 4. Click `Continue` to install.
 5. Wait for the progress bar to finish.
-6. Click `Done`; the wizard exits and opens MOKA GRAND.
-7. Use the `MOKA GRAND` Desktop shortcut afterward.
+6. Click `Done`; the wizard exits and opens MEEKA'S ERP.
+7. Use the `MEEKA'S ERP` Desktop shortcut afterward.
 
 On macOS/Linux:
 
@@ -77,15 +77,15 @@ On macOS/Linux:
 3. The setup wizard shows minimum requirements.
 4. Click `Continue` to install.
 5. Wait for the progress bar to finish.
-6. Click `Done`; the wizard exits and opens MOKA GRAND.
-7. Use the `MOKA GRAND` Desktop launcher afterward.
+6. Click `Done`; the wizard exits and opens MEEKA'S ERP.
+7. Use the `MEEKA'S ERP` Desktop launcher afterward.
 
 On staff devices:
 
 1. Open `deploy/Staff-Client`.
 2. Run `Setup-Client-Windows.bat` on Windows or `Setup-Client-macOS-Linux.sh` on macOS/Linux.
 3. Enter the server computer IP address when asked.
-4. Use the `MOKA GRAND` Desktop shortcut to access the shared system.
+4. Use the `MEEKA'S ERP` Desktop shortcut to access the shared system.
 
 See `CROSS-PLATFORM-DEPLOYMENT.md` for firewall, backup, and static IP notes.
 
@@ -116,7 +116,7 @@ Create an order:
 ```bash
 curl -X POST http://127.0.0.1:8000/api/orders/tenant_001 \
   -H 'Content-Type: application/json' \
-  -d '{"id":301,"table_number":1,"items":[{"name":"Moka Grand Signature Burger","price":450,"qty":1,"discount":0}]}'
+  -d '{"id":301,"table_number":1,"items":[{"name":"MEEKA'S Signature Burger","price":450,"qty":1,"discount":0}]}'
 ```
 
 List orders:

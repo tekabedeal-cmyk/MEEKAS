@@ -3,28 +3,29 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MOKA GRAND - Employees</title>
+    <title>MEEKA'S ERP - Employees</title>
+    <link rel="icon" type="image/png" href="assets/meekas-trading-crown.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
-        .bg-geziTeal { background-color: #5c2e13; }
-        .text-geziTeal { color: #5c2e13; }
-        .border-geziTeal { border-color: #5c2e13; }
-        .bg-geziTeal-soft { background-color: rgba(169, 101, 36, 0.12); }
-        .view-tab.is-active { background-color: rgba(169, 101, 36, 0.12); color: #5c2e13; }
+        .bg-geziTeal { background-color: #9a6b06; }
+        .text-geziTeal { color: #9a6b06; }
+        .border-geziTeal { border-color: #9a6b06; }
+        .bg-geziTeal-soft { background-color: rgba(201, 149, 16, 0.14); }
+        .view-tab.is-active { background-color: rgba(201, 149, 16, 0.14); color: #9a6b06; }
     </style>
-    <link rel="stylesheet" href="assets/moka-theme.css">
-    <script src="assets/auth.js"></script>
+    <link rel="stylesheet" href="assets/gezhi-theme.css">
+    <script src="assets/auth.js?v=20261012"></script>
 </head>
 <body class="bg-slate-50 text-gray-800 font-sans min-h-screen">
     <div class="h-screen flex overflow-hidden">
         <aside class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0">
             <div class="px-5 py-5 border-b border-gray-100">
                 <div class="flex items-center gap-3">
-                    <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+                    <img src="assets/meekas-trading-crown.png" alt="MEEKAS Trading" class="brand-logo trading-crown w-12 h-12 rounded-xl object-contain border border-teal-900/10">
                     <div>
                         <h1 class="font-black text-gray-900 leading-tight">Employees</h1>
-                        <p class="text-xs text-gray-400">MOKA GRAND team</p>
+                        <p class="text-xs text-gray-400">MEEKA'S ERP team</p>
                     </div>
                 </div>
             </div>
@@ -35,6 +36,9 @@
                 </button>
                 <button type="button" data-view="people" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
                     <i data-lucide="users" class="w-4 h-4"></i> Employees
+                </button>
+                <button type="button" data-view="attendance" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="calendar-check-2" class="w-4 h-4"></i> Attendance
                 </button>
                 <button type="button" data-view="departments" class="view-tab w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
                     <i data-lucide="building-2" class="w-4 h-4"></i> Departments
@@ -133,6 +137,15 @@
                 </div>
             </section>
 
+            <section id="attendance-view" class="view-panel hidden flex-1 overflow-y-auto p-6 space-y-5">
+                <div class="flex flex-wrap items-end justify-between gap-3">
+                    <div><p class="text-xs font-black uppercase tracking-wider text-geziTeal">Daily PIN attendance</p><h3 id="attendance-date-label" class="mt-1 text-xl font-black text-gray-900">Today's attendance</h3><p class="mt-1 text-sm font-semibold text-gray-500">A valid four-digit PIN records the first arrival for the day and activates that employee’s access.</p></div>
+                    <button type="button" onclick="loadAttendance()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-xs font-black flex items-center gap-2"><i data-lucide="refresh-cw" class="w-4 h-4"></i> Refresh</button>
+                </div>
+                <div class="grid grid-cols-3 gap-4"><div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Employees</p><h3 id="attendance-total" class="metric-value">0</h3></div><div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Present</p><h3 id="attendance-present" class="metric-value text-emerald-600">0</h3></div><div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Absent</p><h3 id="attendance-absent" class="metric-value text-red-600">0</h3></div></div>
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden"><div class="grid grid-cols-[1.1fr_.8fr_.8fr_.7fr] gap-4 px-5 py-3 bg-slate-50 border-b border-gray-100 text-[10px] font-black uppercase tracking-wider text-gray-400"><span>Employee</span><span>Role</span><span>Status</span><span>Arrival</span></div><div id="attendance-table" class="divide-y divide-gray-100"></div></div>
+            </section>
+
             <section id="departments-view" class="view-panel hidden flex-1 overflow-y-auto p-6">
                 <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
                     <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -162,6 +175,20 @@
             </section>
 
             <section id="accounts-view" class="view-panel hidden flex-1 overflow-y-auto p-6 space-y-5">
+                <div class="rounded-xl border border-[#d8c18d] bg-gradient-to-r from-[#fffaf0] to-white p-5 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <p class="text-xs font-black uppercase tracking-[0.2em] text-geziTeal">Restaurant onboarding</p>
+                        <h3 class="mt-1 text-lg font-black text-gray-950">Create staff access in one short step</h3>
+                        <p class="mt-1 text-xs font-semibold text-gray-500">Choose an existing employee and their service role. The system creates a private four-digit PIN and shows it once to an administrator.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="openRestaurantOnboarding('waiter')" class="rounded-lg bg-geziTeal px-3 py-2 text-xs font-black text-white hover:bg-teal-700">Add Waiter</button>
+                        <button type="button" onclick="openRestaurantOnboarding('cashier')" class="rounded-lg bg-slate-900 px-3 py-2 text-xs font-black text-white hover:bg-slate-800">Add Cashier</button>
+                        <button type="button" onclick="openRestaurantOnboarding('department-manager')" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-black text-gray-700 hover:bg-slate-50">Add Manager</button>
+                        <button type="button" onclick="openEmployeeEditor()" class="rounded-lg border border-[#d8c18d] bg-white px-3 py-2 text-xs font-black text-[#805b05] hover:bg-[#fff8e6]">Create Employee First</button>
+                    </div>
+                    <p class="w-full text-xs font-bold text-gray-400"><i data-lucide="monitor-cog" class="inline-block w-3.5 h-3.5 mr-1"></i>Kitchen Display is device-mode and opens directly; kitchen staff do not need a POS PIN.</p>
+                </div>
                 <div class="grid grid-cols-5 gap-4">
                     <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Users</p><h3 id="metric-users" class="metric-value">0</h3></div>
                     <div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Active Users</p><h3 id="metric-active-users" class="metric-value text-emerald-600">0</h3></div>
@@ -312,7 +339,7 @@
                 <label class="field col-span-2"><span>Employee</span><select id="user-employee" required></select></label>
                 <label class="field"><span>Username</span><input id="user-username" placeholder="Auto from employee"></label>
                 <label class="field"><span>Email</span><input id="user-email" type="email" placeholder="Employee work email"></label>
-                <label class="field"><span>Temporary Password</span><input id="user-password" type="password" value="ChangeMe123" required></label>
+                <p class="field rounded-lg border border-dashed border-[#ead9ad] bg-[#fff8e6] p-3 text-xs font-bold text-gray-600">A unique 4-digit PIN is generated automatically and shown once after creation.</p>
                 <label class="field"><span>Initial Role</span><select id="user-initial-role"></select></label>
             </div>
             <div class="px-5 py-4 border-t border-gray-100 flex items-center justify-between">
@@ -356,11 +383,12 @@
         let roles = [];
         let permissions = [];
         let scopes = [];
+        let attendanceData = null;
         let activeEmployeeId = null;
         let activeDepartmentId = null;
 
         window.onload = async function() {
-            const session = await MokaAuth.requireAuth();
+            const session = await GezhiAuth.requireAuth();
             if (!session) return;
             injectUtilityStyles();
             document.querySelectorAll('.view-tab').forEach(tab => tab.addEventListener('click', () => switchView(tab.dataset.view)));
@@ -379,7 +407,7 @@
                 .metric-label { font-size: 0.75rem; font-weight: 800; color: #9ca3af; text-transform: uppercase; letter-spacing: .08em; }
                 .metric-value { margin-top: .25rem; font-size: 1.5rem; line-height: 2rem; font-weight: 900; color: #111827; }
                 .filter-select, .field input, .field select, .field textarea { width: 100%; background: #f8fafc; border: 1px solid #e5e7eb; border-radius: .5rem; padding: .5rem .75rem; font-size: .875rem; font-weight: 650; outline: none; }
-                .field input:focus, .field select:focus, .field textarea:focus, .filter-select:focus { border-color: #5c2e13; }
+                .field input:focus, .field select:focus, .field textarea:focus, .filter-select:focus { border-color: #9a6b06; }
                 .field span { display: block; margin-bottom: .25rem; font-size: .75rem; font-weight: 800; color: #6b7280; }
                 .form-heading { font-weight: 900; color: #111827; }
                 .mini-button { width: 2.25rem; height: 2.25rem; border-radius: .5rem; border: 1px solid #e5e7eb; color: #64748b; display: flex; align-items: center; justify-content: center; }
@@ -442,13 +470,37 @@
                 structure: ["Organization Structure", "Manager relationships, direct reports, and team hierarchy."],
                 accounts: ["User Accounts", "Employee linkage, account state, role count, and access scope."],
                 roles: ["Role Assignments", "Assign roles and manage effective access for users."],
-                permissions: ["Permission Matrix", "Role permissions and data scopes."]
+                permissions: ["Permission Matrix", "Role permissions and data scopes."],
+                attendance: ["Attendance", "Daily arrival status from secure four-digit PIN clock-ins."]
             };
             document.getElementById('page-title').innerText = titles[viewName][0];
             document.getElementById('page-subtitle').innerText = titles[viewName][1];
             document.querySelectorAll('.view-panel').forEach(panel => panel.classList.add('hidden'));
             document.getElementById(`${viewName}-view`).classList.remove('hidden');
             document.querySelectorAll('.view-tab').forEach(tab => tab.classList.toggle('is-active', tab.dataset.view === viewName));
+            if (viewName === 'attendance') loadAttendance();
+            lucide.createIcons();
+        }
+
+        async function loadAttendance() {
+            const table = document.getElementById('attendance-table');
+            if (!table) return;
+            try {
+                attendanceData = await apiFetch(`/api/attendance/${TENANT_ID}/report`);
+                const summary = attendanceData.summary || {};
+                document.getElementById('attendance-date-label').innerText = `Attendance · ${attendanceData.business_date || 'Today'} (${attendanceData.timezone || ''})`;
+                document.getElementById('attendance-total').innerText = summary.employee_count || 0;
+                document.getElementById('attendance-present').innerText = summary.present_count || 0;
+                document.getElementById('attendance-absent').innerText = summary.absent_count || 0;
+                table.innerHTML = (attendanceData.records || []).map(record => {
+                    const present = record.status === 'Present';
+                    const arrival = record.clock_in_at ? new Date(record.clock_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+                    return `<div class="grid grid-cols-[1.1fr_.8fr_.8fr_.7fr] gap-4 px-5 py-4 items-center"><div><p class="font-black text-gray-900">${escapeHtml(record.employee_name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(record.employee_number)}</p></div><p class="text-sm font-bold text-gray-600">${escapeHtml(record.position || 'Employee')}</p><span class="w-fit rounded-md px-2 py-1 text-xs font-black ${present ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}">${escapeHtml(record.status)}</span><p class="text-sm font-black text-gray-700">${arrival}</p></div>`;
+                }).join('') || emptyRow('No employee attendance records found.');
+            } catch (err) {
+                console.error('Attendance load failed:', err);
+                table.innerHTML = emptyRow('Attendance could not be loaded. Administrator access is required.');
+            }
             lucide.createIcons();
         }
 
@@ -636,7 +688,7 @@
                     <span class="text-xs font-black px-2 py-1 rounded-md bg-geziTeal-soft text-geziTeal">${escapeHtml(user.access_scope || 'SELF')}</span>
                     <span class="text-xs font-black px-2 py-1 rounded-md ${user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${user.is_active ? 'Active' : 'Inactive'}</span>
                     <div class="flex items-center justify-end gap-1">
-                        <button type="button" onclick="resetUserPassword('${escapeHtml(user.id)}')" class="mini-button" title="Reset password"><i data-lucide="key-round" class="w-4 h-4"></i></button>
+                        <button type="button" onclick="resetUserPin('${escapeHtml(user.id)}')" class="mini-button" title="Reset PIN"><i data-lucide="key-round" class="w-4 h-4"></i></button>
                         <button type="button" onclick="deactivateUser('${escapeHtml(user.id)}')" class="mini-button" title="Deactivate user"><i data-lucide="user-x" class="w-4 h-4"></i></button>
                     </div>
                 </div>
@@ -861,11 +913,19 @@
         function openUserAssignmentModal(employeeId = "") {
             populateFilters();
             document.getElementById('user-assignment-form').reset();
-            document.getElementById('user-password').value = "ChangeMe123";
             document.getElementById('user-assignment-error').innerText = "";
             if (employeeId) document.getElementById('user-employee').value = employeeId;
             document.getElementById('user-assignment-modal').classList.remove('hidden');
             lucide.createIcons();
+        }
+
+        function openRestaurantOnboarding(roleId) {
+            openUserAssignmentModal();
+            const roleSelect = document.getElementById('user-initial-role');
+            if ([...roleSelect.options].some(option => option.value === roleId)) {
+                roleSelect.value = roleId;
+            }
+            document.getElementById('user-assignment-error').innerText = "Select the staff member, then issue their access PIN.";
         }
 
         function closeUserAssignmentModal() {
@@ -879,15 +939,15 @@
             const payload = {
                 username: document.getElementById('user-username').value.trim(),
                 email: document.getElementById('user-email').value.trim(),
-                password: document.getElementById('user-password').value,
                 role_ids: roleId ? [roleId] : []
             };
             setSyncStatus("Creating user...");
             try {
-                await apiFetch(`/api/employees/${TENANT_ID}/${encodeURIComponent(employeeId)}/create-user`, { method: 'POST', body: JSON.stringify(payload) });
+                const result = await apiFetch(`/api/employees/${TENANT_ID}/${encodeURIComponent(employeeId)}/create-user`, { method: 'POST', body: JSON.stringify(payload) });
                 closeUserAssignmentModal();
                 await refreshEmployees();
-                setSyncStatus("User created");
+                setSyncStatus(`User created. Issued PIN: ${result.user?.issued_pin || 'available in the user record'}`);
+                if (result.user?.issued_pin) alert(`User created. Give this PIN privately to the employee: ${result.user.issued_pin}`);
             } catch (err) {
                 console.error("User creation failed:", err);
                 document.getElementById('user-assignment-error').innerText = "User could not be created.";
@@ -944,16 +1004,15 @@
             }
         }
 
-        async function resetUserPassword(userId) {
-            const password = prompt("Temporary password", "ChangeMe123");
-            if (!password) return;
-            setSyncStatus("Resetting password...");
+        async function resetUserPin(userId) {
+            setSyncStatus("Generating new PIN...");
             try {
-                await apiFetch(`/api/users/${TENANT_ID}/${encodeURIComponent(userId)}/reset-password`, { method: 'POST', body: JSON.stringify({ password }) });
+                const result = await apiFetch(`/api/users/${TENANT_ID}/${encodeURIComponent(userId)}/reset-pin`, { method: 'POST', body: JSON.stringify({}) });
                 await refreshEmployees();
-                setSyncStatus("Password reset");
+                setSyncStatus(`PIN reset. New PIN: ${result.user?.issued_pin || 'issued'}`);
+                if (result.user?.issued_pin) alert(`Give this new PIN privately to the employee: ${result.user.issued_pin}`);
             } catch (err) {
-                console.error("Password reset failed:", err);
+                console.error("PIN reset failed:", err);
                 setSyncStatus("Reset failed", true);
             }
         }

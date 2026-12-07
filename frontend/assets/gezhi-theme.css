@@ -1,110 +1,121 @@
 :root {
-    --moka-espresso: #1f1008;
-    --moka-roast: #3b1d0f;
-    --moka-cocoa: #5c2e13;
-    --moka-caramel: #a96524;
-    --moka-gold: #d7a64a;
-    --moka-cream: #fff3d8;
-    --moka-paper: #fbf7ef;
-    --moka-ink: #21150f;
-    --moka-muted: #7b6a5d;
-    --moka-line: #eadcc9;
+    --gezhi-obsidian: #15110a;
+    --gezhi-deep: #2a2114;
+    --gezhi-primary: #9a6b06;
+    --gezhi-teal: #c99510;
+    --gezhi-aqua: #e4bd37;
+    --gezhi-mist: #fff8e6;
+    --gezhi-paper: #fffdf7;
+    --gezhi-ink: #20180b;
+    --gezhi-muted: #786b55;
+    --gezhi-line: #ead9ad;
 }
 
 body {
     background:
-        radial-gradient(circle at top left, rgba(215, 166, 74, 0.16), transparent 30rem),
-        linear-gradient(180deg, #fffaf1 0%, #f7efe4 100%) !important;
-    color: var(--moka-ink);
+        radial-gradient(circle at top left, rgba(228, 189, 55, 0.18), transparent 30rem),
+        linear-gradient(180deg, #fffdf7 0%, #fff8e6 100%) !important;
+    color: var(--gezhi-ink);
 }
 
-.bg-geziTeal { background-color: var(--moka-cocoa) !important; }
-.text-geziTeal { color: var(--moka-cocoa) !important; }
-.border-geziTeal { border-color: var(--moka-caramel) !important; }
+.bg-geziTeal { background-color: var(--gezhi-primary) !important; }
+.text-geziTeal { color: var(--gezhi-primary) !important; }
+.border-geziTeal { border-color: var(--gezhi-teal) !important; }
 .bg-geziTeal-soft,
 .bg-geziTeal-light {
-    background-color: rgba(169, 101, 36, 0.12) !important;
+    background-color: rgba(201, 149, 16, 0.14) !important;
 }
-.hover\:bg-geziTeal-light:hover { background-color: var(--moka-caramel) !important; }
+.hover\:bg-geziTeal-light:hover { background-color: var(--gezhi-teal) !important; }
 
 .hover\:bg-teal-700:hover,
 .hover\:bg-slate-800:hover {
-    background-color: var(--moka-espresso) !important;
+    background-color: var(--gezhi-obsidian) !important;
 }
 
 .hover\:text-geziTeal:hover,
 .focus\:border-geziTeal:focus {
-    color: var(--moka-cocoa) !important;
-    border-color: var(--moka-gold) !important;
+    color: var(--gezhi-primary) !important;
+    border-color: var(--gezhi-aqua) !important;
 }
 
 .accent-teal-700 {
-    accent-color: var(--moka-cocoa) !important;
+    accent-color: var(--gezhi-primary) !important;
 }
 
 .text-teal-100,
 .text-teal-200 {
-    color: var(--moka-cream) !important;
+    color: var(--gezhi-mist) !important;
 }
 
 .border-teal-900\/10 {
-    border-color: rgba(59, 29, 15, 0.18) !important;
+    border-color: rgba(154, 107, 6, 0.2) !important;
 }
 
 .bg-teal-50,
 .bg-geziTeal\/10 {
-    background-color: rgba(215, 166, 74, 0.14) !important;
+    background-color: rgba(228, 189, 55, 0.16) !important;
 }
 
 .bg-white {
-    background-color: rgba(255, 252, 246, 0.96) !important;
+    background-color: rgba(250, 255, 255, 0.96) !important;
 }
 
 .border-gray-200,
 .border-gray-100 {
-    border-color: var(--moka-line) !important;
+    border-color: var(--gezhi-line) !important;
 }
 
 .text-gray-900,
 .text-gray-950 {
-    color: var(--moka-ink) !important;
+    color: var(--gezhi-ink) !important;
 }
 
 .text-gray-500,
 .text-gray-400 {
-    color: var(--moka-muted) !important;
+    color: var(--gezhi-muted) !important;
 }
 
 .bg-slate-50,
 .bg-slate-100 {
-    background-color: var(--moka-paper) !important;
+    background-color: var(--gezhi-paper) !important;
 }
 
 .bg-slate-900,
 .bg-slate-950 {
-    background-color: var(--moka-espresso) !important;
+    background-color: var(--gezhi-obsidian) !important;
 }
 
 .settings-link.is-active,
 .view-tab.is-active,
 .pos-tab.is-active {
-    background-color: var(--moka-cocoa) !important;
-    color: var(--moka-cream) !important;
+    background-color: var(--gezhi-primary) !important;
+    color: var(--gezhi-mist) !important;
 }
 
 .nav-tab.bg-geziTeal-soft,
 .view-tab.bg-geziTeal-soft {
-    background-color: rgba(169, 101, 36, 0.12) !important;
-    color: var(--moka-cocoa) !important;
+    background-color: rgba(201, 149, 16, 0.14) !important;
+    color: var(--gezhi-primary) !important;
 }
 
 .brand-logo {
-    border-color: rgba(215, 166, 74, 0.44) !important;
-    box-shadow: 0 10px 26px rgba(59, 29, 15, 0.14);
+    background: linear-gradient(145deg, #15110a, #2a2114);
+    border-color: rgba(228, 189, 55, 0.46) !important;
+    box-shadow: 0 10px 26px rgba(42, 33, 20, 0.16);
+    padding: 0.35rem;
+}
+
+/* Shared MEEKAS Trading mark: keep the crown itself clean, without a tile behind it. */
+.trading-crown {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    object-fit: contain !important;
 }
 
 .brand-kicker {
-    color: var(--moka-caramel);
+    color: var(--gezhi-teal);
     font-size: 0.68rem;
     font-weight: 900;
     letter-spacing: 0.16em;
@@ -113,11 +124,11 @@ body {
 }
 
 .app-tile {
-    border-color: rgba(215, 166, 74, 0.34) !important;
+    border-color: rgba(228, 189, 55, 0.36) !important;
 }
 
 .app-tile:hover {
-    box-shadow: 0 18px 44px rgba(59, 29, 15, 0.16) !important;
+    box-shadow: 0 18px 44px rgba(0, 72, 75, 0.16) !important;
 }
 
 button,

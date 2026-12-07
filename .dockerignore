@@ -1,0 +1,13 @@
+.git
+.DS_Store
+.venv
+venv
+__pycache__
+*.py[cod]
+.env
+.env.*
+tmp
+deploy
+tools
+*.md
+backend/gezi.db-*

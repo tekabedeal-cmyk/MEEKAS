@@ -3,27 +3,28 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MOKA GRAND - Module</title>
+    <title>MEEKA'S ERP - Module</title>
+    <link rel="icon" type="image/png" href="assets/meekas-trading-crown.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
-        .bg-geziTeal { background-color: #5c2e13; }
-        .text-geziTeal { color: #5c2e13; }
-        .border-geziTeal { border-color: #5c2e13; }
-        .bg-geziTeal-soft { background-color: rgba(169, 101, 36, 0.12); }
+        .bg-geziTeal { background-color: #9a6b06; }
+        .text-geziTeal { color: #9a6b06; }
+        .border-geziTeal { border-color: #9a6b06; }
+        .bg-geziTeal-soft { background-color: rgba(201, 149, 16, 0.14); }
     </style>
-    <link rel="stylesheet" href="assets/moka-theme.css">
-    <script src="assets/auth.js"></script>
+    <link rel="stylesheet" href="assets/gezhi-theme.css">
+    <script src="assets/auth.js?v=20261012"></script>
 </head>
 <body class="bg-slate-50 text-gray-800 font-sans min-h-screen">
     <div class="h-screen flex overflow-hidden">
         <aside class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0">
             <div class="px-5 py-5 border-b border-gray-100">
                 <a href="apps.html" class="flex items-center gap-3">
-                    <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+                    <img src="assets/meekas-trading-crown.png" alt="MEEKAS Trading" class="brand-logo trading-crown w-12 h-12 rounded-xl object-contain border border-teal-900/10">
                     <div>
                         <h1 id="side-title" class="font-black text-gray-900 leading-tight">ERP</h1>
-                        <p class="text-xs text-gray-400">MOKA GRAND records</p>
+                        <p class="text-xs text-gray-400">MEEKA'S ERP records</p>
                     </div>
                 </a>
             </div>
@@ -156,7 +157,7 @@
         let activeRecordId = null;
 
         window.onload = async function() {
-            const session = await MokaAuth.requireAuth();
+            const session = await GezhiAuth.requireAuth();
             if (!session) return;
             buildNavigation();
             configureModule();
@@ -192,7 +193,7 @@
 
         function configureModule() {
             const module = MODULES[moduleId];
-            document.title = `MOKA GRAND - ${module.label}`;
+            document.title = `MEEKA'S ERP - ${module.label}`;
             document.getElementById("side-title").innerText = module.label;
             document.getElementById("page-title").innerText = module.label;
             document.getElementById("page-subtitle").innerText = module.subtitle;

@@ -3,66 +3,75 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MOKA GRAND - Kitchen Display System</title>
+    <title>MEEKA'S ERP - Kitchen Display System</title>
+    <link rel="icon" type="image/png" href="assets/logo_icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
-        .bg-geziTeal { background-color: #5c2e13; }
-        .hover\:bg-geziTeal-light:hover { background-color: #a96524; }
-        .text-geziTeal { color: #5c2e13; }
-        .border-geziTeal { border-color: #5c2e13; }
+        .bg-geziTeal { background-color: #9a6b06; }
+        .hover\:bg-geziTeal-light:hover { background-color: #c99510; }
+        .text-geziTeal { color: #9a6b06; }
+        .border-geziTeal { border-color: #9a6b06; }
     </style>
-    <link rel="stylesheet" href="assets/moka-theme.css">
-    <script src="assets/auth.js"></script>
+    <link rel="stylesheet" href="assets/gezhi-theme.css">
+    <script src="assets/auth.js?v=20261012"></script>
 </head>
 <body class="bg-slate-50 text-gray-800 font-sans h-screen flex flex-col overflow-hidden">
 
     <header class="bg-white border-b border-gray-200 px-6 py-3 flex justify-between items-center shrink-0 shadow-sm">
         <div class="flex items-center gap-3">
-            <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+            <img src="assets/logo_icon.png" alt="MEEKA'S ERP" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
             <div>
                 <h1 class="text-lg font-bold text-gray-800">Kitchen Display System (KDS)</h1>
-                <p class="text-xs text-gray-400">MOKA GRAND - Main Kitchen</p>
+                <p class="text-xs text-gray-400">MEEKA'S ERP - Main Kitchen</p>
             </div>
         </div>
 
         <nav class="flex items-center bg-slate-100 p-1 rounded-xl border border-gray-200">
             <button id="tab-queued" onclick="switchKdsScreen('queued')" class="px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none bg-white text-gray-800 shadow-sm border border-gray-100">
-                <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> 
-                ORDER 
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                NEW
                 <span id="count-queued" class="bg-slate-100 text-gray-600 px-2 py-0.5 rounded-md text-xs font-mono ml-1">0</span>
             </button>
-            <button id="tab-cooking" onclick="switchKdsScreen('cooking')" class="px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none text-gray-500 hover:text-gray-800">
-                <span class="w-2.5 h-2.5 rounded-full bg-geziTeal"></span> 
-                READY 
-                <span id="count-cooking" class="bg-transparent text-gray-400 px-2 py-0.5 rounded-md text-xs font-mono ml-1">0</span>
+            <button id="tab-preparing" onclick="switchKdsScreen('preparing')" class="px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none text-gray-500 hover:text-gray-800">
+                <span class="w-2.5 h-2.5 rounded-full bg-geziTeal"></span>
+                PREPARING
+                <span id="count-preparing" class="bg-transparent text-gray-400 px-2 py-0.5 rounded-md text-xs font-mono ml-1">0</span>
             </button>
             <button id="tab-ready" onclick="switchKdsScreen('ready')" class="px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none text-gray-500 hover:text-gray-800">
-                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> 
-                COMPLETED 
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                READY
                 <span id="count-ready" class="bg-transparent text-gray-400 px-2 py-0.5 rounded-md text-xs font-mono ml-1">0</span>
             </button>
+            <button id="tab-completed" onclick="switchKdsScreen('completed')" class="px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none text-gray-500 hover:text-gray-800">
+                <span class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+                COMPLETED
+                <span id="count-completed" class="bg-transparent text-gray-400 px-2 py-0.5 rounded-md text-xs font-mono ml-1">0</span>
+            </button>
         </nav>
-        
-        <div class="w-16"></div> 
+
+        <div class="w-16"></div>
     </header>
 
     <div class="flex-1 flex overflow-hidden">
-        
+
         <main class="flex-1 p-6 overflow-hidden">
-            
+
             <div id="screen-queued" class="h-full flex flex-col">
                 <div id="lane-queued" class="flex-1 grid grid-cols-3 gap-6 overflow-y-auto content-start pb-6"></div>
             </div>
 
-            <div id="screen-cooking" class="h-full hidden flex flex-col">
-                <div id="lane-cooking" class="flex-1 grid grid-cols-3 gap-6 overflow-y-auto content-start pb-6"></div>
+            <div id="screen-preparing" class="h-full hidden flex flex-col">
+                <div id="lane-preparing" class="flex-1 grid grid-cols-3 gap-6 overflow-y-auto content-start pb-6"></div>
             </div>
 
             <div id="screen-ready" class="h-full hidden flex flex-col">
                 <div id="lane-ready" class="flex-1 grid grid-cols-3 gap-6 overflow-y-auto content-start pb-6"></div>
             </div>
-            
+            <div id="screen-completed" class="h-full hidden flex flex-col">
+                <div id="lane-completed" class="flex-1 grid grid-cols-3 gap-6 overflow-y-auto content-start pb-6"></div>
+            </div>
+
         </main>
 
         <aside class="w-80 bg-white border-l border-gray-200 flex flex-col h-full shadow-lg shrink-0 overflow-y-auto p-5 space-y-5">
@@ -103,7 +112,7 @@
                 </h4>
                 <div class="space-y-2 font-medium text-xs">
                     <div class="flex justify-between items-center p-2.5 bg-slate-50 border border-gray-100/50 rounded-lg">
-                        <span class="text-gray-700 truncate max-w-[140px]">Moka Grand Signature Burger</span>
+                        <span class="text-gray-700 truncate max-w-[140px]">MEEKA'S Signature Burger</span>
                         <span class="bg-geziTeal/10 text-geziTeal px-2 py-0.5 rounded font-bold">14 sold</span>
                     </div>
                     <div class="flex justify-between items-center p-2.5 bg-slate-50 border border-gray-100/50 rounded-lg">
@@ -142,13 +151,15 @@
         const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
         const API_BASE = window.GEZI_API_BASE || (window.location.port === "8000" ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
         const WS_PROTOCOL = API_PROTOCOL === "https:" ? "wss:" : "ws:";
-        const wsUrl = `${WS_PROTOCOL}//${API_HOST}:8000/ws/kds/${TENANT_ID}`;
+        const authToken = () => GezhiAuth.readSession()?.access_token || "";
+        const wsUrl = () => `${WS_PROTOCOL}//${API_HOST}:8000/ws/kds/${TENANT_ID}?access_token=${encodeURIComponent(authToken())}`;
         let socket = null;
-        
+        let reconnectTimer = null;
+
         let currentActiveView = 'queued';
 
         window.onload = async function() {
-            const session = await MokaAuth.requireAuth();
+            const session = await GezhiAuth.requireAuth();
             if (!session) return;
             lucide.createIcons();
             connectKitchenSocket();
@@ -167,11 +178,11 @@
 
         function switchKdsScreen(screenMode) {
             currentActiveView = screenMode;
-            ['queued', 'cooking', 'ready'].forEach(mode => {
+            ['queued', 'preparing', 'ready', 'completed'].forEach(mode => {
                 const screenEl = document.getElementById(`screen-${mode}`);
                 const tabEl = document.getElementById(`tab-${mode}`);
                 const countEl = document.getElementById(`count-${mode}`);
-                
+
                 if (mode === screenMode) {
                     screenEl.classList.remove('hidden');
                     tabEl.className = "px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none bg-white text-gray-800 shadow-sm border border-gray-100";
@@ -185,30 +196,41 @@
         }
 
         function connectKitchenSocket() {
-            socket = new WebSocket(wsUrl);
+            if (!authToken()) return;
+            socket = new WebSocket(wsUrl());
             socket.onmessage = function(event) {
                 try {
                     const payload = JSON.parse(event.data);
                     if (payload && payload.event === "NEW_ORDER") {
                         renderNewOrderCard(payload.data);
-                    } else if (payload && payload.event === "ORDER_STATUS_UPDATED") {
+                    } else if (payload && ["ORDER_STATUS_UPDATED", "ORDER_UPDATED"].includes(payload.event)) {
                         const screenState = mapBackendStatusToKdsState(payload.data.status);
                         if (!document.getElementById(`order-${payload.data.id}`)) {
                             loadSavedOrders();
                             return;
                         }
+                        const existingCard = document.getElementById(`order-${payload.data.id}`);
+                        existingCard.dataset.order = JSON.stringify(payload.data);
+                        updateOrderCardContent(existingCard, payload.data);
                         moveOrder(String(payload.data.id), screenState, false);
                     }
                 } catch(e) { console.error("Error parsed payload data:", e); }
             };
+            socket.onclose = function() {
+                window.clearTimeout(reconnectTimer);
+                reconnectTimer = window.setTimeout(connectKitchenSocket, 3000);
+            };
+            socket.onerror = function() { socket?.close(); };
         }
 
         function mapKdsStateToBackendStatus(kdsState) {
             const statusMap = {
                 queued: "queued",
-                cooking: "ready",
-                ready: "completed",
-                archive: "archived"
+                preparing: "preparing",
+                ready: "ready",
+                completed: "completed",
+                archive: "archived",
+                cancelled: "cancelled"
             };
             return statusMap[kdsState] || "queued";
         }
@@ -216,21 +238,21 @@
         function mapBackendStatusToKdsState(status) {
             const stateMap = {
                 queued: "queued",
-                ready: "cooking",
-                completed: "ready",
-                archived: "archive"
+                preparing: "preparing",
+                ready: "ready",
+                completed: "completed",
+                archived: "archive",
+                cancelled: "cancelled",
+                refunded: "cancelled"
             };
             return stateMap[status] || "queued";
         }
 
         async function loadSavedOrders() {
             try {
-                const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}`);
-                if (!response.ok) return;
-
-                const payload = await response.json();
+                const payload = await GezhiAuth.authFetch(`/api/kds/${TENANT_ID}/orders`);
                 payload.orders
-                    .filter(order => order.status !== "archived")
+                    .filter(order => !["archived", "cancelled", "refunded"].includes(order.status))
                     .forEach(order => renderOrderCard(order, mapBackendStatusToKdsState(order.status)));
                 updateColumnCounters();
                 renderKitchenReport();
@@ -241,9 +263,8 @@
 
         async function syncOrderStatus(orderId, nextState) {
             try {
-                await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${orderId}/status`, {
+                await GezhiAuth.authFetch(`/api/kds/${TENANT_ID}/orders/${orderId}/status`, {
                     method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ status: mapKdsStateToBackendStatus(nextState) })
                 });
             } catch (err) {
@@ -251,8 +272,36 @@
             }
         }
 
+        function getNextTicketState(currentState) {
+            const nextMap = {
+                queued: "preparing",
+                preparing: "ready",
+                ready: "completed",
+                completed: "archive"
+            };
+            return nextMap[currentState] || "";
+        }
+
+        function handleTicketCardClick(event, orderId) {
+            if (event.target.closest('[data-item-row], button')) return;
+            const card = document.getElementById(`order-${orderId}`);
+            if (!card || card.dataset.state === "cancelled") return;
+            const nextState = getNextTicketState(card.dataset.state);
+            if (nextState) moveOrder(String(orderId), nextState);
+        }
+
+        function handleOrderItemClick(event, orderId, itemIndex) {
+            event.stopPropagation();
+            const card = document.getElementById(`order-${orderId}`);
+            if (!card || card.dataset.state === "cancelled") return;
+            const row = card.querySelector(`[data-item-row][data-item-index="${itemIndex}"]`);
+            if (!row) return;
+            row.dataset.stageMarked = row.dataset.stageMarked === "true" ? "false" : "true";
+            applyStageItemMark(row);
+        }
+
         function updateColumnCounters() {
-            ['queued', 'cooking', 'ready'].forEach(state => {
+            ['queued', 'preparing', 'ready', 'completed'].forEach(state => {
                 const lane = document.getElementById(`lane-${state}`);
                 const count = lane.querySelectorAll('[data-order-card]').length;
                 document.getElementById(`count-${state}`).innerText = count;
@@ -273,8 +322,9 @@
             if (!existingEmpty) {
                 const labels = {
                     queued: 'No active orders',
-                    cooking: 'No orders marked ready',
-                    ready: 'No completed tickets'
+                    preparing: 'No tickets in preparation',
+                    ready: 'No orders ready for service',
+                    completed: 'No completed tickets'
                 };
                 lane.insertAdjacentHTML('beforeend', `
                     <div data-empty-state class="col-span-3 h-40 border border-dashed border-gray-200 rounded-xl bg-white/70 flex items-center justify-center text-sm font-semibold text-gray-400">
@@ -288,10 +338,53 @@
             renderOrderCard(orderData, "queued");
         }
 
+        function getItemRowBaseClass() {
+            return "flex justify-between gap-3 font-semibold rounded-lg px-2 py-2 cursor-pointer transition text-gray-700 hover:bg-amber-50";
+        }
+
+        function applyStageItemMark(row) {
+            const isMarked = row.dataset.stageMarked === "true";
+            row.className = isMarked
+                ? `${getItemRowBaseClass()} bg-teal-50 text-geziTeal line-through decoration-2 decoration-geziTeal`
+                : getItemRowBaseClass();
+            const statusEl = row.querySelector('[data-item-local-status]');
+            if (statusEl) {
+                statusEl.innerText = isMarked ? "Marked" : "Tap";
+            }
+        }
+
+        function clearStageItemMarks(card) {
+            card.querySelectorAll('[data-item-row]').forEach(row => {
+                row.dataset.stageMarked = "false";
+                applyStageItemMark(row);
+            });
+        }
+
+        function renderOrderItems(orderData) {
+            return (orderData.items || []).map((item, index) => `
+                <li data-item-row data-item-index="${index}" data-stage-marked="false" onclick="handleOrderItemClick(event, '${escapeHtml(orderData.id)}', ${index})" class="${getItemRowBaseClass()}">
+                    <span>${escapeHtml(item.qty)}x ${escapeHtml(item.name)} <small class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-black text-gray-500">${escapeHtml(item.entry_source || 'C')} · ${escapeHtml(item.responsible_waiter || orderData.waiter_name || 'Unassigned')}</small></span>
+                    <span data-item-local-status class="shrink-0 text-[10px] font-black uppercase tracking-wide">Tap</span>
+                </li>
+            `).join('');
+        }
+
+        function updateOrderCardContent(card, orderData) {
+            const itemsList = card.querySelector('[data-order-items]');
+            if (itemsList) {
+                itemsList.innerHTML = renderOrderItems(orderData);
+            }
+            const waiterEl = card.querySelector('[data-waiter-label]');
+            if (waiterEl) {
+                waiterEl.innerText = `Waiter: ${orderData.waiter_name || 'Unassigned'}`;
+            }
+        }
+
         function renderOrderCard(orderData, initialState = "queued") {
             const existingCard = document.getElementById(`order-${orderData.id}`);
             if (existingCard) {
                 existingCard.dataset.order = JSON.stringify(orderData);
+                updateOrderCardContent(existingCard, orderData);
                 if (existingCard.dataset.state !== initialState) {
                     moveOrder(String(orderData.id), initialState, false);
                 }
@@ -300,30 +393,27 @@
             }
 
             const labelStr = (orderData.table_number === 99 || orderData.table_number === "Walk-in") ? "Walk-in Customer" : `Table #${orderData.table_number}`;
-            const orderItems = (orderData.items || []).map(item => `
-                <li class="flex justify-between font-semibold">
-                    <span>${escapeHtml(item.qty)}x ${escapeHtml(item.name)}</span>
-                </li>
-            `).join('');
+            const orderItems = renderOrderItems(orderData);
             const createdAt = orderData.created_at || new Date().toISOString();
             const cardHtml = `
-                <div id="order-${escapeHtml(orderData.id)}" data-order-card data-state="queued" data-created-at="${escapeHtml(createdAt)}" data-order='${escapeHtml(JSON.stringify(orderData))}' class="bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-5 border border-gray-200/80 h-fit relative transition-all duration-300">
+                <div id="order-${escapeHtml(orderData.id)}" data-order-card data-state="queued" data-created-at="${escapeHtml(createdAt)}" data-order='${escapeHtml(JSON.stringify(orderData))}' onclick="handleTicketCardClick(event, '${escapeHtml(orderData.id)}')" class="bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-5 border border-gray-200/80 h-fit relative transition-all duration-300 cursor-pointer">
                     <div class="flex justify-between items-start mb-2 pr-6">
                         <div>
                             <span class="font-bold text-xl text-gray-800">${escapeHtml(labelStr)}</span>
                             <p class="text-xs text-gray-400 mt-0.5">Order #${escapeHtml(orderData.id)}</p>
+                            <p data-waiter-label class="text-xs font-black text-geziTeal mt-1">Waiter: ${escapeHtml(orderData.waiter_name || 'Unassigned')}</p>
                         </div>
                         <span class="text-xs font-mono bg-amber-50 text-amber-700 px-2 py-1 rounded font-bold">Just Now</span>
                     </div>
                     <button onclick="moveOrder('${escapeHtml(orderData.id)}', 'queued')" class="absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-0 pointer-events-none" id="back-btn-${escapeHtml(orderData.id)}">
                         <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
                     </button>
-                    <ul class="text-sm space-y-1.5 my-4 border-y border-dashed border-gray-100 py-3 text-gray-700">
+                    <ul data-order-items class="text-sm space-y-1.5 my-4 border-y border-dashed border-gray-100 py-3 text-gray-700">
                         ${orderItems}
                     </ul>
-                    <button onclick="moveOrder('${escapeHtml(orderData.id)}', 'cooking')" class="w-full bg-geziTeal hover:bg-geziTeal-light text-white text-sm font-bold py-2.5 rounded-xl transition flex items-center justify-center gap-1">
-                        Move to Ready <i data-lucide="chevron-right" class="w-4 h-4"></i>
-                    </button>
+                    <div data-ticket-hint class="w-full bg-geziTeal/10 text-geziTeal text-xs font-black py-2.5 rounded-xl flex items-center justify-center gap-1">
+                        Tap blank ticket area to move whole ticket forward
+                    </div>
                 </div>
             `;
             document.getElementById('lane-queued').insertAdjacentHTML('beforeend', cardHtml);
@@ -340,61 +430,82 @@
             if (card.dataset.state === nextState) return;
 
             const backBtn = card.querySelector(`button[onclick*="moveOrder('${orderId}',"]`);
-            const actionBtn = card.querySelector('button:last-of-type');
+            const ticketHint = card.querySelector('[data-ticket-hint]');
             const tagSpan = card.querySelector('span.text-xs.font-mono');
+            clearStageItemMarks(card);
 
             if (nextState === 'queued') {
                 card.dataset.state = "queued";
                 tagSpan.className = "text-xs font-mono bg-amber-50 text-amber-700 px-2 py-1 rounded font-bold";
                 tagSpan.innerText = "Order";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-5 border border-gray-200/80 h-fit relative transition-all duration-300";
-                
+                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-5 border border-gray-200/80 h-fit relative transition-all duration-300 cursor-pointer";
+
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-0 pointer-events-none";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'queued')`);
-                
-                actionBtn.className = "w-full bg-geziTeal hover:bg-geziTeal-light text-white text-sm font-bold py-2.5 rounded-xl transition flex items-center justify-center gap-1";
-                actionBtn.setAttribute('onclick', `moveOrder('${orderId}', 'cooking')`);
-                actionBtn.innerHTML = `Move to Ready <i data-lucide="chevron-right" class="w-4 h-4"></i>`;
-                
+
+                ticketHint.className = "w-full bg-geziTeal/10 text-geziTeal text-xs font-black py-2.5 rounded-xl flex items-center justify-center gap-1";
+                ticketHint.innerHTML = `Tap blank ticket area to start preparation`;
+
                 document.getElementById('lane-queued').appendChild(card);
-            } 
-            else if (nextState === 'cooking') {
-                card.dataset.state = "cooking";
-                tagSpan.className = "text-xs font-mono bg-teal-50 text-geziTeal px-2 py-1 rounded font-bold";
-                tagSpan.innerText = "Ready";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-teal-600 p-5 border border-gray-200/80 h-fit relative transition-all duration-300";
-                
+            }
+            else if (nextState === 'preparing') {
+                card.dataset.state = "preparing";
+                tagSpan.className = "text-xs font-mono bg-violet-50 text-violet-700 px-2 py-1 rounded font-bold";
+                tagSpan.innerText = "Preparing";
+                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-teal-600 p-5 border border-gray-200/80 h-fit relative transition-all duration-300 cursor-pointer";
+
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'queued')`);
-                
-                actionBtn.className = "w-full bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold py-2.5 rounded-xl transition flex items-center justify-center gap-1";
-                actionBtn.setAttribute('onclick', `moveOrder('${orderId}', 'ready')`);
-                actionBtn.innerHTML = `Complete Order <i data-lucide="check" class="w-4 h-4"></i>`;
-                
-                document.getElementById('lane-cooking').appendChild(card);
-            } 
+
+                ticketHint.className = "w-full bg-violet-50 text-violet-700 text-xs font-black py-2.5 rounded-xl flex items-center justify-center gap-1";
+                ticketHint.innerHTML = `Tap blank ticket area when order is ready`;
+
+                document.getElementById('lane-preparing').appendChild(card);
+            }
             else if (nextState === 'ready') {
                 card.dataset.state = "ready";
                 tagSpan.className = "text-xs font-mono bg-emerald-50 text-emerald-700 px-2 py-1 rounded font-bold";
-                tagSpan.innerText = "Completed";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-emerald-500 p-5 border border-gray-200/80 h-fit relative opacity-90 transition-all duration-300";
-                
+                tagSpan.innerText = "Ready";
+                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-emerald-500 p-5 border border-gray-200/80 h-fit relative opacity-90 transition-all duration-300 cursor-pointer";
+
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
-                backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'cooking')`);
-                
-                actionBtn.className = "w-full bg-gray-800 hover:bg-gray-700 text-white text-sm font-bold py-2.5 rounded-xl transition flex items-center justify-center gap-1";
-                actionBtn.setAttribute('onclick', `moveOrder('${orderId}', 'archive')`);
-                actionBtn.innerHTML = `Served & Clear`;
-                
+                backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'preparing')`);
+
+                ticketHint.className = "w-full bg-emerald-50 text-emerald-700 text-xs font-black py-2.5 rounded-xl flex items-center justify-center gap-1";
+                ticketHint.innerHTML = `Tap blank ticket area when served`;
+
                 document.getElementById('lane-ready').appendChild(card);
-                
-                // Track metric hook example
+            }
+            else if (nextState === 'completed') {
+                card.dataset.state = "completed";
+                tagSpan.className = "text-xs font-mono bg-slate-100 text-slate-700 px-2 py-1 rounded font-bold";
+                tagSpan.innerText = "Completed";
+                card.className = "bg-slate-50 rounded-xl shadow-sm border-l-4 border-slate-500 p-5 border border-slate-200 h-fit relative opacity-90 transition-all duration-300 cursor-pointer";
+
+                backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
+                backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'ready')`);
+                ticketHint.className = "w-full bg-slate-800 text-white text-xs font-black py-2.5 rounded-xl flex items-center justify-center gap-1";
+                ticketHint.innerHTML = `Tap blank ticket area to archive ticket`;
+                document.getElementById('lane-completed').appendChild(card);
+
                 logCompletedOrderMetric(orderId);
-            } 
+            }
+            else if (nextState === 'cancelled') {
+                card.dataset.state = "cancelled";
+                tagSpan.className = "text-xs font-mono bg-red-50 text-red-700 px-2 py-1 rounded font-black";
+                tagSpan.innerText = "CANCELLED";
+                card.className = "bg-red-50 rounded-xl shadow-sm border-l-4 border-red-600 p-5 border border-red-200 h-fit relative opacity-95 transition-all duration-300";
+
+                backBtn.className = "absolute top-5 right-4 text-gray-400 opacity-0 pointer-events-none";
+                ticketHint.className = "w-full bg-red-600 text-white text-sm font-black py-2.5 rounded-xl flex items-center justify-center gap-1 cursor-not-allowed";
+                ticketHint.innerHTML = `Order Cancelled <i data-lucide="ban" class="w-4 h-4"></i>`;
+
+                document.getElementById('lane-queued').prepend(card);
+            }
             else {
                 card.remove();
             }
-            
+
             lucide.createIcons();
             updateColumnCounters();
             if (shouldSync) syncOrderStatus(orderId, nextState);
@@ -420,7 +531,7 @@
         function renderKitchenReport() {
             const orders = getVisibleKdsOrders();
             const totalOrders = orders.length;
-            const completedOrders = orders.filter(order => order.state === "ready").length;
+            const completedOrders = orders.filter(order => order.state === "completed").length;
             document.getElementById('report-total-orders').innerText = totalOrders;
             document.getElementById('report-avg-time').innerText = completedOrders ? `${Math.max(1, Math.round(totalOrders / completedOrders * 6))} min` : "0 min";
 
@@ -457,7 +568,7 @@
             const container = document.getElementById('report-log-container');
             const randomMinutes = Math.floor(Math.random() * 8) + 4;
             const randomSeconds = Math.floor(Math.random() * 59);
-            
+
             const logHtml = `
                 <div class="p-2 bg-white rounded border border-gray-100 flex justify-between items-center shadow-2xs">
                     <span class="font-bold text-gray-700">Order #${orderId}</span>

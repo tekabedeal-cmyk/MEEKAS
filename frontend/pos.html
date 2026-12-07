@@ -3,20 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MOKA GRAND - Cashier Counter POS</title>
+    <title>MEEKA'S ERP - Cashier Counter POS</title>
+    <link rel="icon" type="image/png" href="assets/logo_icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
     <style>
-        .bg-geziTeal { background-color: #5c2e13; }
-        .text-geziTeal { color: #5c2e13; }
-        .border-geziTeal { border-color: #5c2e13; }
-        .bg-geziTeal-light { background-color: rgba(169, 101, 36, 0.12); }
-        .pos-tab.is-active { background-color: #5c2e13; color: #fff; }
+        .bg-geziTeal { background-color: #9a6b06; }
+        .text-geziTeal { color: #9a6b06; }
+        .border-geziTeal { border-color: #9a6b06; }
+        .bg-geziTeal-light { background-color: rgba(201, 149, 16, 0.14); }
+        .pos-tab.is-active { background-color: #9a6b06; color: #fff; }
         .pos-dashboard-card { background: rgba(255,255,255,.82); backdrop-filter: blur(8px); }
         #pos-main-nav { overflow: visible; }
         .nav-panel { position: relative; }
-        .nav-panel[open] summary { color: #5c2e13; }
+        .nav-panel[open] summary { color: #9a6b06; }
         .nav-panel > div {
             position: absolute;
             top: calc(100% + 6px);
@@ -26,6 +27,8 @@
         }
         .nav-panel summary::-webkit-details-marker { display: none; }
         .product-card { min-height: 7rem; }
+        .floor-table-card{min-height:132px;transition:transform .15s,box-shadow .15s}.floor-table-card:not([disabled]):hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(61,42,5,.13)}
+        .floor-available{background:#eaf7ed;border-color:#9ed3a9}.floor-occupied{background:#e8f0fa;border-color:#9bc0e7}.floor-reserved{background:#f0edf2;border-color:#c9b7d4}.floor-cleaning{background:#f1f1ec;border-color:#c9cac1}
         .product-image-edit {
             position: absolute;
             right: 0.35rem;
@@ -38,29 +41,42 @@
         }
         .menu-image-frame {
             background:
-                linear-gradient(135deg, rgba(255,243,216,.52), rgba(255,255,255,.84));
+                linear-gradient(135deg, rgba(255,248,230,.58), rgba(255,255,255,.84));
         }
         /* Hide scrollbar for Chrome, Safari and Opera */
         .no-scrollbar::-webkit-scrollbar { display: none; }
         /* Hide scrollbar for IE, Edge and Firefox */
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
-    <link rel="stylesheet" href="assets/moka-theme.css">
-    <script src="assets/auth.js"></script>
+    <link rel="stylesheet" href="assets/gezhi-theme.css">
+    <script src="assets/auth.js?v=20261012"></script>
 </head>
 <body class="bg-slate-50 text-gray-800 font-sans h-screen flex flex-col overflow-hidden">
 
     <header class="bg-white border-b border-gray-200 px-5 py-3 shrink-0">
         <div class="flex items-center justify-between gap-4">
             <a href="apps.html" class="flex items-center gap-3 shrink-0">
-                <img src="assets/logo_icon.png" alt="MOKA GRAND" class="brand-logo w-11 h-11 rounded-xl object-cover border border-teal-900/10">
+                <img src="assets/logo_icon.png" alt="MEEKA'S ERP" class="brand-logo w-11 h-11 rounded-xl object-cover border border-teal-900/10">
                 <div>
                     <h1 class="text-lg font-black text-gray-900 leading-tight">Point of Sale</h1>
-                    <p id="pos-session-name" class="text-xs font-bold text-gray-400">MOKA GRAND POS</p>
+                    <p id="pos-session-name" class="text-xs font-bold text-gray-400">MEEKA'S ERP POS</p>
                 </div>
             </a>
             <nav id="pos-main-nav" class="flex items-start gap-2 overflow-x-auto no-scrollbar">
-                <details class="nav-panel shrink-0" open>
+                <details class="nav-panel shrink-0">
+                    <summary class="list-none cursor-pointer px-3 py-2 rounded-lg text-xs font-black flex items-center gap-2 text-gray-600 hover:bg-slate-100">
+                        <i data-lucide="armchair" class="w-4 h-4"></i> Tables
+                    </summary>
+                    <div class="mt-1 bg-white border border-gray-200 rounded-lg shadow-sm p-1">
+                        <button type="button" data-pos-section="tables" class="pos-tab w-full px-3 py-2 rounded-md text-xs font-black flex items-center gap-2 text-gray-600 hover:bg-slate-100">
+                            <i data-lucide="layout-grid" class="w-4 h-4"></i> Floor Plan
+                        </button>
+                        <button type="button" data-pos-section="table-management" data-system-admin-only class="pos-tab w-full px-3 py-2 rounded-md text-xs font-black flex items-center gap-2 text-gray-600 hover:bg-slate-100">
+                            <i data-lucide="table-properties" class="w-4 h-4"></i> Manage Tables
+                        </button>
+                    </div>
+                </details>
+                <details class="nav-panel shrink-0">
                     <summary class="list-none cursor-pointer px-3 py-2 rounded-lg text-xs font-black flex items-center gap-2 text-gray-600 hover:bg-slate-100">
                         <i data-lucide="layout-dashboard" class="w-4 h-4"></i> Dashboard
                     </summary>
@@ -164,6 +180,27 @@
             </div>
         </section>
 
+        <section id="pos-section-tables" class="pos-section hidden max-w-6xl mx-auto space-y-5">
+            <div class="flex flex-wrap items-end justify-between gap-4"><div><p class="text-xs font-black uppercase tracking-[.22em] text-geziTeal">Restaurant service</p><h2 class="mt-1 text-3xl font-black text-gray-950">Floor Plans</h2><p id="pos-floor-plan-subtitle" class="mt-1 text-sm font-semibold text-gray-500">Inside</p></div><div class="flex flex-wrap gap-3 text-xs font-bold text-gray-500"><span>● Free</span><span class="text-[#3f78ae]">● Open</span><span class="text-[#786180]">● Reserved</span><span class="text-[#71756f]">● Cleaning</span></div></div>
+            <section id="pos-floor-offline" class="hidden rounded-2xl border border-[#e7c66f] bg-[#fff7de] p-6"><div class="flex flex-wrap items-center justify-between gap-4"><div><p class="text-lg font-black text-[#704b00]">Register Offline</p><p id="pos-floor-offline-message" class="mt-1 text-sm font-semibold text-[#765e25]"></p></div><button id="pos-floor-open-register" type="button" onclick="showPosSection('dashboard')" class="hidden rounded-xl bg-geziTeal px-4 py-3 text-sm font-black text-white">Open Register</button></div></section>
+            <nav id="pos-floor-plan-tabs" class="flex flex-wrap gap-2" aria-label="Floor plans"></nav>
+            <section id="pos-floor-grid" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"></section><p id="pos-floor-empty" class="text-center text-sm font-bold text-gray-400"></p>
+        </section>
+
+        <section id="pos-section-table-management" class="pos-section hidden max-w-6xl mx-auto space-y-5">
+            <div class="flex flex-wrap items-end justify-between gap-4">
+                <div><p class="text-xs font-black uppercase tracking-[.22em] text-geziTeal">System administration</p><h2 class="mt-1 text-3xl font-black text-gray-950">Manage Restaurant Tables</h2><p class="mt-2 text-sm font-semibold text-gray-500">Add and update the tables available to the restaurant service team.</p></div>
+            </div>
+            <form id="new-table-form" class="bg-white border border-gray-200 rounded-xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <label class="block"><span class="text-xs font-black text-gray-500">Table ID</span><input id="new-table-id" required maxlength="60" placeholder="e.g. patio-1" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
+                <label class="block"><span class="text-xs font-black text-gray-500">Name</span><input id="new-table-name" required maxlength="120" placeholder="e.g. Patio 1" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
+                <label class="block"><span class="text-xs font-black text-gray-500">Zone</span><input id="new-table-zone" maxlength="120" value="Main Floor" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
+                <label class="block"><span class="text-xs font-black text-gray-500">Seats</span><input id="new-table-seats" required type="number" min="1" value="4" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
+                <button type="submit" class="rounded-lg bg-geziTeal px-4 py-2 text-sm font-black text-white hover:opacity-90"><i data-lucide="plus" class="mr-1 inline-block h-4 w-4"></i>Add Table</button>
+            </form>
+            <div class="bg-white border border-gray-200 rounded-xl overflow-hidden"><div class="px-5 py-4 border-b border-gray-100"><h3 class="font-black text-gray-900">Configured tables</h3></div><div id="table-management-list" class="divide-y divide-gray-100"></div></div>
+        </section>
+
         <section id="pos-section-orders" class="pos-section hidden max-w-6xl mx-auto space-y-4">
             <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
                 <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -194,12 +231,12 @@
             </div>
             <details class="bg-white border border-gray-200 rounded-lg overflow-hidden">
                 <summary class="cursor-pointer px-5 py-4 font-black text-gray-900 flex items-center justify-between">
-                    <span>Attached MOKA Menu Reference</span>
+                    <span>Attached Menu Reference</span>
                     <i data-lucide="chevron-down" class="w-4 h-4 text-gray-400"></i>
                 </summary>
                 <div class="p-5 grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <img src="assets/moka_menu_front.png" alt="MOKA menu front" class="w-full rounded-lg border border-gray-200">
-                    <img src="assets/moka_menu_back.png" alt="MOKA menu back" class="w-full rounded-lg border border-gray-200">
+                    <img src="assets/moka_menu_front.png" alt="Menu reference front" class="w-full rounded-lg border border-gray-200">
+                    <img src="assets/moka_menu_back.png" alt="Menu reference back" class="w-full rounded-lg border border-gray-200">
                 </div>
             </details>
             <div id="pos-products-list" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
@@ -283,7 +320,7 @@
                     <div class="grid grid-cols-2 gap-2">
                         <label class="block">
                             <span class="text-xs font-black text-gray-500">Waiter</span>
-                            <input id="waiter-name-input" list="waiter-list" value="Main Cashier" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
+                            <select id="waiter-name-input" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal"></select>
                         </label>
                         <label class="block">
                             <span class="text-xs font-black text-gray-500">Table/Ticket</span>
@@ -294,15 +331,15 @@
                     <div class="grid grid-cols-3 gap-2">
                         <label class="block">
                             <span class="text-xs font-black text-gray-500">Guests</span>
-                            <input id="guest-count-input" type="number" min="1" step="1" value="1" oninput="renderCart()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
+                            <input id="guest-count-input" type="number" min="1" step="1" value="1" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
                         </label>
                         <label class="block">
                             <span class="text-xs font-black text-gray-500">Order Disc %</span>
-                            <input id="order-discount-input" type="number" min="0" max="100" step="0.01" value="0" oninput="renderCart()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
+                            <input id="order-discount-input" type="number" min="0" max="100" step="0.01" value="0" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
                         </label>
                         <label class="block">
                             <span class="text-xs font-black text-gray-500">Service %</span>
-                            <input id="service-charge-input" type="number" min="0" max="100" step="0.01" value="0" oninput="renderCart()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
+                            <input id="service-charge-input" type="number" min="0" max="100" step="0.01" value="0" oninput="markTicketChanged(); renderCart()" class="mt-1 w-full bg-slate-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal">
                         </label>
                     </div>
                     <div class="flex justify-between items-center gap-2">
@@ -314,6 +351,7 @@
                         Clear All
                     </button>
                     </div>
+                    <button id="release-table-btn" type="button" onclick="releaseSelectedTable()" class="hidden w-full rounded-lg border border-[#d9bf7b] bg-[#fff8e6] px-3 py-2 text-xs font-black text-[#76500a] hover:bg-[#f9edca]">Release table</button>
                 </div>
 
                 <!-- Customer Selection Micro-Dropdown -->
@@ -338,8 +376,8 @@
 
                     <!-- Split Actions Row -->
                     <div class="grid grid-cols-2 gap-2">
-                        <button onclick="sendOrderToKitchen()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs">
-                            <i data-lucide="chef-hat" class="w-4 h-4"></i> Order to Kitchen
+                        <button id="send-kitchen-btn" onclick="sendOrderToKitchen()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs">
+                            <i data-lucide="chef-hat" class="w-4 h-4"></i> <span>Order to Kitchen</span>
                         </button>
                         <button onclick="switchScreen('payment')" id="payment-trigger-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl transition text-sm tracking-wider uppercase flex items-center justify-center gap-2 shadow-md opacity-50 cursor-not-allowed" disabled>
                             Payment <i data-lucide="arrow-right" class="w-4 h-4"></i>
@@ -460,6 +498,11 @@
 
             <div class="flex-1 overflow-y-auto p-6 space-y-6">
                 <section class="space-y-5">
+                    <section id="close-orders-warning" class="hidden rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+                        <p class="font-black">Open table orders must be reviewed</p>
+                        <p class="mt-1 text-sm font-semibold">Odoo policy does not allow this register to close until these table bills are paid or cancelled.</p>
+                        <ul id="close-orders-warning-list" class="mt-3 space-y-1 text-sm font-bold"></ul>
+                    </section>
                     <div>
                         <div class="flex items-start justify-between">
                             <h3 class="text-2xl font-medium text-gray-950">Cash</h3>
@@ -521,7 +564,7 @@
 
             <div class="px-6 py-4 border-t border-gray-200 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                 <div class="flex items-center gap-3">
-                    <button type="button" onclick="submitCloseRegister()" class="bg-geziTeal hover:opacity-90 text-white px-5 py-3 rounded-lg text-lg font-black">Close Register</button>
+                    <button id="submit-close-register-btn" type="button" onclick="submitCloseRegister()" class="bg-geziTeal hover:opacity-90 text-white px-5 py-3 rounded-lg text-lg font-black">Close Register</button>
                     <button type="button" onclick="closeCloseRegisterModal()" class="bg-white border border-gray-300 hover:bg-slate-50 text-gray-900 px-5 py-3 rounded-lg text-lg font-black">Discard</button>
                 </div>
                 <div class="flex items-center gap-3">
@@ -673,28 +716,68 @@
         let sessionReports = {};
         let productRecipes = {};
         let cashMovements = [];
+        let floorTables = [];
+        let activeFloorPlan = 'Inside';
         let registerSession = null;
         let syncInProgress = false;
+        let kitchenSendState = 'ready';
+        let activeOrderId = null;
+        let serviceEmployees = [];
+        let closingCheck = { can_close: true, orders: [] };
 
         window.onload = async function() {
-            const session = await MokaAuth.requireAuth();
+            const session = await GezhiAuth.requireAuth();
             if (!session) return;
+            const roles = new Set(session.user?.roles || []);
+            document.querySelectorAll('[data-system-admin-only]').forEach(element => {
+                element.classList.toggle('hidden', !roles.has('SYSTEM_ADMIN'));
+            });
+            if (roles.has('WAITER') && !roles.has('CASHIER') && !roles.has('SYSTEM_ADMIN')) {
+                const waiterInput = document.getElementById('waiter-name-input');
+                if (waiterInput) {
+                    waiterInput.value = session.user.employee_name || session.user.username;
+                    waiterInput.disabled = true;
+                    waiterInput.title = 'Waiters are automatically assigned to their own orders.';
+                }
+                ['reporting', 'configuration', 'dashboard', 'products'].forEach(section => {
+                    document.querySelector(`[data-pos-section="${section}"]`)?.closest('.nav-panel')?.classList.add('hidden');
+                });
+            }
             lucide.createIcons();
+            updateKitchenSendButton();
             bindPosNavigation();
+            closePosNavigationPanels();
+            await loadServiceEmployees();
             renderTableOptions();
-            loadTables();
+            await loadTables();
             loadPaymentMethods();
-            initializeRegisterState();
+            await initializeRegisterState();
+            renderPosFloorPlan();
             loadProducts();
-            loadInventoryItems();
-            loadPosSessions();
-            loadPosReport();
+            if (!isWaiterOnly()) {
+                loadInventoryItems();
+                loadPosSessions();
+                loadPosReport();
+            }
             syncQueuedOrders();
-            renderConfigurationPanel();
+            if (!isWaiterOnly()) renderConfigurationPanel();
             document.getElementById('product-editor-image')?.addEventListener('input', updateProductImagePreview);
             document.getElementById('product-editor-image-file')?.addEventListener('change', handleProductImageUpload);
+            document.getElementById('table-selector')?.addEventListener('change', () => { markTicketChanged(); updateReleaseTableButton(); });
+            document.getElementById('new-table-form')?.addEventListener('submit', createRestaurantTable);
+            document.getElementById('waiter-name-input')?.addEventListener('change', markTicketChanged);
+            if (new URLSearchParams(window.location.search).get('table')) {
+                if (registerSession?.isOpen) goToSelling();
+                else {
+                    if (isWaiterOnly()) { showPosSection('tables'); return; }
+                    document.getElementById('register-subtitle').innerText = 'Open the register before table service can begin.';
+                }
+            } else if (isWaiterOnly() || new URLSearchParams(window.location.search).get('screen') === 'tables') {
+                showPosSection('tables');
+            }
             window.addEventListener('online', syncQueuedOrders);
             window.addEventListener('offline', renderSyncStatus);
+            window.addEventListener('pageshow', closePosNavigationPanels);
         };
 
         function escapeHtml(value) {
@@ -734,13 +817,222 @@
             const tableSelector = document.getElementById('table-selector');
             if (!tableSelector) return;
             const fallbackTables = [
-                ...Array.from({ length: 12 }, (_, index) => ({ id: String(index + 1), name: `Table ${index + 1}`, status: 'available' })),
-                { id: 'Walk-in', name: 'Walk-in', status: 'available' }
+                ...Array.from({ length: 26 }, (_, index) => ({ id: `I-${index + 1}`, name: `I-${index + 1}`, zone: 'Inside', status: 'available' })),
+                ...Array.from({ length: 10 }, (_, index) => ({ id: `V-${index + 1}`, name: `V-${index + 1}`, zone: 'Varanda', status: 'available' })),
+                ...Array.from({ length: 20 }, (_, index) => ({ id: `T-${index + 1}`, name: `T-${index + 1}`, zone: 'Takeaway', status: 'available' }))
             ];
             const rows = tables.length ? tables : fallbackTables;
-            tableSelector.innerHTML = rows.map(table => `
-                <option value="${escapeHtml(table.id)}">${escapeHtml(table.name || table.id)}${table.status && table.status !== 'available' ? ` • ${escapeHtml(table.status)}` : ''}</option>
+            tableSelector.innerHTML = ['Inside', 'Varanda', 'Takeaway'].map(zone => {
+                const zoneTables = rows.filter(table => table.zone === zone);
+                return zoneTables.length ? `<optgroup label="${zone}">${zoneTables.map(table => `<option value="${escapeHtml(table.id)}">${escapeHtml(table.name || table.id)}${table.status && table.status !== 'available' ? ` • ${escapeHtml(table.status)}` : ''}</option>`).join('')}</optgroup>` : '';
+            }).join('');
+            const requestedTable = new URLSearchParams(window.location.search).get('table');
+            if (requestedTable && Array.from(tableSelector.options).some(option => option.value === requestedTable)) {
+                tableSelector.value = requestedTable;
+            }
+            updateReleaseTableButton();
+        }
+
+        function renderPosFloorPlan() {
+            const grid = document.getElementById('pos-floor-grid');
+            const empty = document.getElementById('pos-floor-empty');
+            const offline = document.getElementById('pos-floor-offline');
+            const offlineMessage = document.getElementById('pos-floor-offline-message');
+            const openRegister = document.getElementById('pos-floor-open-register');
+            const registerOpen = !!registerSession?.isOpen;
+            offline.classList.toggle('hidden', registerOpen);
+            offlineMessage.innerText = isWaiterOnly()
+                ? 'A cashier or administrator must start the register before you can take table orders.'
+                : 'Start today’s register before table service can begin.';
+            openRegister.classList.toggle('hidden', isWaiterOnly() || registerOpen);
+            const planTables = floorTables.filter(table => table.zone === activeFloorPlan);
+            const tabs = document.getElementById('pos-floor-plan-tabs');
+            const subtitle = document.getElementById('pos-floor-plan-subtitle');
+            if (subtitle) subtitle.textContent = activeFloorPlan;
+            if (tabs) {
+                tabs.innerHTML = ['Inside', 'Varanda', 'Takeaway'].map(zone => {
+                    const count = floorTables.filter(table => table.zone === zone).length;
+                    return `<button type="button" data-floor-plan="${zone}" class="rounded-lg px-4 py-2 text-sm font-black ${zone === activeFloorPlan ? 'bg-geziTeal text-white' : 'border border-gray-200 bg-white text-gray-600 hover:bg-slate-50'}">${zone} <span class="ml-1 opacity-75">${count}</span></button>`;
+                }).join('');
+                tabs.querySelectorAll('[data-floor-plan]').forEach(button => button.addEventListener('click', () => { activeFloorPlan = button.dataset.floorPlan; renderPosFloorPlan(); }));
+            }
+            empty.innerText = planTables.length ? '' : `No tables are configured for ${activeFloorPlan}.`;
+            grid.innerHTML = planTables.map(table => {
+                const disabled = !registerOpen || ['reserved', 'cleaning'].includes(table.status);
+                const label = table.status === 'available' ? 'Free' : table.status === 'occupied' ? 'Open service' : `${table.status[0].toUpperCase()}${table.status.slice(1)}`;
+                return `<button ${disabled ? 'disabled' : ''} data-floor-table="${escapeHtml(table.id)}" class="floor-table-card floor-${escapeHtml(table.status)} rounded-2xl border-2 p-4 text-left disabled:opacity-60"><div class="flex items-start justify-between gap-2"><span class="text-lg font-black">${escapeHtml(table.name)}</span><span class="rounded-full bg-white/70 px-2 py-1 text-[10px] font-black uppercase">${escapeHtml(label)}</span></div><p class="mt-3 text-sm font-bold text-gray-600">${Number(table.seats)} seats · ${Number(table.guest_count)} guests</p><p class="mt-4 text-xs font-black text-geziTeal">${table.current_order_id ? `Order #${escapeHtml(table.current_order_id)}` : 'Tap to start service'}</p></button>`;
+            }).join('');
+            grid.querySelectorAll('[data-floor-table]').forEach(button => button.addEventListener('click', () => openTableFromPlan(button.dataset.floorTable)));
+        }
+
+        function isSystemAdmin() {
+            return new Set(GezhiAuth.readSession()?.user?.roles || []).has('SYSTEM_ADMIN');
+        }
+
+        function tableOrderUrl(tableId) {
+            const url = new URL('/order.html', API_BASE);
+            url.searchParams.set('table', tableId);
+            return url.toString();
+        }
+
+        function tableQrUrl(tableId) {
+            return `${API_BASE}/public/tables/${TENANT_ID}/${encodeURIComponent(tableId)}/qr.svg`;
+        }
+
+        function renderTableManagement() {
+            const list = document.getElementById('table-management-list');
+            if (!list || !isSystemAdmin()) return;
+            if (!floorTables.length) {
+                list.innerHTML = '<p class="px-5 py-8 text-center text-sm font-semibold text-gray-400">No tables configured yet.</p>';
+                return;
+            }
+            list.innerHTML = floorTables.map(table => `
+                <form data-table-management-row data-table-id="${escapeHtml(table.id)}" class="px-5 py-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[.75fr_.7fr_1.2fr_1.2fr_.65fr_.9fr_auto] gap-3 items-end">
+                    <div class="self-start"><img src="${tableQrUrl(table.id)}" alt="QR code for ${escapeHtml(table.name)}" class="h-20 w-20 rounded-lg border border-gray-200 bg-white p-1"><p class="mt-1 text-[10px] font-black uppercase text-gray-400">Guest QR</p><div class="mt-1 flex gap-2"><button type="button" data-copy-table-link="${escapeHtml(table.id)}" class="text-[11px] font-black text-geziTeal hover:underline">Copy link</button><button type="button" data-print-table-qr="${escapeHtml(table.id)}" class="text-[11px] font-black text-geziTeal hover:underline">Print</button></div><a href="${tableQrUrl(table.id)}" download="${escapeHtml(table.id)}-qr.svg" class="mt-1 inline-block text-[11px] font-black text-geziTeal hover:underline">Download</a></div>
+                    <label class="block"><span class="text-[11px] font-black uppercase text-gray-400">ID</span><input value="${escapeHtml(table.id)}" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-100 px-3 py-2 text-sm font-semibold text-gray-500"></label>
+                    <label class="block"><span class="text-[11px] font-black uppercase text-gray-400">Name</span><input data-table-name required maxlength="120" value="${escapeHtml(table.name)}" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
+                    <label class="block"><span class="text-[11px] font-black uppercase text-gray-400">Zone</span><input data-table-zone required maxlength="120" value="${escapeHtml(table.zone)}" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
+                    <label class="block"><span class="text-[11px] font-black uppercase text-gray-400">Seats</span><input data-table-seats required type="number" min="1" value="${Number(table.seats)}" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
+                    <label class="block"><span class="text-[11px] font-black uppercase text-gray-400">Status</span><select data-table-status class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal">${['available', 'reserved', 'cleaning', 'occupied'].map(status => `<option value="${status}" ${table.status === status ? 'selected' : ''}>${status[0].toUpperCase()}${status.slice(1)}</option>`).join('')}</select></label>
+                    <button type="submit" class="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-black text-gray-800 hover:bg-slate-50">Save</button>
+                </form>
             `).join('');
+            list.querySelectorAll('[data-table-management-row]').forEach(form => form.addEventListener('submit', event => saveRestaurantTable(event, form.dataset.tableId)));
+            list.querySelectorAll('[data-copy-table-link]').forEach(button => button.addEventListener('click', () => copyTableOrderLink(button.dataset.copyTableLink)));
+            list.querySelectorAll('[data-print-table-qr]').forEach(button => button.addEventListener('click', () => printTableQr(button.dataset.printTableQr)));
+            lucide.createIcons();
+        }
+
+        async function copyTableOrderLink(tableId) {
+            const url = tableOrderUrl(tableId);
+            try {
+                if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
+                else {
+                    const field = document.createElement('textarea');
+                    field.value = url;
+                    document.body.appendChild(field);
+                    field.select();
+                    document.execCommand('copy');
+                    field.remove();
+                }
+                alert('Guest ordering link copied.');
+            } catch (err) {
+                window.prompt('Copy this guest ordering link:', url);
+            }
+        }
+
+        function printTableQr(tableId) {
+            const table = floorTables.find(item => item.id === tableId);
+            if (!table) return;
+            const popup = window.open('', '_blank', 'width=480,height=600');
+            if (!popup) { alert('Allow pop-ups to print the table QR code.'); return; }
+            popup.document.title = `QR code — ${table.name}`;
+            popup.document.body.innerHTML = `<main style="font-family:system-ui,sans-serif;text-align:center;padding:36px"><p style="margin:0;color:#9a6b06;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase">MEEKA'S self ordering</p><h1 style="margin:10px 0 6px">${escapeHtml(table.name)}</h1><p style="margin:0 0 24px;color:#666">Scan to browse the menu and order at this table.</p><img src="${tableQrUrl(table.id)}" alt="QR code for ${escapeHtml(table.name)}" style="width:280px;height:280px"><p style="margin-top:24px;font-size:13px;color:#555">${escapeHtml(tableOrderUrl(table.id))}</p></main>`;
+            popup.addEventListener('load', () => popup.print());
+            setTimeout(() => popup.print(), 500);
+        }
+
+        async function saveTableRecord(tableId, payload) {
+            const response = await fetch(`${API_BASE}/api/tables/${TENANT_ID}/${encodeURIComponent(tableId)}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.detail || 'Table could not be saved.');
+            floorTables = floorTables.filter(table => table.id !== result.table.id).concat(result.table);
+            floorTables.sort((left, right) => `${left.zone}:${left.id}`.localeCompare(`${right.zone}:${right.id}`, undefined, { numeric: true }));
+            renderTableOptions(floorTables);
+            renderPosFloorPlan();
+            renderTableManagement();
+        }
+
+        async function saveRestaurantTable(event, tableId) {
+            event.preventDefault();
+            if (!isSystemAdmin()) return;
+            const row = Array.from(document.querySelectorAll('[data-table-management-row]')).find(element => element.dataset.tableId === tableId);
+            const table = floorTables.find(item => item.id === tableId);
+            if (!row || !table) return;
+            const button = row.querySelector('button[type="submit"]');
+            button.disabled = true;
+            button.textContent = 'Saving…';
+            try {
+                await saveTableRecord(tableId, {
+                    id: tableId,
+                    name: row.querySelector('[data-table-name]').value.trim(),
+                    zone: row.querySelector('[data-table-zone]').value.trim(),
+                    seats: Number(row.querySelector('[data-table-seats]').value),
+                    status: row.querySelector('[data-table-status]').value,
+                    guest_count: table.guest_count || 0,
+                    current_order_id: table.current_order_id || null,
+                    estimated_wait_minutes: table.estimated_wait_minutes || 0,
+                    metadata: table.metadata || {}
+                });
+            } catch (err) {
+                alert(err.message || 'Table could not be saved.');
+                button.disabled = false;
+                button.textContent = 'Save';
+            }
+        }
+
+        async function createRestaurantTable(event) {
+            event.preventDefault();
+            if (!isSystemAdmin()) return;
+            const id = document.getElementById('new-table-id').value.trim();
+            const name = document.getElementById('new-table-name').value.trim();
+            const zone = document.getElementById('new-table-zone').value.trim() || 'Main Floor';
+            const seats = Number(document.getElementById('new-table-seats').value);
+            if (!id || !name || !Number.isInteger(seats) || seats < 1) {
+                alert('Enter a table ID, name, and at least one seat.');
+                return;
+            }
+            if (floorTables.some(table => table.id === id)) {
+                alert('That table ID is already in use.');
+                return;
+            }
+            const button = event.currentTarget.querySelector('button[type="submit"]');
+            button.disabled = true;
+            button.textContent = 'Adding…';
+            try {
+                await saveTableRecord(id, { id, name, zone, seats, status: 'available', guest_count: 0, current_order_id: null, estimated_wait_minutes: 0, metadata: {} });
+                event.currentTarget.reset();
+                document.getElementById('new-table-zone').value = 'Main Floor';
+                document.getElementById('new-table-seats').value = 4;
+            } catch (err) {
+                alert(err.message || 'Table could not be added.');
+            } finally {
+                button.disabled = false;
+                button.innerHTML = '<i data-lucide="plus" class="mr-1 inline-block h-4 w-4"></i>Add Table';
+                lucide.createIcons();
+            }
+        }
+
+        function openTableFromPlan(tableId) {
+            const selector = document.getElementById('table-selector');
+            if (selector) selector.value = tableId;
+            updateReleaseTableButton();
+            goToSelling();
+        }
+
+        function updateReleaseTableButton() {
+            const button = document.getElementById('release-table-btn');
+            const tableId = document.getElementById('table-selector')?.value;
+            if (!button) return;
+            button.classList.toggle('hidden', !tableId);
+        }
+
+        async function releaseSelectedTable() {
+            const tableId = document.getElementById('table-selector')?.value;
+            if (!tableId) return;
+            if (cart.length) { alert('Clear the unsent cart before releasing this table.'); return; }
+            if (!confirm(`Release Table ${tableId}? This is allowed only when it has no active orders or all orders are cancelled.`)) return;
+            try {
+                const response = await fetch(`${API_BASE}/api/tables/${TENANT_ID}/${encodeURIComponent(tableId)}/release`, { method: 'POST' });
+                if (!response.ok) throw new Error((await response.json()).detail || 'Release failed');
+                floorTables = floorTables.map(table => table.id === tableId ? { ...table, status: 'available', guest_count: 0, current_order_id: null } : table);
+                renderPosFloorPlan();
+                showPosSection('tables');
+            } catch (err) { alert(err.message || 'Table could not be released.'); }
         }
 
         async function loadTables() {
@@ -748,7 +1040,10 @@
                 const response = await fetch(`${API_BASE}/api/tables/${TENANT_ID}`);
                 if (!response.ok) return;
                 const payload = await response.json();
-                renderTableOptions(payload.tables || []);
+                floorTables = payload.tables || [];
+                renderTableOptions(floorTables);
+                renderPosFloorPlan();
+                renderTableManagement();
             } catch (err) {
                 console.warn("Table layout unavailable; using local defaults.", err);
             }
@@ -842,6 +1137,19 @@
             return response.json();
         }
 
+        async function updateOrder(orderId, orderPayload) {
+            const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${encodeURIComponent(orderId)}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(orderPayload)
+            });
+            if (!response.ok) {
+                const detail = await response.text();
+                throw new Error(detail || `Order update failed: ${response.status}`);
+            }
+            return response.json();
+        }
+
         async function syncQueuedOrders() {
             if (syncInProgress || !navigator.onLine) {
                 renderSyncStatus();
@@ -867,6 +1175,8 @@
         }
 
         function bindPosNavigation() {
+            const closeNavPanels = closePosNavigationPanels;
+
             document.querySelectorAll('.nav-panel').forEach(panel => {
                 panel.addEventListener('toggle', () => {
                     if (!panel.open) return;
@@ -889,7 +1199,21 @@
                     if (button.dataset.reportFocus) {
                         focusReportPanel(button.dataset.reportFocus);
                     }
+                    closeNavPanels();
                 });
+            });
+
+            document.addEventListener('click', event => {
+                if (event.target.closest('#pos-main-nav')) return;
+                closeNavPanels();
+            });
+        }
+
+        // Menu groups must never remain expanded after returning to POS.
+        // They open only through the user's next click on a menu heading.
+        function closePosNavigationPanels() {
+            document.querySelectorAll('.nav-panel[open]').forEach(panel => {
+                panel.open = false;
             });
         }
 
@@ -921,7 +1245,7 @@
             renderRegisterDashboard();
             renderSyncStatus();
             try {
-                const response = await fetch(`${API_BASE}/api/pos/${TENANT_ID}/sessions/active?cashier_name=${encodeURIComponent('Main Cashier')}`);
+                const response = await fetch(`${API_BASE}/api/pos/${TENANT_ID}/sessions/active`);
                 if (!response.ok) throw new Error("Active session lookup failed");
                 const payload = await response.json();
                 if (payload.session) {
@@ -1081,7 +1405,7 @@
                     <span class="text-xs font-black px-2 py-1 rounded-md ${orderStatusClass(order.status)}">${escapeHtml(order.status)}</span>
                     <p class="text-right text-sm font-black text-gray-900">${formatMoney((order.items || []).reduce((sum, item) => sum + Number(item.price || 0) * Number(item.qty || 0), 0))}</p>
                     <button type="button" onclick="voidOrder(${Number(order.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 px-3 py-2 rounded-lg text-xs font-black flex items-center justify-center gap-2 ${['cancelled', 'refunded', 'archived'].includes(order.status) ? 'opacity-40 cursor-not-allowed' : ''}" ${['cancelled', 'refunded', 'archived'].includes(order.status) ? 'disabled' : ''}>
-                        <i data-lucide="ban" class="w-4 h-4"></i> Void
+                        <i data-lucide="ban" class="w-4 h-4"></i> Cancel
                     </button>
                 </div>
             `).join('') : `<div class="py-12 text-center text-sm font-semibold text-gray-400">No POS orders yet.</div>`;
@@ -1373,6 +1697,7 @@
         function orderStatusClass(status) {
             const classes = {
                 queued: 'bg-amber-50 text-amber-700',
+                preparing: 'bg-violet-50 text-violet-700',
                 ready: 'bg-sky-50 text-sky-700',
                 completed: 'bg-emerald-50 text-emerald-700',
                 cancelled: 'bg-red-50 text-red-700',
@@ -1436,6 +1761,7 @@
             }
             await loadAllOrders();
             await loadCashMovements();
+            await loadClosingCheck();
             document.getElementById('close-cash-count-input').value = Number(registerSession.expectedCash || 0).toFixed(2);
             renderCloseRegisterModal();
             document.getElementById('close-register-modal').classList.remove('hidden');
@@ -1463,7 +1789,22 @@
             document.getElementById('close-bank-total').innerText = formatMoney(summary.bankTotal);
             document.getElementById('close-bank-counted').innerText = formatMoney(summary.bankTotal);
             document.getElementById('close-bank-difference').innerText = formatMoney(0);
+            const warning = document.getElementById('close-orders-warning');
+            const warningList = document.getElementById('close-orders-warning-list');
+            const closeButton = document.getElementById('submit-close-register-btn');
+            const blockers = closingCheck.orders || [];
+            warning.classList.toggle('hidden', !blockers.length);
+            warningList.innerHTML = blockers.map(order => `<li>Table ${escapeHtml(order.table_number)} · Order #${escapeHtml(order.id)} · ${formatMoney(order.balance_due)} due</li>`).join('');
+            closeButton.disabled = blockers.length > 0;
+            closeButton.classList.toggle('opacity-50', blockers.length > 0);
+            closeButton.classList.toggle('cursor-not-allowed', blockers.length > 0);
             lucide.createIcons();
+        }
+
+        async function loadClosingCheck() {
+            if (!registerSession?.id) return;
+            const response = await fetch(`${API_BASE}/api/pos/${TENANT_ID}/sessions/${encodeURIComponent(registerSession.id)}/closing-check`);
+            if (response.ok) closingCheck = await response.json();
         }
 
         function clearCashCount() {
@@ -1525,8 +1866,11 @@
                     body: JSON.stringify({ counted_cash: countedCash, note })
                 });
                 if (!response.ok) {
-                    const detail = await response.text();
-                    throw new Error(detail || "Close register failed");
+                    const body = await response.json().catch(() => ({}));
+                    const detail = body.detail;
+                    if (detail?.orders) closingCheck = { can_close: false, orders: detail.orders };
+                    renderCloseRegisterModal();
+                    throw new Error(detail?.message || detail || "Close register failed");
                 }
                 const payload = await response.json();
                 registerSession = normalizeServerSession(payload.session);
@@ -1539,7 +1883,7 @@
                 showPosSection('dashboard');
                 alert("Register closed successfully.");
             } catch (err) {
-                alert("The register could not be closed. Please try again.");
+                alert(err.message || "The register could not be closed. Please try again.");
             }
         }
 
@@ -1560,7 +1904,7 @@
                     totals.cancelledOrders.push(order);
                     return;
                 }
-                if (!['ready', 'completed', 'queued'].includes(order.status)) return;
+                if (!['preparing', 'ready', 'completed', 'queued'].includes(order.status)) return;
                 totals.salesTotal += orderTotal;
                 totals.taxTotal += orderTotal * 0.15 / 1.15;
                 totals.byPayment[normalizePaymentMethod(order.payment_method)] += orderTotal;
@@ -1640,7 +1984,7 @@
             doc.text(title, page.width / 2, y + 31, { align: 'center' });
             doc.setFont('helvetica', 'normal');
             doc.setFontSize(11);
-            doc.text('MOKA GRAND', page.margin + 10, y + 50);
+            doc.text("MEEKA'S ERP", page.margin + 10, y + 50);
             doc.text('Ethiopia', page.margin + 10, y + 63);
             doc.text(`Session ID: ${options.sessionId || 'Current POS'}`, page.width / 2, y + 55, { align: 'center' });
             y += 86;
@@ -1748,7 +2092,7 @@
         function buildSalesBreakdown(orders) {
             const groups = {};
             orders.forEach(order => {
-                if (!['ready', 'completed', 'queued'].includes(order.status)) return;
+                if (!['preparing', 'ready', 'completed', 'queued'].includes(order.status)) return;
                 (order.items || []).forEach(item => {
                     const category = getProductCategoryLabel(item.product_id, item.name);
                     const itemKey = item.name || 'Unnamed item';
@@ -1850,7 +2194,7 @@
         }
 
         async function voidOrder(orderId) {
-            if (!confirm(`Void order #${orderId}?`)) return;
+            if (!confirm(`Cancel order #${orderId}? The kitchen screen will show this order as CANCELLED.`)) return;
             try {
                 const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${orderId}/status`, {
                     method: 'PATCH',
@@ -1866,13 +2210,19 @@
 
         function handleRegisterAction() {
             if (registerSession?.isOpen) {
-                goToSelling();
+                showPosSection('tables');
+            } else if (isWaiterOnly()) {
+                showPosSection('tables');
             } else {
                 openRegisterModal();
             }
         }
 
         function openRegisterModal() {
+            if (isWaiterOnly()) {
+                showPosSection('tables');
+                return;
+            }
             document.getElementById('open-register-modal').classList.remove('hidden');
             document.getElementById('open-register-modal').classList.add('flex');
             document.getElementById('starting-balance-input').focus();
@@ -1891,7 +2241,7 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        cashier_name: "Main Cashier",
+                        cashier_name: currentCashierName(),
                         opening_balance: startingBalance,
                         business_date: todayKey()
                     })
@@ -1902,7 +2252,8 @@
                 persistRegisterSession();
                 closeRegisterModal();
                 renderRegisterDashboard();
-                goToSelling();
+                renderPosFloorPlan();
+                showPosSection('tables');
             } catch (err) {
                 alert("The register could not be opened because the server is unavailable.");
             }
@@ -1916,7 +2267,8 @@
 
         function goToSelling() {
             if (!registerSession?.isOpen) {
-                openRegisterModal();
+                if (isWaiterOnly()) showPosSection('tables');
+                else openRegisterModal();
                 return;
             }
             document.getElementById('pos-dashboard').classList.add('hidden');
@@ -1926,9 +2278,57 @@
             lucide.createIcons();
         }
 
+        function isWaiterOnly() {
+            const roles = new Set(GezhiAuth.readSession()?.user?.roles || []);
+            return roles.has('WAITER') && !roles.has('CASHIER') && !roles.has('SYSTEM_ADMIN') && !roles.has('DEPARTMENT_MANAGER');
+        }
+
+        function currentCashierName() {
+            const user = GezhiAuth.readSession()?.user || {};
+            return user.employee_name || user.username || 'Cashier';
+        }
+
         function makeClientUid() {
             if (window.crypto?.randomUUID) return window.crypto.randomUUID();
             return `uid-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        }
+
+        async function loadServiceEmployees() {
+            const select = document.getElementById('waiter-name-input');
+            if (!select) return;
+            const signedInUser = GezhiAuth.readSession()?.user || {};
+            try {
+                const payload = await GezhiAuth.authFetch(`/api/employees/${TENANT_ID}?include_inactive=false`);
+                serviceEmployees = (payload.employees || []).filter(employee =>
+                    String(employee.position || '').toLowerCase().includes('waiter')
+                );
+            } catch (err) {
+                console.error('Could not load waiter directory:', err);
+                serviceEmployees = [];
+            }
+            const ownName = signedInUser.employee_name || signedInUser.username || '';
+            if (isWaiterOnly()) {
+                serviceEmployees = [{ full_name: ownName }];
+            }
+            const names = [...new Set(serviceEmployees.map(employee => employee.full_name).filter(Boolean))];
+            select.innerHTML = names.length
+                ? names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join('')
+                : `<option value="${escapeHtml(ownName || 'Unassigned')}">${escapeHtml(ownName || 'Unassigned')}</option>`;
+            select.value = isWaiterOnly() ? ownName : (names[0] || ownName || 'Unassigned');
+        }
+
+        function waiterOptions(selectedName) {
+            const names = [...new Set(serviceEmployees.map(employee => employee.full_name).filter(Boolean))];
+            if (selectedName && !names.includes(selectedName)) names.unshift(selectedName);
+            return names.map(name => `<option value="${escapeHtml(name)}" ${name === selectedName ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('');
+        }
+
+        function setItemWaiter(index, waiterName, event) {
+            event?.stopPropagation();
+            if (!cart[index]) return;
+            cart[index].responsible_waiter = waiterName;
+            markTicketChanged();
+            renderCart();
         }
 
         async function loadProducts() {
@@ -2078,11 +2478,16 @@
         }
 
         function addProductImmediately(product) {
+            markTicketChanged();
             const existingIndex = cart.findIndex(item => item.name === product.name);
             if (existingIndex !== -1) {
                 cart[existingIndex].qty += 1;
                 selectedIndex = existingIndex; 
             } else {
+                const signedInUser = GezhiAuth.readSession()?.user || {};
+                const roles = new Set(signedInUser.roles || []);
+                const isWaiter = roles.has('WAITER');
+                const responsibleWaiter = document.getElementById('waiter-name-input')?.value.trim() || signedInUser.employee_name || signedInUser.username || 'Unassigned';
                 cart.push({
                     product_id: product.id,
                     name: product.name,
@@ -2090,7 +2495,11 @@
                     qty: 1,
                     discount: 0,
                     recipe: product.description || "",
-                    status: "queued"
+                    status: "queued",
+                    entered_by: signedInUser.id || '',
+                    entered_by_name: signedInUser.employee_name || signedInUser.username || 'Cashier',
+                    entry_source: isWaiter ? 'W' : 'C',
+                    responsible_waiter: responsibleWaiter
                 });
                 selectedIndex = cart.length - 1; 
             }
@@ -2116,6 +2525,7 @@
 
         function pressNumpad(value) {
             if (selectedIndex === null || cart.length === 0) return;
+            markTicketChanged();
             let item = cart[selectedIndex];
 
             if (value === 'backspace') {
@@ -2149,6 +2559,7 @@
         function clearCart() {
             cart = [];
             selectedIndex = null;
+            markTicketChanged();
             renderCart();
         }
 
@@ -2171,11 +2582,13 @@
                 document.getElementById('cart-item-count').innerText = '(0 items)';
                 payBtn.disabled = true;
                 payBtn.className = "bg-emerald-600 opacity-50 cursor-not-allowed text-white font-black py-3 rounded-xl text-sm uppercase flex items-center justify-center gap-2 w-full";
+                updateKitchenSendButton();
                 return;
             }
             
             payBtn.disabled = false;
             payBtn.className = "bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl transition text-sm tracking-wider uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer w-full";
+            updateKitchenSendButton();
 
             let totalCount = 0;
             container.innerHTML = cart.map((item, index) => {
@@ -2194,6 +2607,12 @@
                                 <span class="text-geziTeal font-bold">${item.qty}</span> units x ${item.price.toFixed(2)} Br
                                 ${item.discount > 0 ? `<span class="text-red-500 font-medium ml-1">(-${item.discount}%)</span>` : ''}
                             </p>
+                            <label class="mt-1.5 flex items-center gap-1 text-[10px] font-black text-gray-400" onclick="event.stopPropagation()">
+                                <span>WAITER</span>
+                                <select onchange="setItemWaiter(${index}, this.value, event)" class="max-w-32 rounded border border-gray-200 bg-white px-1 py-0.5 text-[10px] font-bold text-geziTeal">
+                                    ${waiterOptions(item.responsible_waiter || document.getElementById('waiter-name-input')?.value || '')}
+                                </select>
+                            </label>
                         </div>
                         <span class="text-sm font-bold text-gray-800">${rowTotal.toFixed(2)} Br</span>
                     </div>
@@ -2206,6 +2625,49 @@
             document.getElementById('cart-subtotal').innerText = `${runningTotal.toFixed(2)} Br`;
             if (lineSubtotal !== runningTotal) {
                 document.getElementById('cart-item-count').innerText += ` • base ${lineSubtotal.toFixed(2)} Br`;
+            }
+            lucide.createIcons();
+        }
+
+        function markTicketChanged() {
+            if (kitchenSendState === 'sent') {
+                kitchenSendState = activeOrderId ? 'update' : 'ready';
+                updateKitchenSendButton();
+            }
+        }
+
+        function setKitchenSendState(state) {
+            kitchenSendState = state;
+            updateKitchenSendButton();
+        }
+
+        function updateKitchenSendButton() {
+            const button = document.getElementById('send-kitchen-btn');
+            if (!button) return;
+            const label = button.querySelector('span');
+            const icon = button.querySelector('i');
+            const isEmpty = cart.length === 0;
+            const isSent = kitchenSendState === 'sent';
+            const isSending = kitchenSendState === 'sending';
+            const needsKitchenUpdate = kitchenSendState === 'update';
+            button.disabled = isEmpty || isSent || isSending;
+
+            if (isSent) {
+                button.className = "bg-emerald-600 text-white font-black py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs cursor-not-allowed opacity-95";
+                if (label) label.innerText = "SENT";
+                if (icon) icon.setAttribute('data-lucide', 'check-circle-2');
+            } else if (isSending) {
+                button.className = "bg-slate-500 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs cursor-wait opacity-80";
+                if (label) label.innerText = "Sending...";
+                if (icon) icon.setAttribute('data-lucide', 'loader-circle');
+            } else if (needsKitchenUpdate) {
+                button.className = "bg-amber-500 hover:bg-amber-600 text-white font-black py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-md animate-pulse";
+                if (label) label.innerText = "Update Kitchen";
+                if (icon) icon.setAttribute('data-lucide', 'refresh-cw');
+            } else {
+                button.className = `bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs ${isEmpty ? 'opacity-50 cursor-not-allowed' : ''}`;
+                if (label) label.innerText = "Order to Kitchen";
+                if (icon) icon.setAttribute('data-lucide', 'chef-hat');
             }
             lucide.createIcons();
         }
@@ -2255,12 +2717,27 @@
                 return;
             }
 
-            alert(`Invoice validated via [${selectedPaymentMethod}]. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`);
-            clearCart();
-            switchScreen('cart');
+            try {
+                if (!activeOrderId) await sendOrderToKitchen();
+                if (!activeOrderId) throw new Error('Order could not be saved before payment.');
+                const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${encodeURIComponent(activeOrderId)}/payments`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ method: selectedPaymentMethod, amount: due, reference: makeClientUid() })
+                });
+                if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Payment failed.');
+                alert(`Invoice validated via [${selectedPaymentMethod}]. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`);
+                clearCart();
+                activeOrderId = null;
+                setKitchenSendState('ready');
+                switchScreen('cart');
+                await loadTables();
+            } catch (err) { alert(err.message || 'Payment could not be validated.'); }
         }
 
         async function sendOrderToKitchen() {
+            if (kitchenSendState === 'sent' || kitchenSendState === 'sending') {
+                return;
+            }
             if (cart.length === 0) {
                 alert("Cannot send an empty order!");
                 return;
@@ -2273,7 +2750,8 @@
             }
             const tableSelectValue = document.getElementById('table-selector').value;
             const waiterName = document.getElementById('waiter-name-input').value.trim() || "Unassigned";
-            const generatedOrderId = Date.now();
+            const isNewOrder = !activeOrderId;
+            const generatedOrderId = activeOrderId || Date.now();
             const clientOrderUid = makeClientUid();
 
             const orderPayload = {
@@ -2291,22 +2769,33 @@
                 priority: cart.some(item => Number(item.qty || 0) >= 5) ? 'high' : 'normal',
                 kitchen_station: 'Main Kitchen',
                 source: 'pos',
-                fulfillment_type: tableSelectValue === 'Walk-in' ? 'pickup' : 'dine_in',
-                payments: selectedPaymentMethod === 'Cash' ? [] : [{ method: selectedPaymentMethod, amount: getCartTotal(), reference: clientOrderUid }],
+                fulfillment_type: 'dine_in',
+                payments: [],
                 items: cart.map(item => ({ ...item }))
             };
 
+            setKitchenSendState('sending');
             try {
-                await postOrder(orderPayload);
-                registerSession.localOrderCount = Number(registerSession.localOrderCount || 0) + 1;
-                registerSession.localSoldBalance = Number(registerSession.localSoldBalance || 0) + getCartTotal();
-                persistRegisterSession();
-                renderRegisterDashboard();
-                alert(`Order ${orderPayload.order_ref} sent to kitchen successfully.`);
+                const result = activeOrderId
+                    ? await updateOrder(activeOrderId, orderPayload)
+                    : await postOrder(orderPayload);
+                activeOrderId = result.order.id;
+                if (isNewOrder) {
+                    registerSession.localOrderCount = Number(registerSession.localOrderCount || 0) + 1;
+                    registerSession.localSoldBalance = Number(registerSession.localSoldBalance || 0) + getCartTotal();
+                    persistRegisterSession();
+                    renderRegisterDashboard();
+                }
+                setKitchenSendState('sent');
             } catch (err) {
                 console.error("Network error sending order:", err);
-                enqueueOfflineOrder(orderPayload, err.message);
-                alert("Server unavailable. Order saved locally and marked pending sync.");
+                if (!activeOrderId) {
+                    enqueueOfflineOrder(orderPayload, err.message);
+                    setKitchenSendState('sent');
+                } else {
+                    setKitchenSendState('update');
+                    alert(err.message || 'Kitchen update could not be sent. Please try again.');
+                }
             }
         }
     </script>

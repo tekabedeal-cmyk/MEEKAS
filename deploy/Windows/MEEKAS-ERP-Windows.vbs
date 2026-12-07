@@ -26,7 +26,7 @@ If fso.FileExists(pythonExe) Then
     WScript.Sleep 3000
     shell.Run "http://127.0.0.1:8000/index.html", 1, False
 Else
-    MsgBox "MOKA GRAND could not start because Python setup did not complete.", vbExclamation, "MOKA GRAND"
+    MsgBox "MEEKA'S ERP could not start because Python setup did not complete.", vbExclamation, "MEEKA'S ERP"
 End If
 
 Function IsServerRunning()

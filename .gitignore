@@ -8,3 +8,4 @@ venv/
 !.env.example
 backend/gezi.db
 backend/gezi.db-*
+tmp/

@@ -3,7 +3,7 @@ set -eu
 
 cd "$(dirname "$0")"
 
-echo "Setting up MOKA GRAND for macOS/Linux..."
+echo "Setting up MEEKA'S ERP for macOS/Linux..."
 
 if command -v python3 >/dev/null 2>&1; then
     PYTHON_BIN="python3"

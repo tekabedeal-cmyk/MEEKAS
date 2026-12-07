@@ -1,6 +1,6 @@
 # Cloud Deployment
 
-Use this setup when MOKA GRAND should be available to many users on phones, tablets, laptops, and desktops from one shared cloud database.
+Use this setup when MEEKA'S ERP should be available to many users on phones, tablets, laptops, and desktops from one shared cloud database.
 
 ## Recommended Free Starting Stack
 
@@ -57,21 +57,16 @@ The same URL works from Windows, macOS, Linux, iPhone, iPad, Android phones, And
 
 Backend `/api/...` routes require a valid login token. The frontend adds this token automatically after users sign in.
 
-## 4. First Login
+## 4. First Access
 
-The seeded default admin account is:
+The system uses an anonymous four-digit PIN keypad. No email, username, or staff profile is shown at sign-in. Authorized administrators issue each staff member a unique PIN from Employee Management; the PIN is displayed once when issued or reset.
 
-```text
-Email or username: admin
-Password: Teku@2026
-```
-
-Change this password immediately after the first cloud login.
+For initial emergency administrator access, configure the `GEZI_MASTER_PINS` environment value with two comma-separated four-digit PINs. Master PIN use is audit logged and should be restricted to trusted administrators.
 
 ## Important Production Notes
 
 - SQLite is still supported for local/LAN use, but cloud multi-user mode should use `DATABASE_URL`.
 - Render free services can sleep when idle, so the first request after inactivity can be slow.
 - Supabase free projects are suitable for testing and early use, but business production should plan for backups and a paid database tier.
-- Use strong passwords for every staff user.
+- Use unique PINs for every staff user and keep master PINs in deployment secrets, not shared documentation.
 - Keep only trusted admins in the employee/security management screens.

@@ -1,6 +1,6 @@
 # Cross-Platform LAN Deployment
 
-MOKA GRAND can run on Windows, macOS, or Linux using one computer as the local server. Other devices on the same Wi-Fi/LAN open the server computer's URL and share the same backend and `backend/gezi.db` database.
+MEEKA'S ERP can run on Windows, macOS, or Linux using one computer as the local server. Other devices on the same Wi-Fi/LAN open the server computer's URL and share the same backend and `backend/gezi.db` database.
 
 ## Supported Hosts
 
@@ -16,8 +16,8 @@ MOKA GRAND can run on Windows, macOS, or Linux using one computer as the local s
 4. Double-click `Setup-Windows.bat` once.
 5. The setup wizard shows minimum requirements.
 6. Click `Continue` and wait for the progress bar.
-7. Click `Done`; the wizard exits and opens MOKA GRAND.
-8. Click `MOKA GRAND` on the Desktop whenever you want to run the system later.
+7. Click `Done`; the wizard exits and opens MEEKA'S ERP.
+8. Click `MEEKA'S ERP` on the Desktop whenever you want to run the system later.
 
 ## macOS Server
 
@@ -27,8 +27,8 @@ MOKA GRAND can run on Windows, macOS, or Linux using one computer as the local s
 4. Double-click `Setup-macOS.command` once.
 5. The setup wizard shows minimum requirements.
 6. Click `Continue` and wait for the progress bar.
-7. Click `Done`; the wizard exits and opens MOKA GRAND.
-8. Click `MOKA GRAND` on the Desktop whenever you want to run the system later.
+7. Click `Done`; the wizard exits and opens MEEKA'S ERP.
+8. Click `MEEKA'S ERP` on the Desktop whenever you want to run the system later.
 
 ## Linux Server
 
@@ -38,8 +38,8 @@ MOKA GRAND can run on Windows, macOS, or Linux using one computer as the local s
 4. Run `Setup-Linux.sh` once.
 5. The setup wizard shows minimum requirements.
 6. Click `Continue` and wait for the progress bar.
-7. Click `Done`; the wizard exits and opens MOKA GRAND.
-8. Click `MOKA GRAND` on the Desktop or application menu whenever you want to run the system later.
+7. Click `Done`; the wizard exits and opens MEEKA'S ERP.
+8. Click `MEEKA'S ERP` on the Desktop or application menu whenever you want to run the system later.
 
 ## Staff Devices
 
@@ -79,7 +79,7 @@ The server computer must allow inbound TCP traffic on port `8000`.
 Windows, run Command Prompt as Administrator:
 
 ```bat
-netsh advfirewall firewall add rule name="MOKA GRAND Local Server" dir=in action=allow protocol=TCP localport=8000
+netsh advfirewall firewall add rule name="MEEKA'S ERP Local Server" dir=in action=allow protocol=TCP localport=8000
 ```
 
 Linux with UFW:

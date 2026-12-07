@@ -5,5 +5,5 @@ for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":8000" ^| findstr "LISTENING
     taskkill /PID %%a /F
 )
 
-echo MOKA GRAND server stopped.
+echo MEEKA'S ERP server stopped.
 pause

@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 
-echo Setting up MOKA GRAND for Windows...
+echo Setting up MEEKA'S ERP for Windows...
 
 where py >nul 2>nul
 if %errorlevel%==0 (

@@ -5,8 +5,8 @@ LAUNCHER_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(cd "$LAUNCHER_DIR/../.." && pwd)"
 DESKTOP_DIR="$HOME/Desktop"
 APPLICATIONS_DIR="$HOME/.local/share/applications"
-DESKTOP_FILE="$DESKTOP_DIR/moka-grand.desktop"
-APPLICATION_FILE="$APPLICATIONS_DIR/moka-grand.desktop"
+DESKTOP_FILE="$DESKTOP_DIR/meekas-erp.desktop"
+APPLICATION_FILE="$APPLICATIONS_DIR/meekas-erp.desktop"
 
 mkdir -p "$DESKTOP_DIR" "$APPLICATIONS_DIR"
 chmod +x "$PROJECT_DIR/setup-unix.sh" "$PROJECT_DIR/start-server.sh" "$LAUNCHER_DIR/launch-gezi-linux.sh"
@@ -14,8 +14,8 @@ chmod +x "$PROJECT_DIR/setup-unix.sh" "$PROJECT_DIR/start-server.sh" "$LAUNCHER_
 cat > "$APPLICATION_FILE" <<EOF
 [Desktop Entry]
 Type=Application
-Name=MOKA GRAND
-Comment=Open MOKA GRAND Restaurant ERP
+Name=MEEKA'S ERP
+Comment=Open MEEKA'S ERP Restaurant ERP
 Exec=$LAUNCHER_DIR/launch-gezi-linux.sh
 Path=$PROJECT_DIR
 Terminal=false
@@ -25,4 +25,4 @@ EOF
 cp "$APPLICATION_FILE" "$DESKTOP_FILE"
 chmod +x "$APPLICATION_FILE" "$DESKTOP_FILE"
 
-echo "MOKA GRAND launcher created on the Desktop and application menu."
+echo "MEEKA'S ERP launcher created on the Desktop and application menu."

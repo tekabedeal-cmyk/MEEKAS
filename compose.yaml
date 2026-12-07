@@ -1,0 +1,14 @@
+services:
+  meekas-local:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Use the project's database so Docker and local runs share one source of truth.
+      GEZI_SQLITE_DB_PATH: /app/backend/gezi.db
+      GEZI_AUTH_SECRET: ${GEZI_AUTH_SECRET:-meekas-local-development-only-change-me}
+    volumes:
+      # Keep code and the SQLite database aligned with the project folder.
+      - ./backend:/app/backend
+      - ./frontend:/app/frontend:ro
+    command: uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload

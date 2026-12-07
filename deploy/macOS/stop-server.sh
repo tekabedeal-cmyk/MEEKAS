@@ -5,14 +5,14 @@ if command -v lsof >/dev/null 2>&1; then
     PIDS="$(lsof -ti tcp:8000 || true)"
     if [ -n "$PIDS" ]; then
         kill $PIDS
-        echo "MOKA GRAND server stopped."
+        echo "MEEKA'S ERP server stopped."
         exit 0
     fi
 fi
 
 if command -v fuser >/dev/null 2>&1; then
     fuser -k 8000/tcp >/dev/null 2>&1 || true
-    echo "MOKA GRAND server stopped."
+    echo "MEEKA'S ERP server stopped."
     exit 0
 fi
 

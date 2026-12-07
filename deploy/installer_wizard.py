@@ -13,7 +13,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 
-APP_NAME = "MOKA GRAND"
+APP_NAME = "MEEKA'S ERP"
 SERVER_URL = "http://127.0.0.1:8000/index.html"
 
 
@@ -127,7 +127,7 @@ class InstallerWizard(tk.Tk):
         self.clear_body()
         tk.Label(
             self.body,
-            text="Installing MOKA GRAND",
+            text="Installing MEEKA'S ERP",
             bg="#f7f2e9",
             fg="#1f130d",
             font=("Segoe UI", 17, "bold"),
@@ -162,7 +162,7 @@ class InstallerWizard(tk.Tk):
         self.clear_body()
         title = "Installation Complete" if not self.install_failed else "Installation Needs Attention"
         message = (
-            "MOKA GRAND is ready. Click Done to open the system now."
+            "MEEKA'S ERP is ready. Click Done to open the system now."
             if not self.install_failed
             else "Setup could not finish. Check the message above and run setup again."
         )
@@ -240,8 +240,8 @@ class InstallerWizard(tk.Tk):
         if self.target_platform == "windows":
             self.create_windows_shortcut(desktop)
         elif self.target_platform == "macos":
-            launcher = self.project_dir / "deploy" / "macOS" / "MOKA-GRAND-macOS.command"
-            shortcut = desktop / "MOKA GRAND.command"
+            launcher = self.project_dir / "deploy" / "macOS" / "MEEKAS-ERP-macOS.command"
+            shortcut = desktop / "MEEKA'S ERP.command"
             self.run(["chmod", "+x", str(launcher)])
             if shortcut.exists() or shortcut.is_symlink():
                 shortcut.unlink()
@@ -249,7 +249,7 @@ class InstallerWizard(tk.Tk):
             self.run(["chmod", "+x", str(shortcut)])
         elif self.target_platform == "linux":
             launcher = self.project_dir / "deploy" / "Linux" / "launch-gezi-linux.sh"
-            desktop_file = desktop / "moka-grand.desktop"
+            desktop_file = desktop / "meekas-erp.desktop"
             applications = Path.home() / ".local" / "share" / "applications"
             applications.mkdir(parents=True, exist_ok=True)
             content = "\n".join(
@@ -266,12 +266,12 @@ class InstallerWizard(tk.Tk):
                 ]
             )
             desktop_file.write_text(content, encoding="utf-8")
-            (applications / "moka-grand.desktop").write_text(content, encoding="utf-8")
-            self.run(["chmod", "+x", str(launcher), str(desktop_file), str(applications / "moka-grand.desktop")])
+            (applications / "meekas-erp.desktop").write_text(content, encoding="utf-8")
+            self.run(["chmod", "+x", str(launcher), str(desktop_file), str(applications / "meekas-erp.desktop")])
 
     def create_windows_shortcut(self, desktop: Path):
-        launcher = self.project_dir / "deploy" / "Windows" / "MOKA-GRAND-Windows.vbs"
-        shortcut = desktop / "MOKA GRAND.lnk"
+        launcher = self.project_dir / "deploy" / "Windows" / "MEEKAS-ERP-Windows.vbs"
+        shortcut = desktop / "MEEKA'S ERP.lnk"
         ps_command = (
             "$s=(New-Object -COM WScript.Shell).CreateShortcut("
             + repr(str(shortcut))
@@ -283,7 +283,7 @@ class InstallerWizard(tk.Tk):
             + repr(str(launcher.parent))
             + ";"
             + "$s.WindowStyle=7;"
-            + "$s.Description='Open MOKA GRAND';"
+            + "$s.Description=\"Open MEEKA'S ERP\";"
             + "$s.Save()"
         )
         self.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_command])
@@ -298,11 +298,11 @@ class InstallerWizard(tk.Tk):
 
     def open_app(self):
         if self.target_platform == "windows":
-            launcher = self.project_dir / "deploy" / "Windows" / "MOKA-GRAND-Windows.vbs"
+            launcher = self.project_dir / "deploy" / "Windows" / "MEEKAS-ERP-Windows.vbs"
             subprocess.Popen(["wscript", str(launcher)], cwd=str(launcher.parent))
             return
         if self.target_platform == "macos":
-            launcher = self.project_dir / "deploy" / "macOS" / "MOKA-GRAND-macOS.command"
+            launcher = self.project_dir / "deploy" / "macOS" / "MEEKAS-ERP-macOS.command"
             self.run(["chmod", "+x", str(launcher)])
             subprocess.Popen(["open", str(launcher)], cwd=str(launcher.parent))
             return
