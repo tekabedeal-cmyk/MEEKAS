@@ -1190,6 +1190,19 @@ def init_db():
         )
         connection.execute(
             """
+            CREATE TABLE IF NOT EXISTS pos_session_report_snapshots (
+                tenant_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                report_json TEXT NOT NULL,
+                report_hash TEXT NOT NULL,
+                locked_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, session_id),
+                FOREIGN KEY (tenant_id, session_id) REFERENCES pos_sessions(tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
             CREATE TABLE IF NOT EXISTS pos_sync_events (
                 tenant_id TEXT NOT NULL,
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2924,6 +2937,7 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
     order_record = get_stored_order(tenant_id, order_id)
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    require_order_session_active(tenant_id, order_record)
     method = validate_payment_method(payment.method)
     adapter_result = PAYMENT_ADAPTERS[method].authorize(payment.amount, payment.reference, payment.metadata)
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -2994,24 +3008,30 @@ def get_order_payment_summary(tenant_id: str, order_id: int) -> dict:
 
 
 def get_session_unsettled_table_orders(tenant_id: str, session_id: str) -> list[dict]:
-    """Odoo-style closing control: do not close a restaurant session with open table bills."""
+    """Do not close a live register while any sale remains unpaid."""
     blocked = []
     excluded_statuses = {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}
     for order in list_stored_orders(tenant_id):
         if order.get("session_id") != session_id or order.get("status") in excluded_statuses:
             continue
-        table_id = str(order.get("table_number", ""))
-        if not table_id or table_id == "Walk-in":
-            continue
         total = calculate_order_total(order)
         paid = get_order_payment_summary(tenant_id, order["id"])["paid_total"]
         if paid + 0.009 < total:
             blocked.append({
-                "id": order["id"], "table_number": table_id, "order_ref": order.get("order_ref", ""),
+                "id": order["id"], "table_number": str(order.get("table_number", "")), "order_ref": order.get("order_ref", ""),
                 "status": order.get("status", "draft"), "total": total, "paid_total": paid,
                 "balance_due": round(total - paid, 2), "waiter_name": order.get("waiter_name", ""),
             })
     return blocked
+
+
+def require_order_session_active(tenant_id: str, order_record: dict) -> dict:
+    """Closed POS sessions are immutable financial records."""
+    session_id = str(order_record.get("session_id") or "")
+    session = get_pos_session(tenant_id, session_id)
+    if session is None or session["status"] != PosSessionStatus.active.value:
+        raise HTTPException(status_code=409, detail="This POS session is closed and its records are locked")
+    return session
 
 
 def list_restaurant_tables(tenant_id: str) -> list[dict]:
@@ -3401,7 +3421,7 @@ def list_pos_cash_movements(tenant_id: str, session_id: str) -> list[dict]:
     return [row_to_pos_cash_movement(row) for row in rows]
 
 
-def open_pos_session(tenant_id: str, payload: PosSessionOpen) -> dict:
+def open_pos_session(tenant_id: str, payload: PosSessionOpen, actor_id: str = "") -> dict:
     cashier_name = payload.cashier_name.strip() or "Main Cashier"
     active_session = get_active_pos_session(tenant_id, cashier_name)
     if active_session:
@@ -3451,7 +3471,7 @@ def open_pos_session(tenant_id: str, payload: PosSessionOpen) -> dict:
                 record["updated_at"],
             ),
         )
-        log_audit(connection, tenant_id, cashier_name, "Open POS Session", "pos_sessions", session_id, {}, record)
+        log_audit(connection, tenant_id, actor_id or cashier_name, "Open POS Session", "pos_sessions", session_id, {}, record)
     return record
 
 
@@ -3467,7 +3487,7 @@ def update_session_expected_cash(tenant_id: str, session_id: str, delta: float):
         )
 
 
-def create_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate) -> dict:
+def create_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate, actor_id: str = "") -> dict:
     session = get_pos_session(tenant_id, payload.session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="POS session not found")
@@ -3506,7 +3526,7 @@ def create_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate) -> 
         log_audit(
             connection,
             tenant_id,
-            session["cashier_name"],
+            actor_id or session["cashier_name"],
             "POS Cash Movement",
             "pos_cash_movements",
             str(movement_id),
@@ -3520,7 +3540,7 @@ def create_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate) -> 
     return row_to_pos_cash_movement(row)
 
 
-def close_pos_session(tenant_id: str, session_id: str, payload: PosSessionClose) -> dict | None:
+def close_pos_session(tenant_id: str, session_id: str, payload: PosSessionClose, actor_id: str = "") -> dict | None:
     existing = get_pos_session(tenant_id, session_id)
     if existing is None:
         return None
@@ -3554,8 +3574,40 @@ def close_pos_session(tenant_id: str, session_id: str, payload: PosSessionClose)
                 session_id,
             ),
         )
-        log_audit(connection, tenant_id, existing["cashier_name"], "Close POS Session", "pos_sessions", session_id, existing, {"expected_cash": expected_cash, "counted_cash": payload.counted_cash, "discrepancy": discrepancy})
-    return get_pos_session(tenant_id, session_id)
+        log_audit(connection, tenant_id, actor_id or existing["cashier_name"], "Close POS Session", "pos_sessions", session_id, existing, {"expected_cash": expected_cash, "counted_cash": payload.counted_cash, "discrepancy": discrepancy})
+    closed_session = get_pos_session(tenant_id, session_id)
+    lock_pos_session_report(tenant_id, session_id)
+    return closed_session
+
+
+def get_locked_pos_session_report(tenant_id: str, session_id: str) -> dict | None:
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT report_json FROM pos_session_report_snapshots WHERE tenant_id = ? AND session_id = ?",
+            (tenant_id, session_id),
+        ).fetchone()
+    return json.loads(row["report_json"]) if row else None
+
+
+def lock_pos_session_report(tenant_id: str, session_id: str) -> None:
+    """Persist the final closeout report once; the application has no update path."""
+    session = get_pos_session(tenant_id, session_id)
+    if session is None or session["status"] != PosSessionStatus.closed.value:
+        raise HTTPException(status_code=409, detail="Only a closed POS session can be locked")
+    if get_locked_pos_session_report(tenant_id, session_id) is not None:
+        return
+    report = build_pos_session_report(tenant_id, session_id, allow_snapshot=False)
+    serialized = json.dumps(report, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO pos_session_report_snapshots (tenant_id, session_id, report_json, report_hash, locked_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (tenant_id, session_id, serialized, digest, datetime.now(timezone.utc).isoformat()),
+        )
+        log_audit(connection, tenant_id, "system", "Lock POS Session Report", "pos_sessions", session_id, {}, {"report_hash": digest})
 
 
 def record_pos_sync_event(
@@ -5923,10 +5975,14 @@ def calculate_session_expected_cash(tenant_id: str, session: dict) -> float:
     return round(float(session["opening_balance"]) + cash_sales + cash_movements, 2)
 
 
-def build_pos_session_report(tenant_id: str, session_id: str) -> dict:
+def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bool = True) -> dict:
     session = get_pos_session(tenant_id, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="POS session not found")
+    if allow_snapshot and session["status"] == PosSessionStatus.closed.value:
+        locked_report = get_locked_pos_session_report(tenant_id, session_id)
+        if locked_report is not None:
+            return locked_report
 
     orders = [order for order in list_stored_orders(tenant_id) if order["session_id"] == session_id]
     movements = list_pos_cash_movements(tenant_id, session_id)
@@ -6136,6 +6192,9 @@ async def kitchen_orders(tenant_id: str, authorization: str = Header(default="")
 async def kitchen_order_status(tenant_id: str, order_id: int, status_update: OrderStatusUpdate, authorization: str = Header(default="")):
     user = require_kitchen_user(tenant_id, authorization)
     before = get_stored_order(tenant_id, order_id)
+    if before is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    require_order_session_active(tenant_id, before)
     order_record = set_stored_order_status(tenant_id, order_id, status_update.status)
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -6443,8 +6502,8 @@ async def get_pos_session_closing_check(tenant_id: str, session_id: str, authori
 
 @app.post("/api/pos/{tenant_id}/cash-movements")
 async def post_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate, authorization: str = Header(default="")):
-    require_pos_register_control(tenant_id, authorization)
-    movement = create_pos_cash_movement(tenant_id, payload)
+    user = require_pos_register_control(tenant_id, authorization)
+    movement = create_pos_cash_movement(tenant_id, payload, user["id"])
     return {
         "status": "success",
         "movement": movement,
@@ -6454,14 +6513,16 @@ async def post_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate,
 
 @app.post("/api/pos/{tenant_id}/sessions/open")
 async def open_pos_session_endpoint(tenant_id: str, payload: PosSessionOpen, authorization: str = Header(default="")):
-    require_pos_register_control(tenant_id, authorization)
-    return {"status": "success", "session": open_pos_session(tenant_id, payload)}
+    user = require_pos_register_control(tenant_id, authorization)
+    # The operator identity comes from the signed-in token, never the browser.
+    payload.cashier_name = first_name(user.get("employee_name") or user.get("username") or "Main Cashier")
+    return {"status": "success", "session": open_pos_session(tenant_id, payload, user["id"])}
 
 
 @app.post("/api/pos/{tenant_id}/sessions/{session_id}/close")
 async def close_pos_session_endpoint(tenant_id: str, session_id: str, payload: PosSessionClose, authorization: str = Header(default="")):
-    require_pos_register_control(tenant_id, authorization)
-    session = close_pos_session(tenant_id, session_id, payload)
+    user = require_pos_register_control(tenant_id, authorization)
+    session = close_pos_session(tenant_id, session_id, payload, user["id"])
     if session is None:
         raise HTTPException(status_code=404, detail="POS session not found")
     return {"status": "success", "session": session}
@@ -6970,6 +7031,10 @@ async def update_order_status(tenant_id: str, order_id: int, status_update: Orde
     # Manual cancellation/correction is management work. Kitchen progression
     # uses the dedicated, kitchen-authorized KDS endpoint.
     require_system_admin_user(tenant_id, authorization)
+    existing = get_stored_order(tenant_id, order_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    require_order_session_active(tenant_id, existing)
     order_record = set_stored_order_status(tenant_id, order_id, status_update.status)
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -6997,6 +7062,7 @@ async def update_order(
     existing = get_stored_order(tenant_id, order_id)
     if existing is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    require_order_session_active(tenant_id, existing)
     if existing["status"] in {"completed", "archived", "cancelled", "refunded"}:
         raise HTTPException(status_code=409, detail="This order can no longer be edited")
     if is_waiter_only_user(current_user):
@@ -7038,6 +7104,10 @@ async def update_order_item_status(
     authorization: str = Header(default=""),
 ):
     require_kitchen_user(tenant_id, authorization)
+    existing = get_stored_order(tenant_id, order_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    require_order_session_active(tenant_id, existing)
     order_record = set_stored_order_item_status(
         tenant_id,
         order_id,
