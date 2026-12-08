@@ -60,18 +60,18 @@
         <main class="flex-1 p-4 overflow-hidden">
 
             <div id="screen-queued" class="h-full flex flex-col">
-                <div id="lane-queued" class="h-full grid grid-cols-6 grid-rows-3 gap-3 overflow-y-auto"></div>
+                <div id="lane-queued" class="h-full grid grid-cols-5 auto-rows-[minmax(190px,auto)] content-start gap-3 overflow-y-auto"></div>
             </div>
 
             <div id="screen-preparing" class="h-full hidden flex flex-col">
-                <div id="lane-preparing" class="h-full grid grid-cols-6 grid-rows-3 gap-3 overflow-y-auto"></div>
+                <div id="lane-preparing" class="h-full grid grid-cols-5 auto-rows-[minmax(190px,auto)] content-start gap-3 overflow-y-auto"></div>
             </div>
 
             <div id="screen-ready" class="h-full hidden flex flex-col">
-                <div id="lane-ready" class="h-full grid grid-cols-6 grid-rows-3 gap-3 overflow-y-auto"></div>
+                <div id="lane-ready" class="h-full grid grid-cols-5 auto-rows-[minmax(190px,auto)] content-start gap-3 overflow-y-auto"></div>
             </div>
             <div id="screen-completed" class="h-full hidden flex flex-col">
-                <div id="lane-completed" class="h-full grid grid-cols-6 grid-rows-3 gap-3 overflow-y-auto"></div>
+                <div id="lane-completed" class="h-full grid grid-cols-5 auto-rows-[minmax(190px,auto)] content-start gap-3 overflow-y-auto"></div>
             </div>
 
         </main>
@@ -333,7 +333,7 @@
                     completed: 'No completed tickets'
                 };
                 lane.insertAdjacentHTML('beforeend', `
-                    <div data-empty-state class="col-span-6 h-40 border border-dashed border-gray-200 rounded-xl bg-white/70 flex items-center justify-center text-sm font-semibold text-gray-400">
+                    <div data-empty-state class="col-span-5 h-40 border border-dashed border-gray-200 rounded-xl bg-white/70 flex items-center justify-center text-sm font-semibold text-gray-400">
                         ${labels[state]}
                     </div>
                 `);
