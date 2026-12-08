@@ -355,6 +355,7 @@
                             Payment <i data-lucide="arrow-right" class="w-4 h-4"></i>
                         </button>
                     </div>
+                    <div id="kitchen-status-indicator" class="hidden rounded-lg border border-slate-200 bg-white px-3 py-2 text-center text-xs font-black text-slate-600" role="status"></div>
 
                     <!-- Kept below the actions so the order itself remains the visual focus. -->
                     <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -498,26 +499,8 @@
                         </div>
                     </div>
 
-                    <div>
-                        <div class="flex items-start justify-between">
-                            <h3 class="text-2xl font-medium text-gray-950">Card</h3>
-                            <p id="close-card-total" class="text-2xl font-medium text-gray-950">0.00 Br</p>
-                        </div>
-                        <div class="ml-0 mt-2 border-l border-gray-200 pl-4 space-y-1 text-lg">
-                            <div class="flex justify-between text-gray-500"><span>Counted</span><span id="close-card-counted">0.00 Br</span></div>
-                            <div class="flex justify-between text-gray-500"><span>Difference</span><span id="close-card-difference">0.00 Br</span></div>
-                        </div>
-                    </div>
-
-                    <div>
-                        <div class="flex items-start justify-between">
-                            <h3 class="text-2xl font-medium text-gray-950">Bank</h3>
-                            <p id="close-bank-total" class="text-2xl font-medium text-gray-950">0.00 Br</p>
-                        </div>
-                        <div class="ml-0 mt-2 border-l border-gray-200 pl-4 space-y-1 text-lg">
-                            <div class="flex justify-between text-gray-500"><span>Counted</span><span id="close-bank-counted">0.00 Br</span></div>
-                            <div class="flex justify-between text-gray-500"><span>Difference</span><span id="close-bank-difference">0.00 Br</span></div>
-                        </div>
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-500">
+                        CBE Birr, Telebirr, cards, and other digital payments are recorded automatically. Only count physical cash here.
                     </div>
                 </section>
 
@@ -701,6 +684,9 @@
         let syncInProgress = false;
         let kitchenSendState = 'ready';
         let activeOrderId = null;
+        let activeKitchenStatus = '';
+        let posStatusSocket = null;
+        let posStatusReconnectTimer = null;
         let serviceEmployees = [];
         let closingCheck = { can_close: true, orders: [] };
 
@@ -711,6 +697,13 @@
             document.querySelectorAll('[data-system-admin-only]').forEach(element => {
                 element.classList.toggle('hidden', !roles.has('SYSTEM_ADMIN'));
             });
+            const isAdmin = roles.has('SYSTEM_ADMIN') || roles.has('DEPARTMENT_MANAGER');
+            const isCashier = roles.has('CASHIER') && !isAdmin;
+            if (isCashier) {
+                ['reporting', 'products', 'configuration'].forEach(section => {
+                    document.querySelector(`[data-pos-section="${section}"]`)?.closest('.nav-panel')?.classList.add('hidden');
+                });
+            }
             if (roles.has('WAITER') && !roles.has('CASHIER') && !roles.has('SYSTEM_ADMIN')) {
                 const waiterInput = document.getElementById('waiter-name-input');
                 if (waiterInput) {
@@ -733,13 +726,14 @@
             await initializeRegisterState();
             renderPosFloorPlan();
             loadProducts();
-            if (!isWaiterOnly()) {
+            if (isAdmin) {
                 loadInventoryItems();
                 loadPosSessions();
                 loadPosReport();
             }
             syncQueuedOrders();
-            if (!isWaiterOnly()) renderConfigurationPanel();
+            connectPosStatusSocket();
+            if (isAdmin) renderConfigurationPanel();
             document.getElementById('product-editor-image')?.addEventListener('input', updateProductImagePreview);
             document.getElementById('product-editor-image-file')?.addEventListener('change', handleProductImageUpload);
             document.getElementById('table-selector')?.addEventListener('change', () => { markTicketChanged(); updateReleaseTableButton(); });
@@ -766,6 +760,45 @@
                 .replaceAll('>', '&gt;')
                 .replaceAll('"', '&quot;')
                 .replaceAll("'", '&#039;');
+        }
+
+        function posStatusSocketUrl() {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const token = GezhiAuth.readSession()?.access_token || '';
+            return `${protocol}//${window.location.host}/ws/pos/${TENANT_ID}?access_token=${encodeURIComponent(token)}`;
+        }
+
+        function connectPosStatusSocket() {
+            if (!GezhiAuth.readSession()?.access_token) return;
+            posStatusSocket?.close();
+            posStatusSocket = new WebSocket(posStatusSocketUrl());
+            posStatusSocket.onmessage = event => {
+                try {
+                    const eventPayload = JSON.parse(event.data || '{}');
+                    const order = eventPayload.data || {};
+                    if (!order.id || !order.status) return;
+                    allOrders = allOrders.map(current => String(current.id) === String(order.id) ? { ...current, ...order } : current);
+                    if (String(activeOrderId) === String(order.id)) setKitchenStatus(order.status);
+                    renderOrdersPanel();
+                } catch (error) {
+                    console.warn('Could not read POS kitchen status update.', error);
+                }
+            };
+            posStatusSocket.onclose = () => {
+                window.clearTimeout(posStatusReconnectTimer);
+                posStatusReconnectTimer = window.setTimeout(connectPosStatusSocket, 3000);
+            };
+            posStatusSocket.onerror = () => posStatusSocket?.close();
+        }
+
+        function setKitchenStatus(status = '') {
+            activeKitchenStatus = status;
+            const indicator = document.getElementById('kitchen-status-indicator');
+            if (!indicator) return;
+            const labels = { queued: 'Sent to kitchen', preparing: 'Kitchen is preparing this order', ready: 'Order is ready for service', completed: 'Order completed' };
+            indicator.textContent = labels[status] || '';
+            indicator.classList.toggle('hidden', !labels[status]);
+            indicator.className = `rounded-lg border px-3 py-2 text-center text-xs font-black ${status === 'ready' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : status === 'preparing' ? 'border-violet-200 bg-violet-50 text-violet-700' : status === 'completed' ? 'border-slate-200 bg-slate-100 text-slate-600' : 'border-amber-200 bg-amber-50 text-amber-700'}`;
         }
 
         function todayKey() {
@@ -846,6 +879,11 @@
 
         function isSystemAdmin() {
             return new Set(GezhiAuth.readSession()?.user?.roles || []).has('SYSTEM_ADMIN');
+        }
+
+        function canManagePosConfiguration() {
+            const roles = new Set(GezhiAuth.readSession()?.user?.roles || []);
+            return roles.has('SYSTEM_ADMIN') || roles.has('DEPARTMENT_MANAGER');
         }
 
         function tableOrderUrl(tableId) {
@@ -1774,12 +1812,6 @@
             document.getElementById('close-cash-counted-display').innerText = formatMoney(summary.countedCash);
             document.getElementById('close-cash-difference').innerText = formatMoney(summary.cashDifference);
             document.getElementById('close-cash-difference').className = `flex justify-between ${summary.cashDifference < 0 ? 'text-red-600' : 'text-emerald-700'}`;
-            document.getElementById('close-card-total').innerText = formatMoney(summary.cardTotal);
-            document.getElementById('close-card-counted').innerText = formatMoney(summary.cardTotal);
-            document.getElementById('close-card-difference').innerText = formatMoney(0);
-            document.getElementById('close-bank-total').innerText = formatMoney(summary.bankTotal);
-            document.getElementById('close-bank-counted').innerText = formatMoney(summary.bankTotal);
-            document.getElementById('close-bank-difference').innerText = formatMoney(0);
             const warning = document.getElementById('close-orders-warning');
             const warningList = document.getElementById('close-orders-warning-list');
             const closeButton = document.getElementById('submit-close-register-btn');
@@ -2396,9 +2428,7 @@
                             ? `<img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.name)}" class="h-full w-full object-cover">`
                             : `<div class="menu-image-frame grid h-full w-full place-items-center border-r border-dashed border-gray-200 px-1 text-center text-[8px] font-black uppercase tracking-wider text-gray-400">No image</div>`
                         }
-                        <button type="button" data-edit-product-image="${escapeHtml(product.id)}" class="product-image-edit h-7 w-7 rounded-lg bg-white/95 border border-gray-200 shadow-sm text-geziTeal grid place-items-center" title="Edit image">
-                            <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
-                        </button>
+                        ${canManagePosConfiguration() ? `<button type="button" data-edit-product-image="${escapeHtml(product.id)}" class="product-image-edit h-7 w-7 rounded-lg bg-white/95 border border-gray-200 shadow-sm text-geziTeal grid place-items-center" title="Edit image"><i data-lucide="image-plus" class="w-3.5 h-3.5"></i></button>` : ''}
                     </div>
                     <div class="min-w-0 flex-1 px-3 py-2.5">
                         <h3 class="font-bold text-gray-800 text-sm leading-tight line-clamp-2">${escapeHtml(product.name)}</h3>
@@ -2722,6 +2752,7 @@
                 alert(`Invoice validated via [${selectedPaymentMethod}]. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`);
                 clearCart();
                 activeOrderId = null;
+                setKitchenStatus('');
                 setKitchenSendState('ready');
                 switchScreen('cart');
                 await loadTables();
@@ -2778,6 +2809,7 @@
                     ? await updateOrder(activeOrderId, orderPayload)
                     : await postOrder(orderPayload);
                 activeOrderId = result.order.id;
+                setKitchenStatus(result.order.status || 'queued');
                 if (isNewOrder) {
                     registerSession.localOrderCount = Number(registerSession.localOrderCount || 0) + 1;
                     registerSession.localSoldBalance = Number(registerSession.localSoldBalance || 0) + getCartTotal();

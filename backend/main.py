@@ -67,10 +67,27 @@ class KDSManager:
     async def broadcast_order(self, tenant_id: str, order_data: dict):
         if tenant_id in self.active_connections:
             payload = json.dumps(order_data)
-            for connection in self.active_connections[tenant_id]:
-                await connection.send_text(payload)
+            disconnected: list[WebSocket] = []
+            for connection in list(self.active_connections[tenant_id]):
+                try:
+                    await connection.send_text(payload)
+                except (RuntimeError, WebSocketDisconnect):
+                    disconnected.append(connection)
+            for connection in disconnected:
+                self.disconnect(tenant_id, connection)
 
 kds_hub = KDSManager()
+pos_hub = KDSManager()
+
+
+async def broadcast_order_event(tenant_id: str, payload: dict):
+    """Send the same authoritative order event to the kitchen and service terminals.
+
+    POS clients receive only status data; they cannot use this channel to change
+    kitchen tickets.  Status changes still go through the protected KDS API.
+    """
+    await kds_hub.broadcast_order(tenant_id, payload)
+    await pos_hub.broadcast_order(tenant_id, payload)
 
 
 class OrderStatus(str, Enum):
@@ -5661,8 +5678,8 @@ def is_waiter_only_user(user: dict) -> bool:
 def require_pos_reporting_user(tenant_id: str, authorization: str) -> dict:
     user = get_current_user_from_header(tenant_id, authorization)
     roles = set(user.get("roles", []))
-    if not roles.intersection({"CASHIER", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"}) and "*" not in set(user.get("permissions", [])):
-        raise HTTPException(status_code=403, detail="POS reporting is restricted to cashier and management roles")
+    if not roles.intersection({"DEPARTMENT_MANAGER", "SYSTEM_ADMIN"}) and "*" not in set(user.get("permissions", [])):
+        raise HTTPException(status_code=403, detail="POS reporting is restricted to management")
     return user
 
 
@@ -5879,7 +5896,11 @@ def build_pos_session_report(tenant_id: str, session_id: str) -> dict:
     sale_orders = [order for order in orders if order["status"] in counted_statuses]
     void_orders = [order for order in orders if order["status"] in void_statuses]
 
+    # Payment reporting must use the payment ledger, never the order's initial
+    # suggested method. A table order may be opened as Cash then settled by
+    # Telebirr, CBE Birr, a card, or multiple payment methods.
     payment_totals = {"Cash": 0.0, "Card": 0.0, "Bank": 0.0, "Unrecorded": 0.0}
+    payment_method_totals: dict[str, float] = {}
     item_totals: dict[str, dict[str, Any]] = {}
     category_totals: dict[str, float] = {}
     waiter_totals: dict[str, dict[str, Any]] = {}
@@ -5891,8 +5912,18 @@ def build_pos_session_report(tenant_id: str, session_id: str) -> dict:
         if order["status"] not in counted_statuses:
             continue
 
-        payment_method = normalize_pos_payment_method(order.get("payment_method", "Cash"))
-        payment_totals[payment_method] = round(payment_totals.get(payment_method, 0) + order_total, 2)
+        paid_total = 0.0
+        for payment in list_order_payments(tenant_id, order["id"]):
+            if payment["status"] not in {"authorized", "captured"}:
+                continue
+            amount = float(payment["amount"])
+            paid_total += amount
+            payment_method = normalize_pos_payment_method(payment["method"])
+            payment_totals[payment_method] = round(payment_totals.get(payment_method, 0) + amount, 2)
+            payment_method_totals[payment["method"]] = round(payment_method_totals.get(payment["method"], 0) + amount, 2)
+        outstanding = max(0.0, round(order_total - paid_total, 2))
+        if outstanding:
+            payment_totals["Unrecorded"] = round(payment_totals["Unrecorded"] + outstanding, 2)
 
         waiter_name = order.get("waiter_name") or "Unassigned"
         waiter_totals.setdefault(waiter_name, {"name": waiter_name, "orders": 0, "revenue": 0.0})
@@ -5938,6 +5969,7 @@ def build_pos_session_report(tenant_id: str, session_id: str) -> dict:
             "discrepancy": discrepancy,
         },
         "payment_totals": {key: round(value, 2) for key, value in payment_totals.items()},
+        "payment_method_totals": {key: round(value, 2) for key, value in sorted(payment_method_totals.items())},
         "status_counts": status_counts,
         "top_items": sorted(item_totals.values(), key=lambda item: item["revenue"], reverse=True)[:12],
         "category_totals": [{"category": key, "revenue": value} for key, value in sorted(category_totals.items())],
@@ -6015,6 +6047,22 @@ async def kds_websocket_endpoint(websocket: WebSocket, tenant_id: str, access_to
         kds_hub.disconnect(tenant_id, websocket)
 
 
+@app.websocket("/ws/pos/{tenant_id}")
+async def pos_websocket_endpoint(websocket: WebSocket, tenant_id: str, access_token: str = Query(default="")):
+    """POS terminals receive order status events but never change KDS tickets here."""
+    try:
+        require_pos_service_user(tenant_id, f"Bearer {access_token}")
+    except HTTPException:
+        await websocket.close(code=1008)
+        return
+    await pos_hub.connect(tenant_id, websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pos_hub.disconnect(tenant_id, websocket)
+
+
 def kitchen_order_payload(order: dict) -> dict:
     """Return the preparation data required by an authenticated kitchen display."""
     return {
@@ -6046,12 +6094,18 @@ async def kitchen_orders(tenant_id: str, authorization: str = Header(default="")
 
 @app.patch("/api/kds/{tenant_id}/orders/{order_id}/status")
 async def kitchen_order_status(tenant_id: str, order_id: int, status_update: OrderStatusUpdate, authorization: str = Header(default="")):
-    require_kitchen_user(tenant_id, authorization)
+    user = require_kitchen_user(tenant_id, authorization)
+    before = get_stored_order(tenant_id, order_id)
     order_record = set_stored_order_status(tenant_id, order_id, status_update.status)
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    with get_db_connection() as connection:
+        log_audit(
+            connection, tenant_id, user["id"], "Kitchen Status Update", "orders", str(order_id),
+            {"status": before.get("status", "") if before else ""}, {"status": order_record["status"]},
+        )
     payload = kitchen_order_payload(order_record)
-    await kds_hub.broadcast_order(tenant_id, {"event": "ORDER_STATUS_UPDATED", "data": payload})
+    await broadcast_order_event(tenant_id, {"event": "ORDER_STATUS_UPDATED", "data": payload})
     return {"status": "success", "order": payload}
 
 
@@ -6285,12 +6339,14 @@ async def get_products(tenant_id: str, include_inactive: bool = Query(default=Fa
 
 
 @app.post("/api/products/{tenant_id}")
-async def create_product(tenant_id: str, product: ProductCreate):
+async def create_product(tenant_id: str, product: ProductCreate, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"status": "success", "product": create_stored_product(tenant_id, product)}
 
 
 @app.patch("/api/products/{tenant_id}/{product_id}")
-async def update_product(tenant_id: str, product_id: str, product_update: ProductUpdate):
+async def update_product(tenant_id: str, product_id: str, product_update: ProductUpdate, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     product = update_stored_product(tenant_id, product_id, product_update)
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -6298,7 +6354,8 @@ async def update_product(tenant_id: str, product_id: str, product_update: Produc
 
 
 @app.delete("/api/products/{tenant_id}/{product_id}")
-async def delete_product(tenant_id: str, product_id: str):
+async def delete_product(tenant_id: str, product_id: str, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     if not delete_stored_product(tenant_id, product_id):
         raise HTTPException(status_code=404, detail="Product not found")
     return {"status": "success", "deleted_product_id": product_id}
@@ -6311,7 +6368,8 @@ async def get_pos_report(tenant_id: str, authorization: str = Header(default="")
 
 
 @app.get("/api/pos/{tenant_id}/sessions/active")
-async def active_pos_session(tenant_id: str, cashier_name: str = Query(default="")):
+async def active_pos_session(tenant_id: str, cashier_name: str = Query(default=""), authorization: str = Header(default="")):
+    require_pos_service_user(tenant_id, authorization)
     return {"session": get_active_pos_session(tenant_id, cashier_name)}
 
 
@@ -6329,13 +6387,13 @@ async def get_pos_session_report(tenant_id: str, session_id: str, authorization:
 
 @app.get("/api/pos/{tenant_id}/sessions/{session_id}/cash-movements")
 async def get_pos_cash_movements(tenant_id: str, session_id: str, authorization: str = Header(default="")):
-    require_pos_reporting_user(tenant_id, authorization)
+    require_pos_register_control(tenant_id, authorization)
     return {"movements": list_pos_cash_movements(tenant_id, session_id)}
 
 
 @app.get("/api/pos/{tenant_id}/sessions/{session_id}/closing-check")
 async def get_pos_session_closing_check(tenant_id: str, session_id: str, authorization: str = Header(default="")):
-    require_pos_reporting_user(tenant_id, authorization)
+    require_pos_register_control(tenant_id, authorization)
     session = get_pos_session(tenant_id, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="POS session not found")
@@ -6857,7 +6915,7 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
     )
 
     print(f"New Order Received at POS: {order_record}")
-    await kds_hub.broadcast_order(tenant_id, {
+    await broadcast_order_event(tenant_id, {
         "event": "NEW_ORDER",
         "data": kitchen_order_payload(order_record)
     })
@@ -6865,12 +6923,15 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
 
 
 @app.patch("/api/orders/{tenant_id}/{order_id}/status")
-async def update_order_status(tenant_id: str, order_id: int, status_update: OrderStatusUpdate):
+async def update_order_status(tenant_id: str, order_id: int, status_update: OrderStatusUpdate, authorization: str = Header(default="")):
+    # Manual cancellation/correction is management work. Kitchen progression
+    # uses the dedicated, kitchen-authorized KDS endpoint.
+    require_system_admin_user(tenant_id, authorization)
     order_record = set_stored_order_status(tenant_id, order_id, status_update.status)
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    await kds_hub.broadcast_order(tenant_id, {
+    await broadcast_order_event(tenant_id, {
         "event": "ORDER_STATUS_UPDATED",
         "data": {
             "id": order_id,
@@ -6921,7 +6982,7 @@ async def update_order(
     save_order(tenant_id, updated)
     consume_inventory_for_order(tenant_id, updated)
     record_pos_sync_event(tenant_id, f"update-{order_id}-{updated['updated_at']}", "orders", updated, SyncStatus.synced, str(order_id))
-    await kds_hub.broadcast_order(tenant_id, {"event": "ORDER_UPDATED", "data": kitchen_order_payload(updated)})
+    await broadcast_order_event(tenant_id, {"event": "ORDER_UPDATED", "data": kitchen_order_payload(updated)})
     return {"status": "success", "order": updated}
 
 
@@ -6931,7 +6992,9 @@ async def update_order_item_status(
     order_id: int,
     item_index: int,
     status_update: OrderItemStatusUpdate,
+    authorization: str = Header(default=""),
 ):
+    require_kitchen_user(tenant_id, authorization)
     order_record = set_stored_order_item_status(
         tenant_id,
         order_id,
@@ -6941,7 +7004,7 @@ async def update_order_item_status(
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    await kds_hub.broadcast_order(tenant_id, {
+    await broadcast_order_event(tenant_id, {
         "event": "ORDER_ITEM_STATUS_UPDATED",
         "data": kitchen_order_payload(order_record)
     })
@@ -6985,7 +7048,8 @@ async def reprint_order_receipt(tenant_id: str, order_id: int, payload: OrderAct
 
 
 @app.post("/api/orders/{tenant_id}/{order_id}/actions/{action}")
-async def post_order_action(tenant_id: str, order_id: int, action: str, payload: OrderActionRequest):
+async def post_order_action(tenant_id: str, order_id: int, action: str, payload: OrderActionRequest, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     order = run_order_action(tenant_id, order_id, action, payload)
     return {"status": "success", "order": order}
 

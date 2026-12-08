@@ -262,14 +262,10 @@
         }
 
         async function syncOrderStatus(orderId, nextState) {
-            try {
-                await GezhiAuth.authFetch(`/api/kds/${TENANT_ID}/orders/${orderId}/status`, {
-                    method: "PATCH",
-                    body: JSON.stringify({ status: mapKdsStateToBackendStatus(nextState) })
-                });
-            } catch (err) {
-                console.error("Failed to sync order status:", err);
-            }
+            return GezhiAuth.authFetch(`/api/kds/${TENANT_ID}/orders/${orderId}/status`, {
+                method: "PATCH",
+                body: JSON.stringify({ status: mapKdsStateToBackendStatus(nextState) })
+            });
         }
 
         function getNextTicketState(currentState) {
@@ -428,6 +424,14 @@
             const card = document.getElementById(`order-${orderId}`);
             if (!card) return;
             if (card.dataset.state === nextState) return;
+            if (shouldSync) {
+                // Do not show a kitchen state as successful until the protected
+                // server update has succeeded. This prevents POS/KDS drift.
+                syncOrderStatus(orderId, nextState)
+                    .then(() => moveOrder(orderId, nextState, false))
+                    .catch(err => alert(err.message || 'Kitchen status could not be saved. Please try again.'));
+                return;
+            }
 
             const backBtn = card.querySelector(`button[onclick*="moveOrder('${orderId}',"]`);
             const ticketHint = card.querySelector('[data-ticket-hint]');
@@ -508,7 +512,6 @@
 
             lucide.createIcons();
             updateColumnCounters();
-            if (shouldSync) syncOrderStatus(orderId, nextState);
         }
 
         function getVisibleKdsOrders() {
