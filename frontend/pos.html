@@ -762,6 +762,14 @@
                 .replaceAll("'", '&#039;');
         }
 
+        function firstName(value) {
+            return String(value || 'Unassigned').trim().split(/\s+/)[0] || 'Unassigned';
+        }
+
+        function ticketLabel(order) {
+            return `Ticket #${order.session_ticket_number || order.id}`;
+        }
+
         function posStatusSocketUrl() {
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             const token = GezhiAuth.readSession()?.access_token || '';
@@ -1428,8 +1436,8 @@
             document.getElementById('recent-orders-list').innerHTML = orders.length ? orders.map(order => `
                 <div class="px-5 py-4 grid grid-cols-1 md:grid-cols-[1fr_0.5fr_0.5fr_auto] gap-4 items-center">
                     <div>
-                        <p class="font-black text-gray-900">Order #${escapeHtml(order.id)}</p>
-                        <p class="text-xs font-bold text-gray-400">${escapeHtml(order.waiter_name || 'Unassigned')} • ${formatOrderTarget(order.table_number)} • ${formatDateTime(order.created_at)}</p>
+                        <p class="font-black text-gray-900">${escapeHtml(ticketLabel(order))}</p>
+                        <p class="text-xs font-bold text-gray-400">${escapeHtml(firstName(order.waiter_name))} • ${formatOrderTarget(order.table_number)} • ${formatDateTime(order.created_at)}</p>
                     </div>
                     <span class="text-xs font-black px-2 py-1 rounded-md ${orderStatusClass(order.status)}">${escapeHtml(order.status)}</span>
                     <p class="text-right text-sm font-black text-gray-900">${formatMoney((order.items || []).reduce((sum, item) => sum + Number(item.price || 0) * Number(item.qty || 0), 0))}</p>
@@ -2331,7 +2339,7 @@
             if (isWaiterOnly()) {
                 serviceEmployees = [{ full_name: ownName }];
             }
-            const names = [...new Set(serviceEmployees.map(employee => employee.full_name).filter(Boolean))];
+            const names = [...new Set(serviceEmployees.map(employee => firstName(employee.full_name)).filter(Boolean))];
             select.innerHTML = [
                 `<option value="" disabled ${isWaiterOnly() ? '' : 'selected'}>Waiter</option>`,
                 ...(names.length
@@ -2342,7 +2350,7 @@
         }
 
         function waiterOptions(selectedName) {
-            const names = [...new Set(serviceEmployees.map(employee => employee.full_name).filter(Boolean))];
+            const names = [...new Set(serviceEmployees.map(employee => firstName(employee.full_name)).filter(Boolean))];
             if (selectedName && !names.includes(selectedName)) names.unshift(selectedName);
             return names.map(name => `<option value="${escapeHtml(name)}" ${name === selectedName ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('');
         }

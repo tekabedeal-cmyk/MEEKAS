@@ -146,6 +146,7 @@ class OrderCreate(BaseModel):
     session_id: str = ""
     client_order_uid: str = ""
     order_ref: str = ""
+    session_ticket_number: int = 0
     payment_method: str = "Cash"
     guest_count: int = Field(default=1, ge=1)
     order_discount: float = Field(default=0, ge=0, le=100)
@@ -1720,6 +1721,7 @@ def ensure_order_columns(connection: sqlite3.Connection):
         "session_id": "TEXT NOT NULL DEFAULT ''",
         "client_order_uid": "TEXT NOT NULL DEFAULT ''",
         "order_ref": "TEXT NOT NULL DEFAULT ''",
+        "session_ticket_number": "INTEGER NOT NULL DEFAULT 0",
         "payment_method": "TEXT NOT NULL DEFAULT 'Cash'",
         "guest_count": "INTEGER NOT NULL DEFAULT 1",
         "order_discount": "REAL NOT NULL DEFAULT 0",
@@ -2383,6 +2385,7 @@ def row_to_order(row: sqlite3.Row) -> dict:
         "session_id": row["session_id"] if "session_id" in row.keys() else "",
         "client_order_uid": row["client_order_uid"] if "client_order_uid" in row.keys() else "",
         "order_ref": row["order_ref"] if "order_ref" in row.keys() else "",
+        "session_ticket_number": int(row["session_ticket_number"]) if "session_ticket_number" in row.keys() else 0,
         "payment_method": row["payment_method"] if "payment_method" in row.keys() else "Cash",
         "guest_count": int(row["guest_count"]) if "guest_count" in row.keys() else 1,
         "order_discount": float(row["order_discount"]) if "order_discount" in row.keys() else 0,
@@ -2811,12 +2814,12 @@ def save_order(tenant_id: str, order_record: dict):
             """
             INSERT INTO orders (
                 tenant_id, id, table_number, waiter_name, items_json, status,
-                session_id, client_order_uid, order_ref, payment_method,
+                session_id, client_order_uid, order_ref, session_ticket_number, payment_method,
                 guest_count, order_discount, service_charge_rate, vat_rate,
                 priority, kitchen_station, source, fulfillment_type, notes,
                 metadata_json, finalized_at, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(tenant_id, id) DO UPDATE SET
                 table_number = excluded.table_number,
                 waiter_name = excluded.waiter_name,
@@ -2825,6 +2828,7 @@ def save_order(tenant_id: str, order_record: dict):
                 session_id = excluded.session_id,
                 client_order_uid = excluded.client_order_uid,
                 order_ref = excluded.order_ref,
+                session_ticket_number = excluded.session_ticket_number,
                 payment_method = excluded.payment_method,
                 guest_count = excluded.guest_count,
                 order_discount = excluded.order_discount,
@@ -2849,6 +2853,7 @@ def save_order(tenant_id: str, order_record: dict):
                 order_record.get("session_id", ""),
                 order_record.get("client_order_uid", ""),
                 order_record.get("order_ref", ""),
+                int(order_record.get("session_ticket_number", 0) or 0),
                 order_record.get("payment_method", "Cash"),
                 int(order_record.get("guest_count", 1) or 1),
                 float(order_record.get("order_discount", 0) or 0),
@@ -3326,6 +3331,20 @@ def get_order_by_client_uid(tenant_id: str, client_order_uid: str) -> dict | Non
             (tenant_id, client_order_uid),
         ).fetchone()
     return row_to_order(row) if row else None
+
+
+def next_session_ticket_number(tenant_id: str, session_id: str) -> int:
+    """Return the next human-facing ticket number for one POS session."""
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT COALESCE(MAX(session_ticket_number), 0) AS highest FROM orders WHERE tenant_id = ? AND session_id = ?",
+            (tenant_id, session_id),
+        ).fetchone()
+    return int(row["highest"] or 0) + 1
+
+
+def first_name(value: str) -> str:
+    return (value or "").strip().split()[0] if (value or "").strip() else "Unassigned"
 
 
 def get_active_pos_session(tenant_id: str, cashier_name: str = "") -> dict | None:
@@ -6067,8 +6086,9 @@ def kitchen_order_payload(order: dict) -> dict:
     """Return the preparation data required by an authenticated kitchen display."""
     return {
         "id": order["id"],
+        "session_ticket_number": order.get("session_ticket_number", 0),
         "table_number": order.get("table_number", ""),
-        "waiter_name": order.get("waiter_name", ""),
+        "waiter_name": first_name(order.get("waiter_name", "")),
         "guest_count": order.get("guest_count", 0),
         "status": order.get("status", "queued"),
         "notes": order.get("notes", ""),
@@ -6079,7 +6099,7 @@ def kitchen_order_payload(order: dict) -> dict:
             {
                 "name": item.get("name", ""), "qty": item.get("qty", 0), "recipe": item.get("recipe", ""),
                 "status": item.get("status", "queued"), "entry_source": item.get("entry_source", "C"),
-                "responsible_waiter": item.get("responsible_waiter") or order.get("waiter_name", ""),
+                "responsible_waiter": first_name(item.get("responsible_waiter") or order.get("waiter_name", "")),
             }
             for item in order.get("items", [])
         ],
@@ -6886,9 +6906,12 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
         validate_payment_method(str(payment.get("method", "")))
 
     order_record = order.model_dump()
+    if not order_record.get("session_ticket_number"):
+        order_record["session_ticket_number"] = next_session_ticket_number(tenant_id, session["id"])
+    order_record["waiter_name"] = first_name(order_record.get("waiter_name", ""))
     order_record["items"] = normalize_order_items(order_record["items"])
     order_record["status"] = OrderStatus.queued.value
-    order_record["order_ref"] = order_record["order_ref"] or f"{session['id']}-{order.id}"
+    order_record["order_ref"] = order_record["order_ref"] or f"{session['id']}-T{order_record['session_ticket_number']}"
     order_record["created_at"] = datetime.now(timezone.utc).isoformat()
     order_record["updated_at"] = order_record["created_at"]
 
