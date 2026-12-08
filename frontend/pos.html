@@ -1433,9 +1433,7 @@
                     </div>
                     <span class="text-xs font-black px-2 py-1 rounded-md ${orderStatusClass(order.status)}">${escapeHtml(order.status)}</span>
                     <p class="text-right text-sm font-black text-gray-900">${formatMoney((order.items || []).reduce((sum, item) => sum + Number(item.price || 0) * Number(item.qty || 0), 0))}</p>
-                    <button type="button" onclick="voidOrder(${Number(order.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 px-3 py-2 rounded-lg text-xs font-black flex items-center justify-center gap-2 ${['cancelled', 'refunded', 'archived'].includes(order.status) ? 'opacity-40 cursor-not-allowed' : ''}" ${['cancelled', 'refunded', 'archived'].includes(order.status) ? 'disabled' : ''}>
-                        <i data-lucide="ban" class="w-4 h-4"></i> Cancel
-                    </button>
+                    ${canManagePosConfiguration() ? `<button type="button" onclick="voidOrder(${Number(order.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 px-3 py-2 rounded-lg text-xs font-black flex items-center justify-center gap-2 ${['cancelled', 'refunded', 'archived'].includes(order.status) ? 'opacity-40 cursor-not-allowed' : ''}" ${['cancelled', 'refunded', 'archived'].includes(order.status) ? 'disabled' : ''}><i data-lucide="ban" class="w-4 h-4"></i> Cancel</button>` : '<span></span>'}
                 </div>
             `).join('') : `<div class="py-12 text-center text-sm font-semibold text-gray-400">No POS orders yet.</div>`;
             lucide.createIcons();
