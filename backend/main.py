@@ -5646,7 +5646,18 @@ async def require_api_login(request: Request, call_next):
         parts = request.url.path.strip("/").split("/")
         tenant_id = next((part for part in parts[1:] if part.startswith("tenant_")), "tenant_001")
         try:
-            get_current_user_from_header(tenant_id, request.headers.get("authorization", ""))
+            user = get_current_user_from_header(tenant_id, request.headers.get("authorization", ""))
+            # Operational terminals receive only the small API surface needed to
+            # take restaurant orders.  All ERP, employee, inventory, reporting,
+            # and security routes are management-only, even if a staff member
+            # manually enters an internal URL.
+            path = request.url.path
+            management = bool(set(user.get("roles", [])) & {"SYSTEM_ADMIN", "DEPARTMENT_MANAGER"}) or "*" in set(user.get("permissions", []))
+            if not management and path.startswith((
+                "/api/inventory/", "/api/employees/", "/api/security/", "/api/users/",
+                "/api/roles/", "/api/permissions/", "/api/data-scopes/", "/api/modules/",
+            )):
+                return JSONResponse(status_code=403, content={"detail": "This workspace is restricted to management"})
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     return await call_next(request)
@@ -5692,6 +5703,15 @@ def require_kitchen_user(tenant_id: str, authorization: str) -> dict:
 def is_waiter_only_user(user: dict) -> bool:
     roles = set(user.get("roles", []))
     return "WAITER" in roles and not roles.intersection({"CASHIER", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"})
+
+
+def service_worker_order_names(user: dict) -> set[str]:
+    """All names by which a service worker's own ticket may have been stored."""
+    employee_name = str(user.get("employee_name") or "").strip()
+    username = str(user.get("username") or "").strip()
+    return {value for value in {
+        employee_name, first_name(employee_name), username, first_name(username)
+    } if value}
 
 
 def require_pos_reporting_user(tenant_id: str, authorization: str) -> dict:
@@ -6836,7 +6856,7 @@ async def list_orders(
     current_user = require_pos_service_user(tenant_id, authorization)
     orders = list_stored_orders(tenant_id)
     if is_waiter_only_user(current_user):
-        waiter_names = {str(current_user.get("employee_name") or ""), str(current_user.get("username") or "")}
+        waiter_names = service_worker_order_names(current_user)
         orders = [order for order in orders if str(order.get("waiter_name") or "") in waiter_names]
     if status:
         orders = [order for order in orders if order["status"] == status]
@@ -6859,7 +6879,7 @@ async def get_order(tenant_id: str, order_id: int, authorization: str = Header(d
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
     if is_waiter_only_user(current_user):
-        waiter_names = {str(current_user.get("employee_name") or ""), str(current_user.get("username") or "")}
+        waiter_names = service_worker_order_names(current_user)
         if str(order_record.get("waiter_name") or "") not in waiter_names:
             raise HTTPException(status_code=403, detail="Waiters can only view their own orders")
     return {**order_record, **get_order_payment_summary(tenant_id, order_id)}
@@ -6980,8 +7000,8 @@ async def update_order(
     if existing["status"] in {"completed", "archived", "cancelled", "refunded"}:
         raise HTTPException(status_code=409, detail="This order can no longer be edited")
     if is_waiter_only_user(current_user):
-        waiter_name = str(current_user.get("employee_name") or current_user.get("username") or "Waiter")
-        if str(existing.get("waiter_name") or "") != waiter_name:
+        waiter_name = first_name(current_user.get("employee_name") or current_user.get("username") or "Waiter")
+        if str(existing.get("waiter_name") or "") not in service_worker_order_names(current_user):
             raise HTTPException(status_code=403, detail="Waiters can only edit their own orders")
         order_update.waiter_name = waiter_name
         for item in order_update.items:
@@ -7047,7 +7067,7 @@ async def get_order_payments(tenant_id: str, order_id: int, authorization: str =
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
     if is_waiter_only_user(current_user):
-        waiter_names = {str(current_user.get("employee_name") or ""), str(current_user.get("username") or "")}
+        waiter_names = service_worker_order_names(current_user)
         if str(order_record.get("waiter_name") or "") not in waiter_names:
             raise HTTPException(status_code=403, detail="Waiters can only view payments for their own orders")
     return get_order_payment_summary(tenant_id, order_id)

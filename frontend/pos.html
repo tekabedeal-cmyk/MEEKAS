@@ -709,21 +709,21 @@
             });
             const isAdmin = roles.has('SYSTEM_ADMIN') || roles.has('DEPARTMENT_MANAGER');
             const isCashier = roles.has('CASHIER') && !isAdmin;
-            if (isCashier) {
-                ['reporting', 'products', 'configuration'].forEach(section => {
+            const isWaiter = roles.has('WAITER') && !roles.has('CASHIER') && !isAdmin;
+            const isServiceOnly = (isCashier || isWaiter) && !isAdmin;
+            if (isServiceOnly) {
+                ['reporting', 'products', 'configuration', 'dashboard', 'orders'].forEach(section => {
                     document.querySelector(`[data-pos-section="${section}"]`)?.closest('.nav-panel')?.classList.add('hidden');
                 });
+                document.getElementById('order-discount-input')?.classList.add('hidden');
             }
-            if (roles.has('WAITER') && !roles.has('CASHIER') && !roles.has('SYSTEM_ADMIN')) {
+            if (isWaiter) {
                 const waiterInput = document.getElementById('waiter-name-input');
                 if (waiterInput) {
-                    waiterInput.value = session.user.employee_name || session.user.username;
+                    waiterInput.value = firstName(session.user.employee_name || session.user.username);
                     waiterInput.disabled = true;
                     waiterInput.title = 'Waiters are automatically assigned to their own orders.';
                 }
-                ['reporting', 'configuration', 'dashboard', 'products'].forEach(section => {
-                    document.querySelector(`[data-pos-section="${section}"]`)?.closest('.nav-panel')?.classList.add('hidden');
-                });
             }
             lucide.createIcons();
             updateKitchenSendButton();
@@ -749,13 +749,16 @@
             document.getElementById('table-selector')?.addEventListener('change', () => { markTicketChanged(); updateReleaseTableButton(); });
             document.getElementById('new-table-form')?.addEventListener('submit', createRestaurantTable);
             document.getElementById('waiter-name-input')?.addEventListener('change', event => setTicketWaiter(event.target.value));
+            const requestedScreen = new URLSearchParams(window.location.search).get('screen');
             if (new URLSearchParams(window.location.search).get('table')) {
                 if (registerSession?.isOpen) goToSelling();
                 else {
                     if (isWaiterOnly()) { showPosSection('tables'); return; }
                     document.getElementById('register-subtitle').innerText = 'Open the register before table service can begin.';
                 }
-            } else if (isWaiterOnly() || new URLSearchParams(window.location.search).get('screen') === 'tables') {
+            } else if (requestedScreen === 'sell' && registerSession?.isOpen) {
+                goToSelling();
+            } else if (isWaiterOnly() || isCashierOnly() || requestedScreen === 'tables' || requestedScreen === 'sell') {
                 showPosSection('tables');
             }
             window.addEventListener('online', syncQueuedOrders);
@@ -2323,6 +2326,11 @@
             return roles.has('WAITER') && !roles.has('CASHIER') && !roles.has('SYSTEM_ADMIN') && !roles.has('DEPARTMENT_MANAGER');
         }
 
+        function isCashierOnly() {
+            const roles = new Set(GezhiAuth.readSession()?.user?.roles || []);
+            return roles.has('CASHIER') && !roles.has('SYSTEM_ADMIN') && !roles.has('DEPARTMENT_MANAGER');
+        }
+
         function currentCashierName() {
             const user = GezhiAuth.readSession()?.user || {};
             return user.employee_name || user.username || 'Cashier';
@@ -2337,7 +2345,10 @@
             const select = document.getElementById('waiter-name-input');
             if (!select) return;
             const signedInUser = GezhiAuth.readSession()?.user || {};
-            try {
+            const ownName = firstName(signedInUser.employee_name || signedInUser.username || '');
+            if (isWaiterOnly() || isCashierOnly()) {
+                serviceEmployees = [{ full_name: ownName }];
+            } else try {
                 const payload = await GezhiAuth.authFetch(`/api/employees/${TENANT_ID}?include_inactive=false`);
                 serviceEmployees = (payload.employees || []).filter(employee =>
                     String(employee.position || '').toLowerCase().includes('waiter')
@@ -2346,10 +2357,6 @@
                 console.error('Could not load waiter directory:', err);
                 serviceEmployees = [];
             }
-            const ownName = signedInUser.employee_name || signedInUser.username || '';
-            if (isWaiterOnly()) {
-                serviceEmployees = [{ full_name: ownName }];
-            }
             const names = [...new Set(serviceEmployees.map(employee => firstName(employee.full_name)).filter(Boolean))];
             select.innerHTML = [
                 `<option value="" disabled ${isWaiterOnly() ? '' : 'selected'}>Waiter</option>`,
@@ -2357,7 +2364,7 @@
                     ? names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
                     : [`<option value="${escapeHtml(ownName || 'Unassigned')}">${escapeHtml(ownName || 'Unassigned')}</option>`])
             ].join('');
-            select.value = isWaiterOnly() ? ownName : '';
+            select.value = (isWaiterOnly() || isCashierOnly()) ? ownName : '';
         }
 
         function waiterOptions(selectedName) {

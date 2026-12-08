@@ -118,6 +118,10 @@
             const payload = await authFetch("/auth/me");
             const nextSession = { ...session, user: payload.user };
             writeSession(nextSession);
+            if (!canAccessCurrentWorkspace(nextSession.user)) {
+                window.location.replace(workspaceForUser(nextSession.user));
+                return null;
+            }
             return nextSession;
         } catch (err) {
             return null;
@@ -133,8 +137,21 @@
 
     function workspaceForUser(user, fallback = "apps.html") {
         const roles = new Set(user?.roles || []);
-        if (roles.has("WAITER") || roles.has("CASHIER") || roles.has("SYSTEM_ADMIN") || roles.has("DEPARTMENT_MANAGER")) return "pos.html?screen=tables";
+        if (roles.has("SYSTEM_ADMIN") || roles.has("DEPARTMENT_MANAGER")) return fallback;
+        if (roles.has("KITCHEN")) return "kds.html";
+        if (roles.has("WAITER") || roles.has("CASHIER")) return "pos.html?screen=sell";
         return fallback;
+    }
+
+    function canAccessCurrentWorkspace(user) {
+        const roles = new Set(user?.roles || []);
+        const management = roles.has("SYSTEM_ADMIN") || roles.has("DEPARTMENT_MANAGER");
+        if (management) return true;
+        const page = window.location.pathname.split('/').pop() || "index.html";
+        if (["", "index.html"].includes(page)) return true;
+        if (page === "kds.html") return roles.has("KITCHEN");
+        if (["pos.html", "tables.html"].includes(page)) return roles.has("WAITER") || roles.has("CASHIER");
+        return false;
     }
 
     function currentUserLabel() {
@@ -155,6 +172,7 @@
         requireAuth,
         redirectIfAuthenticated,
         workspaceForUser,
+        canAccessCurrentWorkspace,
         currentUserLabel
     };
 })();
