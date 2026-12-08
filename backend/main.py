@@ -6472,6 +6472,18 @@ async def active_pos_session(tenant_id: str, cashier_name: str = Query(default="
     return {"session": get_active_pos_session(tenant_id, cashier_name)}
 
 
+@app.get("/api/pos/{tenant_id}/waiters")
+async def pos_waiter_directory(tenant_id: str, authorization: str = Header(default="")):
+    """Expose only names needed by a cashier assigning a restaurant ticket."""
+    require_pos_service_user(tenant_id, authorization)
+    names = sorted({
+        first_name(employee.get("full_name", ""))
+        for employee in list_employees(tenant_id, include_inactive=False)
+        if "waiter" in str(employee.get("position", "")).lower()
+    })
+    return {"waiters": [name for name in names if name and name != "Unassigned"]}
+
+
 @app.get("/api/pos/{tenant_id}/sessions")
 async def get_pos_sessions(tenant_id: str, authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)

@@ -2346,13 +2346,11 @@
             if (!select) return;
             const signedInUser = GezhiAuth.readSession()?.user || {};
             const ownName = firstName(signedInUser.employee_name || signedInUser.username || '');
-            if (isWaiterOnly() || isCashierOnly()) {
+            if (isWaiterOnly()) {
                 serviceEmployees = [{ full_name: ownName }];
             } else try {
-                const payload = await GezhiAuth.authFetch(`/api/employees/${TENANT_ID}?include_inactive=false`);
-                serviceEmployees = (payload.employees || []).filter(employee =>
-                    String(employee.position || '').toLowerCase().includes('waiter')
-                );
+                const payload = await GezhiAuth.authFetch(`/api/pos/${TENANT_ID}/waiters`);
+                serviceEmployees = (payload.waiters || []).map(full_name => ({ full_name }));
             } catch (err) {
                 console.error('Could not load waiter directory:', err);
                 serviceEmployees = [];
@@ -2364,7 +2362,7 @@
                     ? names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
                     : [`<option value="${escapeHtml(ownName || 'Unassigned')}">${escapeHtml(ownName || 'Unassigned')}</option>`])
             ].join('');
-            select.value = (isWaiterOnly() || isCashierOnly()) ? ownName : '';
+            select.value = isWaiterOnly() ? ownName : '';
         }
 
         function waiterOptions(selectedName) {
