@@ -7653,5 +7653,11 @@ async def trading_homepage():
     return FileResponse(FRONTEND_PATH / "landing.html")
 
 
+@app.get("/healthz", include_in_schema=False)
+async def healthz():
+    """Lightweight readiness endpoint used by Docker and reverse proxy checks."""
+    return {"status": "ok"}
+
+
 if FRONTEND_PATH.exists():
     app.mount("/", StaticFiles(directory=FRONTEND_PATH, html=True), name="frontend")

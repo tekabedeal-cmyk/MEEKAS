@@ -11,12 +11,19 @@ services:
       - ./data:/data
     expose:
       - "8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)\""]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
 
   web:
     image: caddy:2.8-alpine
     restart: unless-stopped
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     ports:
       - "80:80"
     volumes:
