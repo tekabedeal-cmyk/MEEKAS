@@ -175,14 +175,19 @@
                         <h2 id="register-title" class="text-3xl font-black text-gray-950 mt-1">Open Register</h2>
                         <p id="register-subtitle" class="text-sm font-semibold text-gray-500 mt-2">Enter the starting balance before selling.</p>
                     </div>
+                    <div class="flex flex-wrap items-center gap-2">
                     <button id="register-action-btn" type="button" onclick="handleRegisterAction()" class="bg-geziTeal hover:opacity-90 text-white px-5 py-3 rounded-lg text-sm font-black flex items-center justify-center gap-2">
                         <i data-lucide="unlock-keyhole" class="w-5 h-5"></i>
                         <span id="register-action-label">Open Register</span>
                     </button>
+                    <button id="dashboard-close-register-btn" type="button" onclick="openCloseRegisterModal()" class="hidden border border-gray-200 bg-white hover:bg-slate-50 text-gray-700 px-5 py-3 rounded-lg text-sm font-black items-center justify-center gap-2">
+                        <i data-lucide="lock-keyhole" class="w-5 h-5"></i> Close Register
+                    </button>
+                    </div>
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div id="register-financial-summary" class="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div class="bg-white border border-gray-200 rounded-lg p-4">
                     <p class="text-xs font-black text-gray-400 uppercase">Starting Balance</p>
                     <p id="register-starting-balance" class="text-2xl font-black text-gray-950 mt-2">0.00 Br</p>
@@ -200,6 +205,16 @@
                     <p id="register-business-date" class="text-2xl font-black text-gray-950 mt-2">Today</p>
                 </div>
             </div>
+            <section id="cashier-waiter-collection" class="hidden bg-white border border-gray-200 rounded-lg overflow-hidden">
+                <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
+                    <div>
+                        <h3 class="font-black text-gray-900">Waiter collections</h3>
+                        <p class="text-xs font-semibold text-gray-500 mt-1">Orders, payments, and outstanding balances for this register.</p>
+                    </div>
+                    <button type="button" onclick="loadCashierWaiterCollection()" class="border border-gray-200 bg-white hover:bg-slate-50 text-gray-600 px-3 py-2 rounded-lg text-xs font-black">Refresh</button>
+                </div>
+                <div id="cashier-waiter-collection-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 p-4"></div>
+            </section>
         </section>
 
         <section id="pos-section-tables" class="pos-section hidden max-w-6xl mx-auto space-y-5">
@@ -724,6 +739,8 @@
         let closingCheck = { can_close: true, orders: [] };
         let floorEditing = false;
         let floorEditSelection = null;
+        let cashierWaiterCollection = { session_id: '', waiters: [] };
+        let cashierWaiterCollectionTimer = null;
 
         window.onload = async function() {
             const session = await GezhiAuth.requireAuth();
@@ -759,6 +776,13 @@
             await loadTables();
             loadPaymentMethods();
             await initializeRegisterState();
+            if (isCashierOnly()) {
+                document.getElementById('register-financial-summary')?.classList.add('hidden');
+                document.getElementById('cashier-waiter-collection')?.classList.remove('hidden');
+                await loadCashierWaiterCollection();
+                window.clearInterval(cashierWaiterCollectionTimer);
+                cashierWaiterCollectionTimer = window.setInterval(loadCashierWaiterCollection, 15000);
+            }
             renderPosFloorPlan();
             loadProducts();
             if (isAdmin) {
@@ -786,7 +810,7 @@
                 }
             } else if (requestedScreen === 'sell' && registerSession?.isOpen) {
                 goToSelling();
-            } else if (isWaiterOnly() || isCashierOnly() || requestedScreen === 'tables' || requestedScreen === 'sell') {
+            } else if (isWaiterOnly() || requestedScreen === 'tables' || requestedScreen === 'sell') {
                 showPosSection('tables');
             }
             window.addEventListener('online', syncQueuedOrders);
@@ -1558,7 +1582,42 @@
             const mayCloseRegister = isOpen && canControlRegister();
             closeSellingButton.classList.toggle('hidden', !mayCloseRegister);
             closeSellingButton.classList.toggle('flex', mayCloseRegister);
+            const dashboardCloseButton = document.getElementById('dashboard-close-register-btn');
+            const mayCloseFromDashboard = isOpen && isCashierOnly();
+            dashboardCloseButton.classList.toggle('hidden', !mayCloseFromDashboard);
+            dashboardCloseButton.classList.toggle('flex', mayCloseFromDashboard);
             lucide.createIcons();
+        }
+
+        async function loadCashierWaiterCollection() {
+            if (!isCashierOnly()) return;
+            try {
+                const query = registerSession?.id ? `?session_id=${encodeURIComponent(registerSession.id)}` : '';
+                cashierWaiterCollection = await GezhiAuth.authFetch(`/api/pos/${TENANT_ID}/cashier/waiter-collection${query}`);
+            } catch (err) {
+                console.warn('Could not load waiter collection summary:', err);
+                cashierWaiterCollection = { session_id: registerSession?.id || '', waiters: [] };
+            }
+            renderCashierWaiterCollection();
+        }
+
+        function renderCashierWaiterCollection() {
+            const list = document.getElementById('cashier-waiter-collection-list');
+            if (!list || !isCashierOnly()) return;
+            const waiters = cashierWaiterCollection.waiters || [];
+            list.innerHTML = waiters.length ? waiters.map(waiter => `
+                <article class="rounded-lg border border-gray-200 bg-slate-50 p-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <h4 class="font-black text-gray-900">${escapeHtml(firstName(waiter.name))}</h4>
+                        <span class="text-xs font-black text-gray-500">${Number(waiter.orders || 0)} orders</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 mt-4 text-xs">
+                        <div><p class="font-black text-gray-400 uppercase">Orders</p><p class="font-black text-gray-900 mt-1">${formatMoney(waiter.order_total || 0)}</p></div>
+                        <div><p class="font-black text-gray-400 uppercase">Paid</p><p class="font-black text-emerald-700 mt-1">${formatMoney(waiter.paid || 0)}</p></div>
+                        <div><p class="font-black text-gray-400 uppercase">Due</p><p class="font-black ${Number(waiter.outstanding || 0) > 0 ? 'text-amber-700' : 'text-emerald-700'} mt-1">${formatMoney(waiter.outstanding || 0)}</p></div>
+                    </div>
+                </article>
+            `).join('') : `<p class="md:col-span-2 xl:col-span-3 py-8 text-center text-sm font-semibold text-gray-400">No waiter orders have been recorded in this register yet.</p>`;
         }
 
         async function loadPosReport() {
@@ -2146,6 +2205,7 @@
                 await loadPosSessions();
                 await loadPosReport();
                 renderRegisterDashboard();
+                if (isCashierOnly()) await loadCashierWaiterCollection();
                 showPosSection('dashboard');
                 alert("Register closed successfully.");
             } catch (err) {
@@ -2518,6 +2578,7 @@
                 persistRegisterSession();
                 closeRegisterModal();
                 renderRegisterDashboard();
+                if (isCashierOnly()) await loadCashierWaiterCollection();
                 renderPosFloorPlan();
                 showPosSection('tables');
             } catch (err) {

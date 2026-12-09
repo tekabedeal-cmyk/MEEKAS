@@ -140,7 +140,8 @@
         const roles = new Set(user?.roles || []);
         if (roles.has("SYSTEM_ADMIN") || roles.has("DEPARTMENT_MANAGER")) return fallback;
         if (roles.has("KITCHEN")) return "kds.html";
-        if (roles.has("WAITER") || roles.has("CASHIER")) return "pos.html?screen=sell";
+        if (roles.has("WAITER")) return "pos.html?screen=sell";
+        if (roles.has("CASHIER")) return "pos.html";
         return fallback;
     }
 

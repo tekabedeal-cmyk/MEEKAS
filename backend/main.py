@@ -6233,6 +6233,29 @@ def build_pos_report(tenant_id: str) -> dict:
     }
 
 
+def build_cashier_waiter_collection(tenant_id: str, session_id: str) -> dict:
+    """Return only the waiter collection view needed by an active cashier."""
+    orders = [order for order in list_stored_orders(tenant_id) if order.get("session_id") == session_id]
+    sale_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value}
+    totals: dict[str, dict[str, Any]] = {}
+    for order in orders:
+        if order.get("status") not in sale_statuses:
+            continue
+        waiter = first_name(order.get("waiter_name") or "Unassigned")
+        record = totals.setdefault(waiter, {"name": waiter, "orders": 0, "order_total": 0.0, "paid": 0.0, "outstanding": 0.0})
+        order_total = calculate_order_total(order)
+        paid = sum(
+            float(payment.get("amount", 0))
+            for payment in list_order_payments(tenant_id, order["id"])
+            if payment.get("status") in {"authorized", "captured"}
+        )
+        record["orders"] += 1
+        record["order_total"] = round(record["order_total"] + order_total, 2)
+        record["paid"] = round(record["paid"] + paid, 2)
+        record["outstanding"] = round(record["outstanding"] + max(0.0, order_total - paid), 2)
+    return {"session_id": session_id, "waiters": sorted(totals.values(), key=lambda item: item["outstanding"], reverse=True)}
+
+
 @app.on_event("startup")
 def startup_event():
     init_db()
@@ -6594,6 +6617,15 @@ async def pos_waiter_directory(tenant_id: str, authorization: str = Header(defau
         if "waiter" in str(employee.get("position", "")).lower()
     })
     return {"waiters": [name for name in names if name and name != "Unassigned"]}
+
+
+@app.get("/api/pos/{tenant_id}/cashier/waiter-collection")
+async def cashier_waiter_collection(tenant_id: str, session_id: str = Query(default=""), authorization: str = Header(default="")):
+    require_pos_register_control(tenant_id, authorization)
+    session = get_pos_session(tenant_id, session_id) if session_id else get_active_pos_session(tenant_id)
+    if session is None:
+        return {"session_id": "", "waiters": []}
+    return build_cashier_waiter_collection(tenant_id, session["id"])
 
 
 @app.get("/api/pos/{tenant_id}/sessions")
