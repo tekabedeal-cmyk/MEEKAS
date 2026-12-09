@@ -144,10 +144,6 @@
                 <i data-lucide="cloud" class="w-4 h-4 text-geziTeal"></i>
                 <span id="pos-sync-status">Online</span>
             </button>
-            <button id="close-register-header-btn" type="button" onclick="openCloseRegisterModal()" class="hidden shrink-0 bg-geziTeal hover:opacity-90 text-white px-3 py-2 rounded-lg text-xs font-black items-center gap-2">
-                <i data-lucide="lock-keyhole" class="w-4 h-4"></i>
-                Close Register
-            </button>
             <button type="button" onclick="GezhiAuth.logout()" class="shrink-0 border border-gray-200 bg-white px-3 py-2 rounded-lg text-xs font-black text-gray-600 hover:bg-slate-100 flex items-center gap-2" title="Sign out and switch user">
                 <i data-lucide="log-out" class="w-4 h-4"></i>
                 <span>Sign out</span>
@@ -167,16 +163,10 @@
                         <h2 id="register-title" class="text-3xl font-black text-gray-950 mt-1">Open Register</h2>
                         <p id="register-subtitle" class="text-sm font-semibold text-gray-500 mt-2">Enter the starting balance before selling.</p>
                     </div>
-                    <div class="flex flex-wrap items-center gap-3">
-                        <button type="button" onclick="showPosSection('tables')" class="border border-gray-200 bg-white hover:bg-slate-50 text-gray-700 px-4 py-3 rounded-lg text-sm font-black flex items-center justify-center gap-2">
-                            <i data-lucide="layout-grid" class="w-5 h-5"></i>
-                            Back to Tables
-                        </button>
-                        <button id="register-action-btn" type="button" onclick="handleRegisterAction()" class="bg-geziTeal hover:opacity-90 text-white px-5 py-3 rounded-lg text-sm font-black flex items-center justify-center gap-2">
-                            <i data-lucide="unlock-keyhole" class="w-5 h-5"></i>
-                            <span id="register-action-label">Open Register</span>
-                        </button>
-                    </div>
+                    <button id="register-action-btn" type="button" onclick="handleRegisterAction()" class="bg-geziTeal hover:opacity-90 text-white px-5 py-3 rounded-lg text-sm font-black flex items-center justify-center gap-2">
+                        <i data-lucide="unlock-keyhole" class="w-5 h-5"></i>
+                        <span id="register-action-label">Open Register</span>
+                    </button>
                 </div>
             </div>
 
@@ -307,6 +297,16 @@
         
         <!-- Menu Section (Left Side) with Categories & Thumbnails -->
         <div class="flex-1 p-6 overflow-y-auto flex flex-col gap-4">
+            <div class="flex items-center justify-between gap-3 shrink-0">
+                <button type="button" onclick="showPosSection('tables')" class="border border-gray-200 bg-white hover:bg-slate-50 text-gray-700 px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2">
+                    <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                    Tables
+                </button>
+                <button id="close-register-selling-btn" type="button" onclick="openCloseRegisterModal()" class="hidden bg-geziTeal hover:opacity-90 text-white px-4 py-2.5 rounded-lg text-sm font-black items-center gap-2">
+                    <i data-lucide="lock-keyhole" class="w-4 h-4"></i>
+                    Close Register
+                </button>
+            </div>
             
             <!-- Odoo-style Horizontal Category Selector Bar -->
             <div class="shrink-0">
@@ -855,7 +855,7 @@
                 ...Array.from({ length: 20 }, (_, index) => ({ id: `T-${index + 1}`, name: `T-${index + 1}`, zone: 'Takeaway', status: 'available' }))
             ];
             const rows = tables.length ? tables : fallbackTables;
-            tableSelector.innerHTML = ['Inside', 'Varanda', 'Takeaway'].map(zone => {
+            tableSelector.innerHTML = `<option value="Walk-in">Walk-in / Immediate payment</option>` + ['Inside', 'Varanda', 'Takeaway'].map(zone => {
                 const zoneTables = rows.filter(table => table.zone === zone);
                 return zoneTables.length ? `<optgroup label="${zone}">${zoneTables.map(table => `<option value="${escapeHtml(table.id)}">${escapeHtml(table.name || table.id)}${table.status && table.status !== 'available' ? ` • ${escapeHtml(table.status)}` : ''}</option>`).join('')}</optgroup>` : '';
             }).join('');
@@ -1046,7 +1046,7 @@
             }
         }
 
-        function openTableFromPlan(tableId) {
+        async function openTableFromPlan(tableId) {
             const selector = document.getElementById('table-selector');
             const currentTableId = selector?.value;
             if (currentTableId && currentTableId !== tableId && (cart.length || activeOrderId)) {
@@ -1054,8 +1054,40 @@
                 return;
             }
             if (selector) selector.value = tableId;
-            renderCart();
+            const table = floorTables.find(item => item.id === tableId);
+            const parkedOrderId = table?.current_order_id;
+            if (parkedOrderId) {
+                try {
+                    const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${encodeURIComponent(parkedOrderId)}`);
+                    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Parked order could not be opened.');
+                    loadParkedTableOrder(await response.json());
+                } catch (err) {
+                    alert(err.message || 'Parked order could not be opened.');
+                    return;
+                }
+            } else {
+                activeOrderId = null;
+                activeKitchenStatus = '';
+                cart = [];
+                selectedIndex = null;
+                setKitchenSendState('ready');
+                renderCart();
+            }
             goToSelling();
+        }
+
+        function loadParkedTableOrder(order) {
+            activeOrderId = order.id;
+            cart = (order.items || []).map(item => ({ ...item }));
+            selectedIndex = null;
+            document.getElementById('table-selector').value = order.table_number || 'Walk-in';
+            document.getElementById('guest-count-input').value = String(order.guest_count || 1);
+            document.getElementById('order-discount-input').value = order.order_discount ? String(order.order_discount) : '';
+            const waiterSelect = document.getElementById('waiter-name-input');
+            if (waiterSelect && order.waiter_name) waiterSelect.value = firstName(order.waiter_name);
+            setKitchenStatus(order.status || 'queued');
+            setKitchenSendState('sent');
+            renderCart();
         }
 
         function selectedTableHasActiveOrder() {
@@ -1341,8 +1373,10 @@
             document.getElementById('register-starting-balance').innerText = formatMoney(registerSession?.startingBalance || 0);
             document.getElementById('register-order-count').innerText = String(reportOrders + localOrders);
             document.getElementById('register-live-sold').innerText = formatMoney(reportSales + localSales);
-            document.getElementById('close-register-header-btn').classList.toggle('hidden', !isOpen);
-            document.getElementById('close-register-header-btn').classList.toggle('flex', isOpen);
+            const closeSellingButton = document.getElementById('close-register-selling-btn');
+            const mayCloseRegister = isOpen && canControlRegister();
+            closeSellingButton.classList.toggle('hidden', !mayCloseRegister);
+            closeSellingButton.classList.toggle('flex', mayCloseRegister);
             lucide.createIcons();
         }
 
@@ -2329,6 +2363,11 @@
         function isCashierOnly() {
             const roles = new Set(GezhiAuth.readSession()?.user?.roles || []);
             return roles.has('CASHIER') && !roles.has('SYSTEM_ADMIN') && !roles.has('DEPARTMENT_MANAGER');
+        }
+
+        function canControlRegister() {
+            const roles = new Set(GezhiAuth.readSession()?.user?.roles || []);
+            return roles.has('CASHIER') || roles.has('SYSTEM_ADMIN') || roles.has('DEPARTMENT_MANAGER');
         }
 
         function currentCashierName() {
