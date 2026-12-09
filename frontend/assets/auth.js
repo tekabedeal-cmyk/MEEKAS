@@ -65,7 +65,11 @@
                 ...(options.headers || {})
             }
         });
-        if (response.status === 401) {
+        // A session can be rejected as either 401 (missing/invalid token) or
+        // 403 (expired attendance, revoked PIN session, or insufficient access).
+        // Treat both as an expired local session so the user is returned to the
+        // PIN screen instead of seeing a misleading "server unavailable" state.
+        if (response.status === 401 || response.status === 403) {
             clearSession();
             window.location.href = getLoginUrl();
             throw new Error("Session expired");
