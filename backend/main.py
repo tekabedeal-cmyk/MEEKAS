@@ -237,6 +237,15 @@ class OrderActionRequest(BaseModel):
     payment: OrderPaymentCreate | None = None
 
 
+class CancellationRequestCreate(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class CancellationDecisionRequest(BaseModel):
+    approve: bool
+    note: str = ""
+
+
 class RestaurantTableUpsert(BaseModel):
     id: str
     name: str
@@ -3354,6 +3363,15 @@ def copy_order_with_updates(order: dict, **updates) -> dict:
     copied.update(updates)
     copied["updated_at"] = datetime.now(timezone.utc).isoformat()
     return copied
+
+
+def get_pending_cancellation_requests(tenant_id: str) -> list[dict]:
+    requests = []
+    for order in list_stored_orders(tenant_id):
+        request = (order.get("metadata") or {}).get("cancellation_request") or {}
+        if request.get("status") == "pending":
+            requests.append({"order": order, "request": request})
+    return sorted(requests, key=lambda item: item["request"].get("requested_at", ""), reverse=True)
 
 
 def run_order_action(tenant_id: str, order_id: int, action: str, payload: OrderActionRequest) -> dict:
@@ -7211,6 +7229,66 @@ async def get_order(tenant_id: str, order_id: int, authorization: str = Header(d
         if str(order_record.get("waiter_name") or "") not in waiter_names:
             raise HTTPException(status_code=403, detail="Waiters can only view their own orders")
     return {**order_record, **get_order_payment_summary(tenant_id, order_id)}
+
+
+@app.post("/api/orders/{tenant_id}/{order_id}/cancellation-request")
+async def request_order_cancellation(tenant_id: str, order_id: int, payload: CancellationRequestCreate, authorization: str = Header(default="")):
+    requester = require_pos_service_user(tenant_id, authorization)
+    order = get_stored_order(tenant_id, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if is_waiter_only_user(requester) and str(order.get("waiter_name") or "") not in service_worker_order_names(requester):
+        raise HTTPException(status_code=403, detail="Waiters can only request cancellation of their own orders")
+    if order.get("status") in {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}:
+        raise HTTPException(status_code=409, detail="This order is already closed")
+    existing_request = (order.get("metadata") or {}).get("cancellation_request") or {}
+    if existing_request.get("status") == "pending":
+        raise HTTPException(status_code=409, detail="Cancellation is already awaiting approval")
+    timestamp = datetime.now(timezone.utc).isoformat()
+    metadata = dict(order.get("metadata") or {})
+    metadata["cancellation_request"] = {
+        "status": "pending", "reason": payload.reason.strip(), "requested_by": str(requester.get("id") or ""),
+        "requested_by_employee_id": str(requester.get("employee_id") or ""), "requested_at": timestamp,
+    }
+    updated = copy_order_with_updates(order, metadata=metadata)
+    save_order(tenant_id, updated)
+    notification = create_notification_record(tenant_id, NotificationCreate(
+        module="pos", title="Cancellation request awaiting approval",
+        message=f"{first_name(order.get('waiter_name') or requester.get('employee_name') or 'Staff')} requested cancellation of Ticket #{order.get('session_ticket_number') or order_id}: {payload.reason.strip()}",
+        severity="warning", metadata={"order_id": order_id, "session_id": order.get("session_id", ""), "table_number": order.get("table_number", "")},
+    ))
+    await pos_hub.broadcast_order(tenant_id, {"event": "CANCELLATION_REQUESTED", "data": {"order_id": order_id, "notification": notification, "request": metadata["cancellation_request"]}})
+    return {"status": "success", "order": updated, "request": metadata["cancellation_request"]}
+
+
+@app.get("/api/cancellation-requests/{tenant_id}")
+async def list_cancellation_requests(tenant_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
+    return {"requests": get_pending_cancellation_requests(tenant_id)}
+
+
+@app.post("/api/cancellation-requests/{tenant_id}/{order_id}/decision")
+async def decide_cancellation_request(tenant_id: str, order_id: int, payload: CancellationDecisionRequest, authorization: str = Header(default="")):
+    approver = require_pos_reporting_user(tenant_id, authorization)
+    order = get_stored_order(tenant_id, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    metadata = dict(order.get("metadata") or {})
+    request = dict(metadata.get("cancellation_request") or {})
+    if request.get("status") != "pending":
+        raise HTTPException(status_code=409, detail="No pending cancellation request exists")
+    timestamp = datetime.now(timezone.utc).isoformat()
+    request.update({"status": "approved" if payload.approve else "rejected", "decided_by": str(approver.get("id") or ""), "decided_by_employee_id": str(approver.get("employee_id") or ""), "decided_at": timestamp, "decision_note": payload.note.strip()})
+    metadata["cancellation_request"] = request
+    updated = copy_order_with_updates(order, metadata=metadata, status=OrderStatus.cancelled.value if payload.approve else order.get("status"))
+    save_order(tenant_id, updated)
+    if payload.approve and str(order.get("table_number", "")) not in {"", "Walk-in"}:
+        active_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value, OrderStatus.held.value}
+        remaining = next((candidate for candidate in list_stored_orders(tenant_id) if candidate.get("id") != order_id and str(candidate.get("table_number")) == str(order.get("table_number")) and candidate.get("status") in active_statuses), None)
+        with get_db_connection() as connection:
+            set_restaurant_table_state(connection, tenant_id, str(order["table_number"]), "occupied" if remaining else "available", remaining.get("guest_count", 1) if remaining else 0, remaining.get("id") if remaining else None)
+    await broadcast_order_event(tenant_id, {"event": "CANCELLATION_DECIDED", "data": kitchen_order_payload(updated)})
+    return {"status": "success", "order": updated, "request": request}
 
 
 @app.post("/api/orders/{tenant_id}")
