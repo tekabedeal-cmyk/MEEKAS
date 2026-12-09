@@ -423,8 +423,9 @@
                     <div id="kitchen-status-indicator" class="hidden rounded-lg border border-slate-200 bg-white px-3 py-2 text-center text-xs font-black text-slate-600" role="status"></div>
 
                     <!-- Kept below the actions so the order itself remains the visual focus. -->
-                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-4">
                         <select id="waiter-name-input" aria-label="Waiter" class="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none focus:border-geziTeal"></select>
+                        <button type="button" onclick="editSelectedItemNote()" class="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-black text-amber-700 hover:bg-amber-50">Note</button>
                         <input id="order-discount-input" aria-label="Order discount percentage" placeholder="Discount %" type="number" min="0" max="100" step="0.01" value="" oninput="markTicketChanged(); renderCart()" class="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none placeholder:text-gray-400 focus:border-geziTeal">
                         <button type="button" onclick="clearCart()" class="w-full rounded-lg border border-red-100 bg-white px-3 py-2 text-sm font-black text-red-500 hover:bg-red-50">Clear All</button>
                     </div>
@@ -439,7 +440,7 @@
                         <button onclick="pressNumpad('4')" class="bg-white active:bg-gray-100 font-bold py-2.5 rounded-lg text-sm text-gray-700 shadow-xs">4</button>
                         <button onclick="pressNumpad('5')" class="bg-white active:bg-gray-100 font-bold py-2.5 rounded-lg text-sm text-gray-700 shadow-xs">5</button>
                         <button onclick="pressNumpad('6')" class="bg-white active:bg-gray-100 font-bold py-2.5 rounded-lg text-sm text-gray-700 shadow-xs">6</button>
-                        <button id="pad-mode-disc" onclick="changeNumpadMode('disc')" class="bg-white text-gray-700 hover:bg-gray-50 font-bold py-2.5 rounded-lg text-xs shadow-xs transition">% Disc</button>
+                        <button id="pad-mode-disc" aria-label="Discount" title="Discount" onclick="changeNumpadMode('disc')" class="bg-white text-gray-700 hover:bg-gray-50 font-bold py-2.5 rounded-lg text-xs shadow-xs transition">%</button>
                         
                         <button onclick="pressNumpad('7')" class="bg-white active:bg-gray-100 font-bold py-2.5 rounded-lg text-sm text-gray-700 shadow-xs">7</button>
                         <button onclick="pressNumpad('8')" class="bg-white active:bg-gray-100 font-bold py-2.5 rounded-lg text-sm text-gray-700 shadow-xs">8</button>
@@ -2942,6 +2943,9 @@
                     price: Number(product.price),
                     qty: 1,
                     discount: 0,
+                    note: '',
+                    category: product.category || '',
+                    category_label: product.category_label || product.category || '',
                     recipe: product.description || "",
                     status: "queued",
                     entered_by: signedInUser.id || '',
@@ -3011,6 +3015,19 @@
             renderCart();
         }
 
+        function editSelectedItemNote() {
+            if (selectedIndex === null || !cart[selectedIndex]) {
+                alert('Select a menu item first.');
+                return;
+            }
+            const current = cart[selectedIndex].note || '';
+            const note = window.prompt(`Note for ${cart[selectedIndex].name}:`, current);
+            if (note === null) return;
+            cart[selectedIndex].note = note.trim().slice(0, 240);
+            markTicketChanged();
+            renderCart();
+        }
+
         function getCartTotal() {
             const itemTotal = cart.reduce((sum, item) => {
                 let discountedPrice = item.price * (1 - (item.discount / 100));
@@ -3053,12 +3070,13 @@
 
                 return `
                     <div onclick="selectCartLine(${index})" class="px-4 py-2.5 transition cursor-pointer flex justify-between items-start ${rowClass}">
-                        <div class="space-y-0.5">
+                        <div class="space-y-0.5 min-w-0">
                             <p class="text-sm text-gray-900 font-bold">${escapeHtml(item.name)}</p>
                             <p class="text-xs text-gray-500 pl-1">
                                 <span class="text-geziTeal font-bold">${item.qty}</span> units x ${item.price.toFixed(2)} Br
                                 ${item.discount > 0 ? `<span class="text-red-500 font-medium ml-1">(-${item.discount}%)</span>` : ''}
                             </p>
+                            ${item.note ? `<p class="text-[11px] font-black text-amber-700 truncate"><i data-lucide="message-square" class="inline-block w-3 h-3 mr-1"></i>${escapeHtml(item.note)}</p>` : ''}
                         </div>
                         <span class="text-sm font-bold text-gray-800">${rowTotal.toFixed(2)} Br</span>
                     </div>

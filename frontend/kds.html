@@ -14,6 +14,8 @@
         .border-geziTeal { border-color: #9a6b06; }
         [data-order-card] { min-width: 0; overflow: hidden; }
         [data-order-card] [data-order-items] { max-height: 8.5rem; overflow-y: auto; }
+        .kitchen-note { animation: kitchen-note-pulse 1s ease-in-out infinite; }
+        @keyframes kitchen-note-pulse { 50% { background-color: #fef3c7; color: #92400e; } }
     </style>
     <link rel="stylesheet" href="assets/gezhi-theme.css">
     <script src="assets/auth.js?v=20261209"></script>
@@ -369,7 +371,7 @@
         function renderOrderItems(orderData) {
             return (orderData.items || []).map((item, index) => `
                 <li data-item-row data-item-index="${index}" data-stage-marked="false" onclick="handleOrderItemClick(event, '${escapeHtml(orderData.id)}', ${index})" class="${getItemRowBaseClass()}">
-                    <span>${escapeHtml(item.qty)}x ${escapeHtml(item.name)} <small class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-black text-gray-500">${escapeHtml(item.entry_source || 'C')} · ${escapeHtml(firstName(item.responsible_waiter || orderData.waiter_name))}</small></span>
+                    <span>${escapeHtml(item.qty)}x ${escapeHtml(item.name)} <small class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-black text-gray-500">${escapeHtml(item.entry_source || 'C')} · ${escapeHtml(firstName(item.responsible_waiter || orderData.waiter_name))}</small>${item.note ? `<strong class="kitchen-note mt-1 block rounded px-2 py-1 text-[11px] font-black">NOTE: ${escapeHtml(item.note)}</strong>` : ''}${item.routing === 'printer+kds' ? '<small class="mt-1 block text-[9px] font-black uppercase tracking-wide text-sky-700">Print + display</small>' : ''}</span>
                     <span data-item-local-status class="shrink-0 text-[10px] font-black uppercase tracking-wide">Tap</span>
                 </li>
             `).join('');

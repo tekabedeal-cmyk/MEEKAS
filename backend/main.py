@@ -136,6 +136,10 @@ class OrderItem(BaseModel):
     entered_by_name: str = ""
     entry_source: str = Field(default="C", pattern=r"^[CW]$")
     responsible_waiter: str = ""
+    note: str = ""
+    category: str = ""
+    category_label: str = ""
+    routing: str = "kds"
 
 
 class OrderCreate(BaseModel):
@@ -694,6 +698,7 @@ DEFAULT_MODULE_SETTINGS = {
 }
 
 ALLOWED_PAYMENT_METHODS = ["Cash", "CBE", "CBE Birr", "Abyssinia Bank", "Other Bank", "Telebirr", "Visa", "Mastercard"]
+PRINT_ROUTED_CATEGORIES = {"juice", "juices", "hot drinks", "hot drink", "pastries", "pastry", "traditional coffee", "traditional coffees"}
 KITCHEN_STATIONS = ["Grill", "Bar", "Coffee", "Bakery", "Dessert", "Main Kitchen"]
 TABLE_STATUSES = {"available", "occupied", "reserved", "cleaning"}
 
@@ -2467,6 +2472,11 @@ def normalize_order_items(items: list[dict]) -> list[dict]:
         item_record.setdefault("entered_by_name", "")
         item_record.setdefault("entry_source", "C")
         item_record.setdefault("responsible_waiter", "")
+        item_record.setdefault("note", "")
+        item_record.setdefault("category", "")
+        item_record.setdefault("category_label", "")
+        category = str(item_record.get("category_label") or item_record.get("category") or "").strip().lower()
+        item_record["routing"] = "printer+kds" if category in PRINT_ROUTED_CATEGORIES else "kds"
         normalized_items.append(item_record)
     return normalized_items
 
@@ -6399,6 +6409,7 @@ def kitchen_order_payload(order: dict) -> dict:
                 "name": item.get("name", ""), "qty": item.get("qty", 0), "recipe": item.get("recipe", ""),
                 "status": item.get("status", "queued"), "entry_source": item.get("entry_source", "C"),
                 "responsible_waiter": first_name(item.get("responsible_waiter") or order.get("waiter_name", "")),
+                "note": item.get("note", ""), "routing": item.get("routing", "kds"),
             }
             for item in order.get("items", [])
         ],
