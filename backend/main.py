@@ -2886,21 +2886,15 @@ def save_order(tenant_id: str, order_record: dict):
 
 
 def seed_default_restaurant_tables(connection: sqlite3.Connection, tenant_id: str):
-    existing_count = connection.execute(
-        "SELECT COUNT(*) AS count FROM restaurant_tables WHERE tenant_id = ?",
-        (tenant_id,),
-    ).fetchone()["count"]
-    if existing_count:
-        return
     timestamp = datetime.now(timezone.utc).isoformat()
     rows = []
-    for prefix, zone, count in (("I", "Inside", 26), ("V", "Varanda", 10), ("T", "Takeaway", 20)):
+    for prefix, zone, count in (("I", "Inside", 30), ("V", "Varanda", 10), ("T", "Takeaway", 20)):
         for number in range(1, count + 1):
             table_id = f"{prefix}-{number}"
             rows.append((tenant_id, table_id, table_id, zone, "available", 4, 0, None, 0, "{}", timestamp, timestamp))
     connection.executemany(
         """
-        INSERT INTO restaurant_tables (
+        INSERT OR IGNORE INTO restaurant_tables (
             tenant_id, id, name, zone, status, seats, guest_count,
             current_order_id, estimated_wait_minutes, metadata_json, created_at, updated_at
         )

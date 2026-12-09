@@ -860,7 +860,7 @@
             const tableSelector = document.getElementById('table-selector');
             if (!tableSelector) return;
             const fallbackTables = [
-                ...Array.from({ length: 26 }, (_, index) => ({ id: `I-${index + 1}`, name: `I-${index + 1}`, zone: 'Inside', status: 'available' })),
+                ...Array.from({ length: 30 }, (_, index) => ({ id: `I-${index + 1}`, name: `I-${index + 1}`, zone: 'Inside', status: 'available' })),
                 ...Array.from({ length: 10 }, (_, index) => ({ id: `V-${index + 1}`, name: `V-${index + 1}`, zone: 'Varanda', status: 'available' })),
                 ...Array.from({ length: 20 }, (_, index) => ({ id: `T-${index + 1}`, name: `T-${index + 1}`, zone: 'Takeaway', status: 'available' }))
             ];
@@ -912,8 +912,8 @@
                 ['5%', '10%'], ['16%', '10%'], ['27%', '10%'], ['5%', '30%'], ['16%', '30%'], ['27%', '30%'],
                 ['37%', '33%'], ['37%', '54%'], ['37%', '75%'],
                 ['46%', '27%'], ['46%', '61%'],
-                ['59%', '27%'], ['73%', '27%'], ['59%', '44%'], ['73%', '44%'], ['59%', '61%'], ['73%', '61%'], ['59%', '76%'], ['73%', '76%'],
-                ['88%', '22%'], ['88%', '40%'], ['88%', '58%'], ['88%', '76%'], ['58%', '8%'], ['71%', '8%'], ['84%', '8%']
+                ['57%', '27%'], ['69%', '27%'], ['81%', '27%'], ['57%', '44%'], ['69%', '44%'], ['81%', '44%'], ['57%', '61%'], ['69%', '61%'], ['81%', '61%'], ['57%', '76%'], ['69%', '76%'], ['81%', '76%'],
+                ['57%', '8%'], ['70%', '8%'], ['83%', '8%'], ['89%', '22%'], ['89%', '40%'], ['89%', '58%'], ['89%', '76%']
             ];
             const mapDecor = visualMap ? `
                 <span class="floor-zone-panel" style="left:4%;top:5%;width:29%;height:35%"></span>
@@ -931,7 +931,7 @@
                 const label = table.status === 'available' ? 'Free' : table.status === 'occupied' ? 'Occupied' : `${table.status[0].toUpperCase()}${table.status.slice(1)}`;
                 const statusTone = table.status === 'occupied' ? 'bg-white/15 text-white' : 'bg-white/70 text-current';
                 const isLarge = visualMap && (index === 9 || index === 10);
-                const isRound = visualMap && ((index >= 6 && index <= 8) || (index >= 11 && index <= 18));
+                const isRound = visualMap && ((index >= 6 && index <= 8) || (index >= 11 && index <= 22));
                 const position = visualMap ? ` style="left:${visualPositions[index % visualPositions.length][0]};top:${visualPositions[index % visualPositions.length][1]}"` : '';
                 const classes = `floor-table-card floor-${escapeHtml(table.status)} ${isLarge ? 'large-floor-table' : ''} ${isRound ? 'round-floor-table' : ''} rounded-xl border-2 p-3 text-center flex flex-col items-center justify-center gap-2 disabled:opacity-60`;
                 return `<button ${disabled ? 'disabled' : ''} data-floor-table="${escapeHtml(table.id)}"${position} class="${classes}"><span class="text-xl font-black leading-tight">${escapeHtml(table.name)}</span><span class="table-status-label rounded-full ${statusTone} px-2 py-1 text-[9px] font-black uppercase tracking-wide">${escapeHtml(label)}</span></button>`;
