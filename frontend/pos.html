@@ -898,7 +898,12 @@
                     console.warn('Could not read POS kitchen status update.', error);
                 }
             };
-            posStatusSocket.onclose = () => {
+            posStatusSocket.onclose = event => {
+                if (event.code === 1008) {
+                    window.clearTimeout(posStatusReconnectTimer);
+                    GezhiAuth.logout();
+                    return;
+                }
                 window.clearTimeout(posStatusReconnectTimer);
                 posStatusReconnectTimer = window.setTimeout(connectPosStatusSocket, 3000);
             };

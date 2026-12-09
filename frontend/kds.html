@@ -228,7 +228,12 @@
                     }
                 } catch(e) { console.error("Error parsed payload data:", e); }
             };
-            socket.onclose = function() {
+            socket.onclose = function(event) {
+                if (event.code === 1008) {
+                    window.clearTimeout(reconnectTimer);
+                    GezhiAuth.logout();
+                    return;
+                }
                 window.clearTimeout(reconnectTimer);
                 reconnectTimer = window.setTimeout(connectKitchenSocket, 3000);
             };
