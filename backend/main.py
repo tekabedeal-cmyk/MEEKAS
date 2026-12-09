@@ -1157,7 +1157,6 @@ def init_db():
             """
         )
         ensure_order_columns(connection)
-        ensure_payment_columns(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS pos_sessions (
@@ -1625,6 +1624,7 @@ def init_db():
             )
             """
         )
+        ensure_payment_columns(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS receipt_reprints (
