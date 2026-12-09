@@ -36,7 +36,7 @@
             justify-content: start;
             align-content: start;
         }
-        #pos-floor-grid.visual-map { display:block; position:relative; min-height:clamp(540px, 62vh, 720px); overflow:hidden; border:1px solid #ded4bd; border-radius:1.25rem; background:linear-gradient(135deg,#f8f1df,#fffdf7 48%,#f3ead6); box-shadow:inset 0 0 0 10px rgba(255,255,255,.32); }
+        #pos-floor-grid.visual-map { display:block; position:relative; min-height:clamp(620px, 68vh, 820px); overflow:hidden; border:1px solid #ded4bd; border-radius:1.25rem; background:linear-gradient(135deg,#f8f1df,#fffdf7 48%,#f3ead6); box-shadow:inset 0 0 0 10px rgba(255,255,255,.32); }
         #pos-floor-grid.visual-map::before { content:""; position:absolute; inset:3.5%; border:2px solid rgba(112,78,19,.2); border-radius:.75rem; pointer-events:none; }
         .floor-zone-label { position:absolute; z-index:1; color:#76500a; font-size:.64rem; font-weight:900; letter-spacing:.12em; text-transform:uppercase; opacity:.7; pointer-events:none; }
         .floor-service-block { position:absolute; z-index:1; border:1px dashed rgba(94,75,35,.35); border-radius:.6rem; background:rgba(224,215,190,.45); color:#766c58; font-size:.58rem; font-weight:900; letter-spacing:.08em; text-transform:uppercase; display:flex; align-items:center; justify-content:center; text-align:center; pointer-events:none; }
@@ -886,7 +886,11 @@
                 ? 'A cashier or administrator must start the register before you can take table orders.'
                 : 'Start today’s register before table service can begin.';
             openRegister.classList.toggle('hidden', isWaiterOnly() || registerOpen);
-            const planTables = floorTables.filter(table => table.zone === activeFloorPlan);
+            const planTables = floorTables.filter(table => table.zone === activeFloorPlan).sort((left, right) => {
+                const leftNumber = Number(String(left.id || '').match(/(\d+)$/)?.[1] || 0);
+                const rightNumber = Number(String(right.id || '').match(/(\d+)$/)?.[1] || 0);
+                return leftNumber - rightNumber || String(left.id).localeCompare(String(right.id));
+            });
             const tabs = document.getElementById('pos-floor-plan-tabs');
             const subtitle = document.getElementById('pos-floor-plan-subtitle');
             if (subtitle) subtitle.textContent = activeFloorPlan;
@@ -901,11 +905,11 @@
             const visualMap = activeFloorPlan === 'Inside';
             grid.classList.toggle('visual-map', visualMap);
             const visualPositions = [
-                ['12%', '18%'], ['12%', '39%'], ['12%', '60%'], ['27%', '18%'], ['27%', '39%'], ['27%', '60%'],
-                ['40%', '21%'], ['40%', '48%'], ['40%', '75%'],
-                ['51%', '19%'], ['51%', '63%'],
-                ['67%', '18%'], ['80%', '18%'], ['67%', '39%'], ['80%', '39%'], ['67%', '60%'], ['80%', '60%'], ['67%', '81%'], ['80%', '81%'],
-                ['92%', '22%'], ['92%', '42%'], ['92%', '62%'], ['92%', '82%'], ['74%', '89%']
+                ['10%', '16%'], ['10%', '36%'], ['10%', '56%'], ['24%', '16%'], ['24%', '36%'], ['24%', '56%'],
+                ['39%', '17%'], ['39%', '40%'], ['39%', '63%'],
+                ['50%', '16%'], ['50%', '55%'],
+                ['64%', '14%'], ['77%', '14%'], ['64%', '29%'], ['77%', '29%'], ['64%', '44%'], ['77%', '44%'], ['64%', '59%'], ['77%', '59%'], ['64%', '74%'], ['77%', '74%'],
+                ['90%', '16%'], ['90%', '35%'], ['90%', '54%'], ['90%', '73%'], ['24%', '75%']
             ];
             const mapDecor = visualMap ? `
                 <span class="floor-zone-label" style="left:6%;top:8%">Restaurant Area</span>
