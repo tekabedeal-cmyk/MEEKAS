@@ -16,7 +16,7 @@
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
     <link rel="stylesheet" href="assets/gezhi-theme.css">
-    <script src="assets/auth.js?v=20261012"></script>
+    <script src="assets/auth.js?v=20261209"></script>
 </head>
 <body class="bg-slate-50 text-gray-800 font-sans min-h-screen">
     <div class="h-screen flex overflow-hidden">
@@ -360,7 +360,7 @@
         const TENANT_ID = "tenant_001";
         const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
         const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
-        const API_BASE = window.GEZI_API_BASE || window.location.origin;
+        const API_BASE = window.GEZI_API_BASE || window.GezhiAuth?.API_BASE || (window.location.protocol === 'file:' ? 'http://77.216.217.129' : window.location.origin);
         let reportData = null;
         let inventoryItems = [];
         let movements = [];

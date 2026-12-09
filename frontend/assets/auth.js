@@ -3,7 +3,8 @@
     const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
     const API_PROTOCOL = window.location.protocol === "https:" ? "https:" : "http:";
     const SAME_ORIGIN_API = window.location.origin && window.location.origin !== "null" && window.location.protocol !== "file:";
-    const API_BASE = window.GEZI_API_BASE || (SAME_ORIGIN_API ? window.location.origin : `${API_PROTOCOL}//${API_HOST}:8000`);
+    const LOCAL_FILE_API = "http://77.216.217.129";
+    const API_BASE = window.GEZI_API_BASE || (SAME_ORIGIN_API ? window.location.origin : (window.location.protocol === "file:" ? LOCAL_FILE_API : `${API_PROTOCOL}//${API_HOST}:8000`));
     const SESSION_KEY = `gezhi-auth-session-${TENANT_ID}`;
     const nativeFetch = window.fetch.bind(window);
 
