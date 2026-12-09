@@ -1894,6 +1894,9 @@
                 const summary = report?.summary || {};
                 const cashControl = report?.cash_control || {};
                 const paymentTotals = report?.payment_totals || totals.byPayment;
+                const creatorTotals = report?.creator_totals || [];
+                const waiterTotals = report?.waiter_totals || [];
+                const processorTotals = report?.payment_processor_totals || [];
                 const revenue = Number(summary.revenue ?? totals.salesTotal ?? 0);
                 const ticketCount = Number(summary.total_tickets ?? sessionOrders.length ?? 0);
                 const expectedCash = Number(cashControl.expected_cash ?? session.expected_cash ?? 0);
@@ -1907,6 +1910,11 @@
                                 <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-600">Cash ${formatMoney(paymentTotals.Cash || 0)}</span>
                                 <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-600">Card ${formatMoney(paymentTotals.Card || 0)}</span>
                                 <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-600">Bank ${formatMoney(paymentTotals.Bank || 0)}</span>
+                            </div>
+                            <div class="mt-2 grid grid-cols-1 md:grid-cols-3 gap-x-3 gap-y-1 text-[10px] font-bold text-gray-500">
+                                <span>Waiters: ${escapeHtml(waiterTotals.length ? waiterTotals.map(item => `${item.name || 'Unassigned'} (${item.orders || 0})`).join(', ') : '—')}</span>
+                                <span>Entered by: ${escapeHtml(creatorTotals.length ? creatorTotals.map(item => `${item.employee_id || item.user_id || 'Unattributed'} (${item.orders || 0})`).join(', ') : '—')}</span>
+                                <span>Paid by: ${escapeHtml(processorTotals.length ? processorTotals.map(item => `${item.employee_id || item.user_id || 'Unattributed'} (${formatMoney(item.amount || 0)})`).join(', ') : '—')}</span>
                             </div>
                         </div>
                         <span class="text-xs font-black px-2 py-1 rounded-md ${session.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}">${escapeHtml(session.status || 'active')}</span>
