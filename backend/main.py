@@ -217,6 +217,10 @@ class OrderPaymentCreate(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class PaymentVerificationRequest(BaseModel):
+    note: str = ""
+
+
 class OrderActionRequest(BaseModel):
     reason: str = ""
     authorized_by: str = ""
@@ -687,7 +691,7 @@ DEFAULT_MODULE_SETTINGS = {
     "reports": {"enabled": True, "default_range": "Today", "include_archived_orders": False},
 }
 
-ALLOWED_PAYMENT_METHODS = ["Cash", "CBE Birr", "Telebirr", "Visa", "Mastercard"]
+ALLOWED_PAYMENT_METHODS = ["Cash", "CBE", "CBE Birr", "Abyssinia Bank", "Other Bank", "Telebirr", "Visa", "Mastercard"]
 KITCHEN_STATIONS = ["Grill", "Bar", "Coffee", "Bakery", "Dessert", "Main Kitchen"]
 TABLE_STATUSES = {"available", "occupied", "reserved", "cleaning"}
 
@@ -1829,6 +1833,12 @@ def ensure_payment_columns(connection: sqlite3.Connection):
         "processed_by_user_id": "TEXT NOT NULL DEFAULT ''",
         "processed_by_employee_id": "TEXT NOT NULL DEFAULT ''",
         "processed_by_role": "TEXT NOT NULL DEFAULT ''",
+        "verification_status": "TEXT NOT NULL DEFAULT 'pending'",
+        "verified_by_user_id": "TEXT NOT NULL DEFAULT ''",
+        "verified_by_employee_id": "TEXT NOT NULL DEFAULT ''",
+        "verified_by_role": "TEXT NOT NULL DEFAULT ''",
+        "verified_at": "TEXT NOT NULL DEFAULT ''",
+        "verification_note": "TEXT NOT NULL DEFAULT ''",
     }
     for column_name, definition in additions.items():
         if column_name not in columns:
@@ -2507,6 +2517,12 @@ def row_to_payment(row: sqlite3.Row) -> dict:
         "processed_by_user_id": row["processed_by_user_id"] if "processed_by_user_id" in row.keys() else "",
         "processed_by_employee_id": row["processed_by_employee_id"] if "processed_by_employee_id" in row.keys() else "",
         "processed_by_role": row["processed_by_role"] if "processed_by_role" in row.keys() else "",
+        "verification_status": row["verification_status"] if "verification_status" in row.keys() else "pending",
+        "verified_by_user_id": row["verified_by_user_id"] if "verified_by_user_id" in row.keys() else "",
+        "verified_by_employee_id": row["verified_by_employee_id"] if "verified_by_employee_id" in row.keys() else "",
+        "verified_by_role": row["verified_by_role"] if "verified_by_role" in row.keys() else "",
+        "verified_at": row["verified_at"] if "verified_at" in row.keys() else "",
+        "verification_note": row["verification_note"] if "verification_note" in row.keys() else "",
         "metadata": json.loads(row["metadata_json"] or "{}"),
         "created_at": row["created_at"],
     }
@@ -3030,9 +3046,9 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
             """
             INSERT INTO order_payments (
                 tenant_id, order_id, method, amount, reference, status, metadata_json, created_at,
-                processed_by_user_id, processed_by_employee_id, processed_by_role
+                processed_by_user_id, processed_by_employee_id, processed_by_role, verification_status
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING *
             """,
             (
@@ -3047,6 +3063,7 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
                 str((processed_by or {}).get("id") or ""),
                 str((processed_by or {}).get("employee_id") or ""),
                 ",".join((processed_by or {}).get("roles") or []),
+                "pending",
             ),
         ).fetchone()
     payment_record = row_to_payment(row)
@@ -3063,6 +3080,58 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
             with get_db_connection() as connection:
                 set_restaurant_table_state(connection, tenant_id, str(order_record["table_number"]), "available", 0, None)
     return payment_record
+
+
+def build_payment_transaction_report(tenant_id: str, session_id: str = "") -> list[dict]:
+    orders = list_stored_orders(tenant_id)
+    order_map = {order["id"]: order for order in orders if not session_id or order.get("session_id") == session_id}
+    transactions = []
+    for order_id, order in order_map.items():
+        for payment in list_order_payments(tenant_id, order_id):
+            transactions.append({
+                **payment,
+                "order_ticket": order.get("session_ticket_number") or order_id,
+                "session_id": order.get("session_id", ""),
+                "table_number": order.get("table_number", ""),
+                "waiter_name": first_name(order.get("waiter_name") or "Unassigned"),
+                "order_status": order.get("status", ""),
+            })
+    return sorted(transactions, key=lambda item: (item.get("created_at", ""), int(item.get("id", 0))), reverse=True)
+
+
+def verify_order_payment(tenant_id: str, payment_id: int, verifier: dict, note: str = "") -> dict:
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM order_payments WHERE tenant_id = ? AND id = ?",
+            (tenant_id, payment_id),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Payment transaction not found")
+        if row["verification_status"] == "verified":
+            raise HTTPException(status_code=409, detail="Payment transaction is already verified")
+        connection.execute(
+            """
+            UPDATE order_payments
+            SET verification_status = 'verified', verified_by_user_id = ?, verified_by_employee_id = ?,
+                verified_by_role = ?, verified_at = ?, verification_note = ?
+            WHERE tenant_id = ? AND id = ? AND verification_status != 'verified'
+            """,
+            (
+                str(verifier.get("id") or ""), str(verifier.get("employee_id") or ""),
+                ",".join(verifier.get("roles") or []), timestamp, note,
+                tenant_id, payment_id,
+            ),
+        )
+        updated = connection.execute(
+            "SELECT * FROM order_payments WHERE tenant_id = ? AND id = ?",
+            (tenant_id, payment_id),
+        ).fetchone()
+        log_audit(
+            connection, tenant_id, str(verifier.get("id") or ""), "Verify Payment", "order_payments", str(payment_id),
+            {"verification_status": row["verification_status"]}, {"verification_status": "verified", "verified_at": timestamp, "note": note},
+        )
+    return row_to_payment(updated)
 
 
 def create_notification_record(tenant_id: str, notification: NotificationCreate) -> dict:
@@ -6242,17 +6311,18 @@ def build_cashier_waiter_collection(tenant_id: str, session_id: str) -> dict:
         if order.get("status") not in sale_statuses:
             continue
         waiter = first_name(order.get("waiter_name") or "Unassigned")
-        record = totals.setdefault(waiter, {"name": waiter, "orders": 0, "order_total": 0.0, "paid": 0.0, "outstanding": 0.0})
+        record = totals.setdefault(waiter, {"name": waiter, "orders": 0, "order_total": 0.0, "paid": 0.0, "verified": 0.0, "pending_verification": 0.0, "unpaid": 0.0, "outstanding": 0.0})
         order_total = calculate_order_total(order)
-        paid = sum(
-            float(payment.get("amount", 0))
-            for payment in list_order_payments(tenant_id, order["id"])
-            if payment.get("status") in {"authorized", "captured"}
-        )
+        payments = [payment for payment in list_order_payments(tenant_id, order["id"]) if payment.get("status") in {"authorized", "captured"}]
+        paid = sum(float(payment.get("amount", 0)) for payment in payments)
+        verified = sum(float(payment.get("amount", 0)) for payment in payments if payment.get("verification_status") == "verified")
         record["orders"] += 1
         record["order_total"] = round(record["order_total"] + order_total, 2)
         record["paid"] = round(record["paid"] + paid, 2)
-        record["outstanding"] = round(record["outstanding"] + max(0.0, order_total - paid), 2)
+        record["verified"] = round(record["verified"] + verified, 2)
+        record["pending_verification"] = round(record["pending_verification"] + max(0.0, paid - verified), 2)
+        record["unpaid"] = round(record["unpaid"] + max(0.0, order_total - paid), 2)
+        record["outstanding"] = round(record["pending_verification"] + record["unpaid"], 2)
     return {"session_id": session_id, "waiters": sorted(totals.values(), key=lambda item: item["outstanding"], reverse=True)}
 
 
@@ -6599,6 +6669,18 @@ async def delete_product(tenant_id: str, product_id: str, authorization: str = H
 async def get_pos_report(tenant_id: str, authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)
     return build_pos_report(tenant_id)
+
+
+@app.get("/api/reports/transactions/{tenant_id}")
+async def get_payment_transactions(tenant_id: str, session_id: str = Query(default=""), authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
+    return {"transactions": build_payment_transaction_report(tenant_id, session_id)}
+
+
+@app.post("/api/reports/transactions/{tenant_id}/{payment_id}/verify")
+async def verify_payment_transaction(tenant_id: str, payment_id: int, payload: PaymentVerificationRequest, authorization: str = Header(default="")):
+    verifier = require_pos_reporting_user(tenant_id, authorization)
+    return {"status": "success", "payment": verify_order_payment(tenant_id, payment_id, verifier, payload.note)}
 
 
 @app.get("/api/pos/{tenant_id}/sessions/active")

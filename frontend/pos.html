@@ -320,6 +320,22 @@
                     </button>
                 </form>
             </details>
+            <details id="report-transactions-panel" class="bg-white border border-gray-200 rounded-lg overflow-hidden" open>
+                <summary class="cursor-pointer px-5 py-4 font-black text-gray-900 flex items-center justify-between">
+                    <span>Transaction Report</span><i data-lucide="chevron-down" class="w-4 h-4 text-gray-400"></i>
+                </summary>
+                <div class="p-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100">
+                    <p class="text-xs font-semibold text-gray-500">Verify each cash or bank transaction after checking the external payment evidence.</p>
+                    <div class="flex gap-2"><button type="button" onclick="loadPaymentTransactions()" class="border border-gray-200 bg-white hover:bg-slate-50 text-gray-700 px-3 py-2 rounded-lg text-xs font-black">Refresh</button><button type="button" onclick="verifySelectedTransactions()" class="bg-geziTeal hover:opacity-90 text-white px-3 py-2 rounded-lg text-xs font-black">Verify selected</button></div>
+                </div>
+                <div id="pos-transaction-report-list" class="divide-y divide-gray-100"></div>
+            </details>
+            <details id="report-waiters-panel" class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                <summary class="cursor-pointer px-5 py-4 font-black text-gray-900 flex items-center justify-between">
+                    <span>Waiter Report</span><i data-lucide="chevron-down" class="w-4 h-4 text-gray-400"></i>
+                </summary>
+                <div id="pos-waiter-report-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 p-4"></div>
+            </details>
         </section>
 
         <section id="pos-section-configuration" class="pos-section hidden max-w-6xl mx-auto space-y-4">
@@ -720,6 +736,7 @@
         let selectedPaymentMethod = 'Cash';
         let paymentMethods = ['Cash', 'CBE Birr', 'Telebirr', 'Visa', 'Mastercard'];
         let posReport = { summary: {}, recent_orders: [] };
+        let paymentTransactions = [];
         let allOrders = [];
         let inventoryItems = [];
         let posSessions = [];
@@ -1626,12 +1643,75 @@
                 if (!response.ok) throw new Error("Could not load POS report");
                 posReport = await response.json();
                 await loadAllOrders();
+                await loadPaymentTransactions();
                 renderRegisterDashboard();
                 renderOrdersPanel();
                 renderReportingPanel();
             } catch (err) {
                 console.error("Failed to load POS report:", err);
                 renderRegisterDashboard();
+            }
+        }
+
+        async function loadPaymentTransactions() {
+            if (!canManagePosConfiguration()) return;
+            try {
+                const payload = await GezhiAuth.authFetch(`/api/reports/transactions/${TENANT_ID}`);
+                paymentTransactions = payload.transactions || [];
+            } catch (err) {
+                console.error('Failed to load payment transactions:', err);
+                paymentTransactions = [];
+            }
+            renderPaymentTransactions();
+            renderWaiterPaymentReport();
+        }
+
+        function renderPaymentTransactions() {
+            const list = document.getElementById('pos-transaction-report-list');
+            if (!list) return;
+            list.innerHTML = paymentTransactions.length ? paymentTransactions.map(payment => `
+                <div class="px-4 py-3 grid grid-cols-1 lg:grid-cols-[auto_1fr_0.8fr_0.8fr_0.8fr_auto] gap-3 items-center">
+                    <input type="checkbox" class="payment-verification-checkbox h-4 w-4 accent-[#006b68]" data-payment-id="${Number(payment.id)}" ${payment.verification_status === 'verified' ? 'disabled' : ''}>
+                    <div><p class="text-sm font-black text-gray-900">Ticket #${escapeHtml(payment.order_ticket)} · ${escapeHtml(payment.method)}</p><p class="text-[11px] font-semibold text-gray-400">${escapeHtml(payment.waiter_name)} · ${escapeHtml(payment.table_number || 'Walk-in')} · ${formatDateTime(payment.created_at)}</p></div>
+                    <p class="text-sm font-black text-gray-900">${formatMoney(payment.amount)}</p>
+                    <span class="text-xs font-black ${payment.verification_status === 'verified' ? 'text-emerald-700' : 'text-amber-700'}">${payment.verification_status === 'verified' ? 'Verified' : 'Pending'}</span>
+                    <p class="text-[11px] font-semibold text-gray-500">${payment.verification_status === 'verified' ? `By ${escapeHtml(payment.verified_by_employee_id || payment.verified_by_user_id || 'Admin')}` : `Processed by ${escapeHtml(payment.processed_by_employee_id || payment.processed_by_user_id || 'Staff')}`}</p>
+                    <span class="text-[10px] font-black uppercase tracking-wide text-gray-400">${escapeHtml(payment.session_id || 'No session')}</span>
+                </div>
+            `).join('') : `<div class="py-10 text-center text-sm font-semibold text-gray-400">No payment transactions recorded yet.</div>`;
+        }
+
+        function renderWaiterPaymentReport() {
+            const list = document.getElementById('pos-waiter-report-list');
+            if (!list) return;
+            const grouped = {};
+            paymentTransactions.forEach(payment => {
+                const waiter = firstName(payment.waiter_name || 'Unassigned');
+                const record = grouped[waiter] ||= { name: waiter, transactions: 0, total: 0, verified: 0, pending: 0 };
+                const amount = Number(payment.amount || 0);
+                record.transactions += 1;
+                record.total += amount;
+                if (payment.verification_status === 'verified') record.verified += amount;
+                else record.pending += amount;
+            });
+            const rows = Object.values(grouped).sort((a, b) => b.pending - a.pending);
+            list.innerHTML = rows.length ? rows.map(item => `
+                <article class="rounded-lg border border-gray-200 bg-slate-50 p-4"><div class="flex justify-between gap-2"><h3 class="font-black text-gray-900">${escapeHtml(item.name)}</h3><span class="text-xs font-black text-gray-500">${item.transactions} transactions</span></div><div class="grid grid-cols-3 gap-2 mt-4 text-xs"><div><p class="font-black text-gray-400 uppercase">Total</p><p class="font-black mt-1">${formatMoney(item.total)}</p></div><div><p class="font-black text-emerald-700 uppercase">Verified</p><p class="font-black text-emerald-700 mt-1">${formatMoney(item.verified)}</p></div><div><p class="font-black text-amber-700 uppercase">Pending</p><p class="font-black text-amber-700 mt-1">${formatMoney(item.pending)}</p></div></div></article>
+            `).join('') : `<p class="md:col-span-2 xl:col-span-3 py-10 text-center text-sm font-semibold text-gray-400">No waiter payment transactions yet.</p>`;
+        }
+
+        async function verifySelectedTransactions() {
+            const ids = [...document.querySelectorAll('.payment-verification-checkbox:checked')].map(input => Number(input.dataset.paymentId)).filter(Boolean);
+            if (!ids.length) { alert('Select at least one pending transaction.'); return; }
+            if (!confirm(`Verify ${ids.length} transaction${ids.length === 1 ? '' : 's'}? This will lock their verification status.`)) return;
+            const note = prompt('Verification note (optional):', '') || '';
+            try {
+                const results = await Promise.all(ids.map(id => GezhiAuth.authFetch(`/api/reports/transactions/${TENANT_ID}/${id}/verify`, { method: 'POST', body: JSON.stringify({ note }) })));
+                await loadPaymentTransactions();
+                alert(`${results.length} transaction${results.length === 1 ? '' : 's'} verified.`);
+            } catch (err) {
+                alert(`Some transactions could not be verified: ${err.message || 'request failed'}`);
+                await loadPaymentTransactions();
             }
         }
 
@@ -1954,6 +2034,7 @@
                 const summary = report?.summary || {};
                 const cashControl = report?.cash_control || {};
                 const paymentTotals = report?.payment_totals || totals.byPayment;
+                const paymentMethodTotals = report?.payment_method_totals || {};
                 const creatorTotals = report?.creator_totals || [];
                 const waiterTotals = report?.waiter_totals || [];
                 const processorTotals = report?.payment_processor_totals || [];
@@ -1970,6 +2051,7 @@
                                 <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-600">Cash ${formatMoney(paymentTotals.Cash || 0)}</span>
                                 <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-600">Card ${formatMoney(paymentTotals.Card || 0)}</span>
                                 <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-600">Bank ${formatMoney(paymentTotals.Bank || 0)}</span>
+                                ${Object.entries(paymentMethodTotals).map(([method, amount]) => `<span class="px-2 py-1 rounded-md bg-emerald-50 text-emerald-700">${escapeHtml(method)} ${formatMoney(amount)}</span>`).join('')}
                             </div>
                             <div class="mt-2 grid grid-cols-1 md:grid-cols-3 gap-x-3 gap-y-1 text-[10px] font-bold text-gray-500">
                                 <span>Waiters: ${escapeHtml(waiterTotals.length ? waiterTotals.map(item => `${item.name || 'Unassigned'} (${item.orders || 0})`).join(', ') : '—')}</span>
