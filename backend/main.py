@@ -1153,6 +1153,7 @@ def init_db():
             """
         )
         ensure_order_columns(connection)
+        ensure_payment_columns(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS pos_sessions (
@@ -1805,6 +1806,9 @@ def ensure_order_columns(connection: sqlite3.Connection):
         "notes": "TEXT NOT NULL DEFAULT ''",
         "metadata_json": "TEXT NOT NULL DEFAULT '{}'",
         "finalized_at": "TEXT NOT NULL DEFAULT ''",
+        "created_by_user_id": "TEXT NOT NULL DEFAULT ''",
+        "created_by_employee_id": "TEXT NOT NULL DEFAULT ''",
+        "created_by_role": "TEXT NOT NULL DEFAULT ''",
     }
     for column_name, definition in additions.items():
         if column_name not in columns:
@@ -1814,6 +1818,21 @@ def ensure_order_columns(connection: sqlite3.Connection):
     connection.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_uid ON orders (tenant_id, client_order_uid) WHERE client_order_uid != ''"
     )
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_session_ticket ON orders (tenant_id, session_id, session_ticket_number) WHERE session_id != '' AND session_ticket_number > 0"
+    )
+
+
+def ensure_payment_columns(connection: sqlite3.Connection):
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(order_payments)").fetchall()}
+    additions = {
+        "processed_by_user_id": "TEXT NOT NULL DEFAULT ''",
+        "processed_by_employee_id": "TEXT NOT NULL DEFAULT ''",
+        "processed_by_role": "TEXT NOT NULL DEFAULT ''",
+    }
+    for column_name, definition in additions.items():
+        if column_name not in columns:
+            connection.execute(f"ALTER TABLE order_payments ADD COLUMN {column_name} {definition}")
 
 
 def ensure_inventory_movement_columns(connection: sqlite3.Connection):
@@ -2457,6 +2476,9 @@ def row_to_order(row: sqlite3.Row) -> dict:
         "client_order_uid": row["client_order_uid"] if "client_order_uid" in row.keys() else "",
         "order_ref": row["order_ref"] if "order_ref" in row.keys() else "",
         "session_ticket_number": int(row["session_ticket_number"]) if "session_ticket_number" in row.keys() else 0,
+        "created_by_user_id": row["created_by_user_id"] if "created_by_user_id" in row.keys() else "",
+        "created_by_employee_id": row["created_by_employee_id"] if "created_by_employee_id" in row.keys() else "",
+        "created_by_role": row["created_by_role"] if "created_by_role" in row.keys() else "",
         "payment_method": row["payment_method"] if "payment_method" in row.keys() else "Cash",
         "guest_count": int(row["guest_count"]) if "guest_count" in row.keys() else 1,
         "order_discount": float(row["order_discount"]) if "order_discount" in row.keys() else 0,
@@ -2482,6 +2504,9 @@ def row_to_payment(row: sqlite3.Row) -> dict:
         "amount": float(row["amount"]),
         "reference": row["reference"],
         "status": row["status"],
+        "processed_by_user_id": row["processed_by_user_id"] if "processed_by_user_id" in row.keys() else "",
+        "processed_by_employee_id": row["processed_by_employee_id"] if "processed_by_employee_id" in row.keys() else "",
+        "processed_by_role": row["processed_by_role"] if "processed_by_role" in row.keys() else "",
         "metadata": json.loads(row["metadata_json"] or "{}"),
         "created_at": row["created_at"],
     }
@@ -2886,11 +2911,12 @@ def save_order(tenant_id: str, order_record: dict):
             INSERT INTO orders (
                 tenant_id, id, table_number, waiter_name, items_json, status,
                 session_id, client_order_uid, order_ref, session_ticket_number, payment_method,
+                created_by_user_id, created_by_employee_id, created_by_role,
                 guest_count, order_discount, service_charge_rate, vat_rate,
                 priority, kitchen_station, source, fulfillment_type, notes,
                 metadata_json, finalized_at, created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(tenant_id, id) DO UPDATE SET
                 table_number = excluded.table_number,
                 waiter_name = excluded.waiter_name,
@@ -2900,6 +2926,9 @@ def save_order(tenant_id: str, order_record: dict):
                 client_order_uid = excluded.client_order_uid,
                 order_ref = excluded.order_ref,
                 session_ticket_number = excluded.session_ticket_number,
+                created_by_user_id = excluded.created_by_user_id,
+                created_by_employee_id = excluded.created_by_employee_id,
+                created_by_role = excluded.created_by_role,
                 payment_method = excluded.payment_method,
                 guest_count = excluded.guest_count,
                 order_discount = excluded.order_discount,
@@ -2926,6 +2955,9 @@ def save_order(tenant_id: str, order_record: dict):
                 order_record.get("order_ref", ""),
                 int(order_record.get("session_ticket_number", 0) or 0),
                 order_record.get("payment_method", "Cash"),
+                order_record.get("created_by_user_id", ""),
+                order_record.get("created_by_employee_id", ""),
+                order_record.get("created_by_role", ""),
                 int(order_record.get("guest_count", 1) or 1),
                 float(order_record.get("order_discount", 0) or 0),
                 float(order_record.get("service_charge_rate", 0) or 0),
@@ -2985,7 +3017,7 @@ def list_order_payments(tenant_id: str, order_id: int) -> list[dict]:
     return [row_to_payment(row) for row in rows]
 
 
-def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate) -> dict:
+def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate, processed_by: dict | None = None) -> dict:
     order_record = get_stored_order(tenant_id, order_id)
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -2997,9 +3029,10 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
         row = connection.execute(
             """
             INSERT INTO order_payments (
-                tenant_id, order_id, method, amount, reference, status, metadata_json, created_at
+                tenant_id, order_id, method, amount, reference, status, metadata_json, created_at,
+                processed_by_user_id, processed_by_employee_id, processed_by_role
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING *
             """,
             (
@@ -3011,6 +3044,9 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
                 adapter_result["status"],
                 json.dumps(adapter_result["metadata"]),
                 timestamp,
+                str((processed_by or {}).get("id") or ""),
+                str((processed_by or {}).get("employee_id") or ""),
+                ",".join((processed_by or {}).get("roles") or []),
             ),
         ).fetchone()
     payment_record = row_to_payment(row)
@@ -6051,6 +6087,8 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
     item_totals: dict[str, dict[str, Any]] = {}
     category_totals: dict[str, float] = {}
     waiter_totals: dict[str, dict[str, Any]] = {}
+    creator_totals: dict[str, dict[str, Any]] = {}
+    payment_processor_totals: dict[str, dict[str, Any]] = {}
     status_counts = {status.value: 0 for status in OrderStatus}
 
     for order in orders:
@@ -6068,6 +6106,10 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
             payment_method = normalize_pos_payment_method(payment["method"])
             payment_totals[payment_method] = round(payment_totals.get(payment_method, 0) + amount, 2)
             payment_method_totals[payment["method"]] = round(payment_method_totals.get(payment["method"], 0) + amount, 2)
+            processor = payment.get("processed_by_user_id") or "Unattributed"
+            payment_processor_totals.setdefault(processor, {"user_id": processor, "employee_id": payment.get("processed_by_employee_id", ""), "role": payment.get("processed_by_role", ""), "payments": 0, "amount": 0.0})
+            payment_processor_totals[processor]["payments"] += 1
+            payment_processor_totals[processor]["amount"] = round(payment_processor_totals[processor]["amount"] + amount, 2)
         outstanding = max(0.0, round(order_total - paid_total, 2))
         if outstanding:
             payment_totals["Unrecorded"] = round(payment_totals["Unrecorded"] + outstanding, 2)
@@ -6076,6 +6118,10 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
         waiter_totals.setdefault(waiter_name, {"name": waiter_name, "orders": 0, "revenue": 0.0})
         waiter_totals[waiter_name]["orders"] += 1
         waiter_totals[waiter_name]["revenue"] = round(waiter_totals[waiter_name]["revenue"] + order_total, 2)
+        creator = order.get("created_by_user_id") or "Unattributed"
+        creator_totals.setdefault(creator, {"user_id": creator, "employee_id": order.get("created_by_employee_id", ""), "role": order.get("created_by_role", ""), "orders": 0, "revenue": 0.0})
+        creator_totals[creator]["orders"] += 1
+        creator_totals[creator]["revenue"] = round(creator_totals[creator]["revenue"] + order_total, 2)
 
         for item in order["items"]:
             name = item.get("name") or "Unnamed item"
@@ -6121,6 +6167,8 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
         "top_items": sorted(item_totals.values(), key=lambda item: item["revenue"], reverse=True)[:12],
         "category_totals": [{"category": key, "revenue": value} for key, value in sorted(category_totals.items())],
         "waiter_totals": sorted(waiter_totals.values(), key=lambda item: item["revenue"], reverse=True),
+        "creator_totals": sorted(creator_totals.values(), key=lambda item: item["revenue"], reverse=True),
+        "payment_processor_totals": sorted(payment_processor_totals.values(), key=lambda item: item["amount"], reverse=True),
     }
 
 
@@ -6140,6 +6188,8 @@ def build_pos_report(tenant_id: str) -> dict:
 
     item_totals: dict[str, dict] = {}
     hourly_sales: dict[str, dict] = {}
+    creator_totals: dict[str, dict] = {}
+    waiter_totals: dict[str, dict] = {}
     for order in counted_sales_orders:
         order_total = calculate_order_total(order)
         created_at = datetime.fromisoformat(order["created_at"])
@@ -6148,6 +6198,14 @@ def build_pos_report(tenant_id: str) -> dict:
             hourly_sales[hour_key] = {"hour": hour_key, "orders": 0, "revenue": 0}
         hourly_sales[hour_key]["orders"] += 1
         hourly_sales[hour_key]["revenue"] = round(hourly_sales[hour_key]["revenue"] + order_total, 2)
+        creator = order.get("created_by_user_id") or "Unattributed"
+        creator_totals.setdefault(creator, {"user_id": creator, "employee_id": order.get("created_by_employee_id", ""), "role": order.get("created_by_role", ""), "orders": 0, "revenue": 0.0})
+        creator_totals[creator]["orders"] += 1
+        creator_totals[creator]["revenue"] = round(creator_totals[creator]["revenue"] + order_total, 2)
+        waiter = order.get("waiter_name") or "Unassigned"
+        waiter_totals.setdefault(waiter, {"name": waiter, "orders": 0, "revenue": 0.0})
+        waiter_totals[waiter]["orders"] += 1
+        waiter_totals[waiter]["revenue"] = round(waiter_totals[waiter]["revenue"] + order_total, 2)
 
         for item in order["items"]:
             name = item["name"]
@@ -6170,6 +6228,8 @@ def build_pos_report(tenant_id: str) -> dict:
         "top_items": sorted(item_totals.values(), key=lambda item: item["revenue"], reverse=True)[:8],
         "hourly_sales": sorted(hourly_sales.values(), key=lambda item: item["hour"]),
         "recent_orders": list(reversed(orders[-10:])),
+        "creator_totals": sorted(creator_totals.values(), key=lambda item: item["revenue"], reverse=True),
+        "waiter_totals": sorted(waiter_totals.values(), key=lambda item: item["revenue"], reverse=True),
     }
 
 
@@ -7014,6 +7074,7 @@ async def get_order(tenant_id: str, order_id: int, authorization: str = Header(d
 async def create_order(tenant_id: str, order: OrderCreate, authorization: str = Header(default="")):
     # Self-order checkout is deliberately unauthenticated; every staff-created
     # ticket must be tied to the authenticated service worker.
+    current_user = None
     if order.source != "self_order":
         current_user = require_pos_service_user(tenant_id, authorization)
         if is_waiter_only_user(current_user):
@@ -7051,6 +7112,15 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
         validate_payment_method(str(payment.get("method", "")))
 
     order_record = order.model_dump()
+    if current_user:
+        current_roles = current_user.get("roles") or []
+        order_record["created_by_user_id"] = str(current_user.get("id") or "")
+        order_record["created_by_employee_id"] = str(current_user.get("employee_id") or "")
+        order_record["created_by_role"] = ",".join(current_roles)
+    else:
+        order_record["created_by_user_id"] = ""
+        order_record["created_by_employee_id"] = ""
+        order_record["created_by_role"] = "PUBLIC"
     if not order_record.get("session_ticket_number"):
         order_record["session_ticket_number"] = next_session_ticket_number(tenant_id, session["id"])
     order_record["waiter_name"] = first_name(order_record.get("waiter_name", ""))
@@ -7060,9 +7130,17 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
     order_record["created_at"] = datetime.now(timezone.utc).isoformat()
     order_record["updated_at"] = order_record["created_at"]
 
-    save_order(tenant_id, order_record)
+    for attempt in range(5):
+        try:
+            save_order(tenant_id, order_record)
+            break
+        except sqlite3.IntegrityError as exc:
+            if "session_ticket" not in str(exc) or attempt == 4:
+                raise
+            order_record["session_ticket_number"] = next_session_ticket_number(tenant_id, session["id"])
+            order_record["order_ref"] = f"{session['id']}-T{order_record['session_ticket_number']}"
     for payment_payload in order.payments:
-        add_order_payment(tenant_id, order.id, OrderPaymentCreate(**payment_payload))
+        add_order_payment(tenant_id, order.id, OrderPaymentCreate(**payment_payload), current_user)
     with get_db_connection() as connection:
         set_restaurant_table_state(
             connection,
@@ -7190,8 +7268,8 @@ async def update_order_item_status(
 
 @app.post("/api/orders/{tenant_id}/{order_id}/payments")
 async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate, authorization: str = Header(default="")):
-    require_pos_register_control(tenant_id, authorization)
-    return {"status": "success", "payment": add_order_payment(tenant_id, order_id, payment), **get_order_payment_summary(tenant_id, order_id)}
+    current_user = require_pos_register_control(tenant_id, authorization)
+    return {"status": "success", "payment": add_order_payment(tenant_id, order_id, payment, current_user), **get_order_payment_summary(tenant_id, order_id)}
 
 
 @app.get("/api/orders/{tenant_id}/{order_id}/payments")
