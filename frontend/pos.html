@@ -2314,36 +2314,51 @@
             renderCloseRegisterModal();
         }
 
-        async function openCashMovementPrompt() {
+        function openCashMovementPrompt() {
             if (!registerSession?.isOpen) return;
-            const rawAmount = prompt("Cash In/Out amount. Use a negative number for cash out.", "0");
-            if (rawAmount === null) return;
-            const amount = Number(rawAmount);
-            if (!Number.isFinite(amount) || amount === 0) {
-                alert("Enter a non-zero cash movement amount.");
+            const modal = document.getElementById('cash-movement-modal');
+            if (!modal) return;
+            document.getElementById('cash-movement-amount').value = '';
+            document.getElementById('cash-movement-note').value = '';
+            document.querySelector('input[name="cash-movement-type"][value="cash_in"]').checked = true;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.getElementById('cash-movement-amount').focus();
+        }
+
+        function closeCashMovementModal() {
+            const modal = document.getElementById('cash-movement-modal');
+            if (!modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        async function submitCashMovement(event) {
+            event?.preventDefault();
+            if (!registerSession?.isOpen) return;
+            const amount = Number(document.getElementById('cash-movement-amount')?.value || 0);
+            const movementType = document.querySelector('input[name="cash-movement-type"]:checked')?.value || 'cash_in';
+            const note = document.getElementById('cash-movement-note')?.value?.trim() || '';
+            if (!Number.isFinite(amount) || amount <= 0) {
+                alert('Enter a positive amount.');
                 return;
             }
-            const note = prompt("Reason / note", amount > 0 ? "Cash in" : "Cash out") || "";
             try {
                 const response = await fetch(`${API_BASE}/api/pos/${TENANT_ID}/cash-movements`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        session_id: registerSession.id,
-                        amount: Math.abs(amount),
-                        movement_type: amount >= 0 ? 'cash_in' : 'cash_out',
-                        note
-                    })
+                    body: JSON.stringify({ session_id: registerSession.id, amount, movement_type: movementType, note })
                 });
-                if (!response.ok) throw new Error("Cash movement failed");
+                if (!response.ok) throw new Error('Cash movement failed');
                 const payload = await response.json();
                 registerSession = normalizeServerSession(payload.session);
                 persistRegisterSession();
+                closeCashMovementModal();
                 await loadCashMovements();
                 renderRegisterDashboard();
                 renderCloseRegisterModal();
             } catch (err) {
-                alert("Cash movement could not be saved.");
+                alert('Cash movement could not be saved.');
             }
         }
 
