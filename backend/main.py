@@ -3080,8 +3080,21 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
         # A paid restaurant table becomes available; its kitchen ticket remains
         # available to the preparation display and session audit.
         if str(order_record.get("table_number", "")) and str(order_record.get("table_number")) != "Walk-in":
+            active_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value, OrderStatus.held.value}
+            remaining = next(
+                (
+                    candidate for candidate in list_stored_orders(tenant_id)
+                    if candidate.get("id") != order_id
+                    and str(candidate.get("table_number")) == str(order_record.get("table_number"))
+                    and candidate.get("status") in active_statuses
+                ),
+                None,
+            )
             with get_db_connection() as connection:
-                set_restaurant_table_state(connection, tenant_id, str(order_record["table_number"]), "available", 0, None)
+                if remaining:
+                    set_restaurant_table_state(connection, tenant_id, str(order_record["table_number"]), "occupied", remaining.get("guest_count", 1), remaining.get("id"))
+                else:
+                    set_restaurant_table_state(connection, tenant_id, str(order_record["table_number"]), "available", 0, None)
     return payment_record
 
 
