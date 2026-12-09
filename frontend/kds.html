@@ -398,7 +398,8 @@
                 return;
             }
 
-            const labelStr = (orderData.table_number === 99 || orderData.table_number === "Walk-in") ? "Walk-in Customer" : `Table #${orderData.table_number}`;
+            const tableLabel = (orderData.table_number === 99 || orderData.table_number === "Walk-in") ? "Walk-in Customer" : `Table #${orderData.table_number}`;
+            const labelStr = orderData.tab_label ? `${tableLabel} · ${orderData.tab_label}` : tableLabel;
             const orderItems = renderOrderItems(orderData);
             const createdAt = orderData.created_at || new Date().toISOString();
             const cardHtml = `

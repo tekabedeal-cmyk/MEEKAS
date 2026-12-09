@@ -157,6 +157,7 @@ class OrderCreate(BaseModel):
     source: str = "pos"
     fulfillment_type: str = "dine_in"
     notes: str = ""
+    tab_label: str = ""
     payments: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -173,6 +174,7 @@ class OrderUpdate(BaseModel):
     priority: str = "normal"
     kitchen_station: str = "Main Kitchen"
     notes: str = ""
+    tab_label: str = ""
 
 
 class PublicOrderItem(BaseModel):
@@ -2499,6 +2501,7 @@ def row_to_order(row: sqlite3.Row) -> dict:
         "source": row["source"] if "source" in row.keys() else "pos",
         "fulfillment_type": row["fulfillment_type"] if "fulfillment_type" in row.keys() else "dine_in",
         "notes": row["notes"] if "notes" in row.keys() else "",
+        "tab_label": metadata.get("tab_label", ""),
         "metadata": metadata,
         "finalized_at": row["finalized_at"] if "finalized_at" in row.keys() else "",
         "created_at": row["created_at"],
@@ -3093,6 +3096,7 @@ def build_payment_transaction_report(tenant_id: str, session_id: str = "") -> li
                 "order_ticket": order.get("session_ticket_number") or order_id,
                 "session_id": order.get("session_id", ""),
                 "table_number": order.get("table_number", ""),
+                "tab_label": order.get("tab_label") or order.get("metadata", {}).get("tab_label", ""),
                 "waiter_name": first_name(order.get("waiter_name") or "Unassigned"),
                 "order_status": order.get("status", ""),
             })
@@ -6369,6 +6373,7 @@ def kitchen_order_payload(order: dict) -> dict:
         "id": order["id"],
         "session_ticket_number": order.get("session_ticket_number", 0),
         "table_number": order.get("table_number", ""),
+        "tab_label": order.get("tab_label") or order.get("metadata", {}).get("tab_label", ""),
         "waiter_name": first_name(order.get("waiter_name", "")),
         "guest_count": order.get("guest_count", 0),
         "status": order.get("status", "queued"),
@@ -7235,6 +7240,9 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
         order_record["created_by_user_id"] = ""
         order_record["created_by_employee_id"] = ""
         order_record["created_by_role"] = "PUBLIC"
+    metadata = dict(order_record.get("metadata", {}))
+    metadata["tab_label"] = str(order_record.get("tab_label") or "").strip()[:80]
+    order_record["metadata"] = metadata
     if not order_record.get("session_ticket_number"):
         order_record["session_ticket_number"] = next_session_ticket_number(tenant_id, session["id"])
     order_record["waiter_name"] = first_name(order_record.get("waiter_name", ""))
@@ -7343,6 +7351,9 @@ async def update_order(
         "items": normalize_order_items([item.model_dump() for item in order_update.items]),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+    updated_metadata = dict(existing.get("metadata", {}))
+    updated_metadata["tab_label"] = str(order_update.tab_label or existing.get("tab_label") or "").strip()[:80]
+    updated["metadata"] = updated_metadata
     restore_inventory_for_order(tenant_id, existing)
     save_order(tenant_id, updated)
     consume_inventory_for_order(tenant_id, updated)
@@ -7436,6 +7447,28 @@ async def get_payment_methods(tenant_id: str):
 @app.get("/api/tables/{tenant_id}")
 async def get_tables(tenant_id: str):
     return {"tables": list_restaurant_tables(tenant_id)}
+
+
+@app.get("/api/tables/{tenant_id}/{table_id}/tabs")
+async def get_table_tabs(tenant_id: str, table_id: str, authorization: str = Header(default="")):
+    current_user = require_pos_service_user(tenant_id, authorization)
+    active_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value, OrderStatus.held.value}
+    waiter_names = service_worker_order_names(current_user) if is_waiter_only_user(current_user) else set()
+    tabs = []
+    for order in list_stored_orders(tenant_id):
+        if str(order.get("table_number")) != str(table_id) or order.get("status") not in active_statuses:
+            continue
+        if waiter_names and str(order.get("waiter_name") or "") not in waiter_names:
+            continue
+        tabs.append({
+            "order_id": order["id"],
+            "tab_label": order.get("tab_label") or f"Tab {order.get('session_ticket_number') or order['id']}",
+            "waiter_name": first_name(order.get("waiter_name") or "Unassigned"),
+            "status": order.get("status", ""),
+            "guest_count": order.get("guest_count", 1),
+            "created_at": order.get("created_at", ""),
+        })
+    return {"table_id": table_id, "tabs": sorted(tabs, key=lambda item: item["created_at"])}
 
 
 @app.put("/api/tables/{tenant_id}/{table_id}")

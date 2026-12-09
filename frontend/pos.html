@@ -395,6 +395,7 @@
                 <input id="guest-count-input" type="hidden" min="1" step="1" value="1">
                 
                 <!-- Ticket Row Listing Container -->
+                <div id="active-tab-label" class="hidden bg-slate-900 px-4 py-2 text-xs font-black text-white"></div>
                 <div id="cart-items-container" class="flex-1 bg-white overflow-y-auto divide-y divide-gray-100 select-none">
                     <p id="empty-cart-msg" class="text-sm text-gray-400 text-center py-12">Ticket is currently empty.</p>
                 </div>
@@ -749,6 +750,7 @@
         let syncInProgress = false;
         let kitchenSendState = 'ready';
         let activeOrderId = null;
+        let activeTabLabel = '';
         let activeKitchenStatus = '';
         let posStatusSocket = null;
         let posStatusReconnectTimer = null;
@@ -1277,7 +1279,30 @@
             }
             if (selector) selector.value = tableId;
             const table = floorTables.find(item => item.id === tableId);
-            const parkedOrderId = table?.current_order_id;
+            let parkedOrderId = null;
+            let selectedTabLabel = '';
+            try {
+                const response = await fetch(`${API_BASE}/api/tables/${TENANT_ID}/${encodeURIComponent(tableId)}/tabs`);
+                if (!response.ok) throw new Error('Table tabs could not be loaded.');
+                const tabs = (await response.json()).tabs || [];
+                if (tabs.length) {
+                    const menu = tabs.map((tab, index) => `${index + 1}. ${tab.tab_label} · ${tab.status}`).join('\n');
+                    const choice = window.prompt(`Table ${tableId} tabs:\n${menu}\n\nEnter a number to continue, or 0 to create a new tab.`, '1');
+                    if (choice === null) return;
+                    const selected = Number(choice);
+                    if (selected >= 1 && selected <= tabs.length) {
+                        parkedOrderId = tabs[selected - 1].order_id;
+                        selectedTabLabel = tabs[selected - 1].tab_label;
+                    } else {
+                        selectedTabLabel = window.prompt('Name this new tab:', `Guest ${tabs.length + 1}`)?.trim() || `Guest ${tabs.length + 1}`;
+                    }
+                } else {
+                    selectedTabLabel = window.prompt('Name this tab:', 'Guest 1')?.trim() || 'Guest 1';
+                }
+            } catch (err) {
+                alert(err.message || 'Table tabs could not be loaded.');
+                return;
+            }
             if (parkedOrderId) {
                 try {
                     const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${encodeURIComponent(parkedOrderId)}`);
@@ -1289,6 +1314,7 @@
                 }
             } else {
                 activeOrderId = null;
+                activeTabLabel = selectedTabLabel;
                 activeKitchenStatus = '';
                 cart = [];
                 selectedIndex = null;
@@ -1300,6 +1326,7 @@
 
         function loadParkedTableOrder(order) {
             activeOrderId = order.id;
+            activeTabLabel = order.tab_label || order.metadata?.tab_label || `Tab ${order.session_ticket_number || order.id}`;
             cart = (order.items || []).map(item => ({ ...item }));
             selectedIndex = null;
             document.getElementById('table-selector').value = order.table_number || 'Walk-in';
@@ -2996,6 +3023,9 @@
         function renderCart() {
             const container = document.getElementById('cart-items-container');
             const payBtn = document.getElementById('payment-trigger-btn');
+            const tabBadge = document.getElementById('active-tab-label');
+            tabBadge?.classList.toggle('hidden', !activeTabLabel);
+            if (tabBadge) tabBadge.textContent = activeTabLabel ? `${document.getElementById('table-selector')?.value || 'Table'} · ${activeTabLabel}` : '';
             
             if (cart.length === 0) {
                 container.innerHTML = `<div class="flex min-h-full flex-col items-center justify-center gap-4 px-6 py-12 text-center"><p id="empty-cart-msg" class="text-sm font-semibold text-gray-400">Ticket is currently empty.</p><button id="release-table-btn" type="button" onclick="releaseSelectedTable()" class="hidden rounded-xl border border-[#d9bf7b] bg-[#fff8e6] px-5 py-3 text-sm font-black text-[#76500a] hover:bg-[#f9edca]">Release table</button></div>`;
@@ -3145,6 +3175,7 @@
                 alert(`Invoice validated via [${selectedPaymentMethod}]. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`);
                 clearCart();
                 activeOrderId = null;
+                activeTabLabel = '';
                 setKitchenStatus('');
                 setKitchenSendState('ready');
                 switchScreen('cart');
@@ -3192,6 +3223,7 @@
                 kitchen_station: 'Main Kitchen',
                 source: 'pos',
                 fulfillment_type: 'dine_in',
+                tab_label: activeTabLabel || 'Guest 1',
                 payments: [],
                 items: cart.map(item => ({ ...item }))
             };
