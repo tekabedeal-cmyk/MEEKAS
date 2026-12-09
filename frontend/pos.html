@@ -319,11 +319,16 @@
         
         <!-- Menu Section (Left Side) with Categories & Thumbnails -->
         <div class="flex-1 p-6 overflow-y-auto flex flex-col gap-4">
-            <div class="flex items-center justify-between gap-3 shrink-0">
+            <div class="flex flex-wrap items-center gap-3 shrink-0">
                 <button type="button" onclick="showPosSection('tables')" class="border border-gray-200 bg-white hover:bg-slate-50 text-gray-700 px-4 py-2.5 rounded-lg text-sm font-black flex items-center gap-2">
                     <i data-lucide="layout-grid" class="w-4 h-4"></i>
                     Tables
                 </button>
+                <label class="relative flex-1 min-w-[12rem] max-w-xl">
+                    <span class="sr-only">Search menu</span>
+                    <i data-lucide="search" class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"></i>
+                    <input id="menu-search-input" type="search" oninput="renderProducts()" placeholder="Search menu..." class="w-full bg-white border border-gray-200 rounded-lg py-2.5 pl-9 pr-3 text-sm font-bold outline-none focus:border-geziTeal">
+                </label>
                 <button id="close-register-selling-btn" type="button" onclick="openCloseRegisterModal()" class="hidden bg-geziTeal hover:opacity-90 text-white px-4 py-2.5 rounded-lg text-sm font-black items-center gap-2">
                     <i data-lucide="lock-keyhole" class="w-4 h-4"></i>
                     Close Register
@@ -336,10 +341,6 @@
                     <div>
                         <h2 class="text-xs font-bold uppercase tracking-wider text-gray-400">Menu Categories</h2>
                     </div>
-                    <label class="block md:w-72">
-                        <span class="sr-only">Search menu</span>
-                        <input id="menu-search-input" type="search" oninput="renderProducts()" placeholder="Search menu..." class="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-geziTeal">
-                    </label>
                 </div>
                 <div id="category-bar" class="flex flex-wrap gap-2 max-h-24 overflow-y-auto pr-1 pb-2 select-none">
                 </div>
