@@ -929,6 +929,7 @@
             const visualMap = activeFloorPlan === 'Inside';
             grid.classList.toggle('visual-map', visualMap);
             grid.classList.toggle('floor-editor-active', floorEditing && isSystemAdmin());
+            document.getElementById('pos-floor-editor-toolbar')?.classList.toggle('hidden', !floorEditing || !isSystemAdmin());
             // Positions follow the supplied architectural reference: restaurant squares at left,
             // a central corridor, two communal tables, café rounds, and edge tables at right.
             const visualPositions = [
@@ -947,7 +948,6 @@
                 <span class="floor-zone-label" style="left:69%;top:5%">Café Area</span>
                 <span class="floor-service-block" style="left:4%;bottom:4%;width:29%;height:12%">Open Kitchen</span>
                 <span class="floor-service-block" style="left:37%;bottom:4%;width:58%;height:8%">Cashier · Cake Display · Barista · Washing Sink</span>
-                <span class="floor-service-block" style="left:44%;top:43%;width:7%;height:10%">Column</span>
             ` : '';
             grid.innerHTML = mapDecor + planTables.map((table, index) => {
                 const defaultX = Number.parseFloat(visualPositions[index % visualPositions.length][0]);
