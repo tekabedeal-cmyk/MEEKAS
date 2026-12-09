@@ -1704,6 +1704,64 @@ def init_db():
         seed_default_hr(connection, "tenant_001")
         seed_default_security(connection, "tenant_001")
         seed_default_restaurant_tables(connection, "tenant_001")
+        ensure_reference_floor_table_layout(connection, "tenant_001")
+
+
+def ensure_reference_floor_table_layout(connection: sqlite3.Connection, tenant_id: str):
+    """Keep the named Inside layout from the approved café floor plan in sync.
+
+    Geometry remains editable through the admin UI; this migration only fills the
+    named table positions and adds the requested B 6 position when absent.
+    """
+    names = {
+        "I-1": "R 3", "I-2": "R 2", "I-3": "R 1", "I-4": "I-4", "I-5": "R 5", "I-6": "R 6",
+        "I-7": "CO 1", "I-8": "CO 2", "I-9": "CO 3", "I-10": "B 2", "I-11": "B 1",
+        "I-12": "C 1", "I-13": "C 2", "I-14": "C 3", "I-15": "C 5", "I-16": "C 6", "I-17": "C 7",
+        "I-18": "C 9", "I-19": "C 10", "I-20": "C 11", "I-21": "C 13", "I-22": "C 14", "I-23": "C 15",
+        "I-24": "B 3", "I-25": "B 4", "I-26": "B 5", "I-27": "C 4", "I-28": "C 8", "I-29": "C 12", "I-30": "C 16",
+    }
+    for table_id, name in names.items():
+        connection.execute(
+            "UPDATE restaurant_tables SET name = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND zone = 'Inside'",
+            (name, datetime.now(timezone.utc).isoformat(), tenant_id, table_id),
+        )
+    layout_rows = connection.execute(
+        "SELECT id, metadata_json FROM restaurant_tables WHERE tenant_id = ? AND zone = 'Inside'",
+        (tenant_id,),
+    ).fetchall()
+    for row in layout_rows:
+        try:
+            metadata = json.loads(row["metadata_json"] or "{}")
+        except (TypeError, ValueError):
+            metadata = {}
+        layout = metadata.get("layout") if isinstance(metadata.get("layout"), dict) else None
+        if not layout:
+            continue
+        width = max(3, min(25, round(float(layout.get("width", 7)))))
+        height = max(3, min(45, round(float(layout.get("height", 7)))))
+        layout["width"] = width
+        layout["height"] = height
+        layout["x"] = max(0, min(100 - width, round(float(layout.get("x", 0)))))
+        layout["y"] = max(0, min(100 - height, round(float(layout.get("y", 0)))))
+        connection.execute(
+            "UPDATE restaurant_tables SET metadata_json = ?, updated_at = ? WHERE tenant_id = ? AND id = ?",
+            (json.dumps(metadata), datetime.now(timezone.utc).isoformat(), tenant_id, row["id"]),
+        )
+    existing = connection.execute(
+        "SELECT 1 FROM restaurant_tables WHERE tenant_id = ? AND id = ?",
+        (tenant_id, "B 6"),
+    ).fetchone()
+    if not existing:
+        timestamp = datetime.now(timezone.utc).isoformat()
+        connection.execute(
+            """
+            INSERT INTO restaurant_tables (
+                tenant_id, id, name, zone, status, seats, guest_count,
+                current_order_id, estimated_wait_minutes, metadata_json, created_at, updated_at
+            ) VALUES (?, ?, ?, 'Inside', 'available', 4, 0, NULL, 0, ?, ?, ?)
+            """,
+            (tenant_id, "B 6", "B 6", '{"layout":{"shape":"square","width":6,"height":10,"x":82,"y":10}}', timestamp, timestamp),
+        )
 
 
 def ensure_user_pin_columns(connection: sqlite3.Connection):
