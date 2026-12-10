@@ -503,7 +503,7 @@
 
                 <!-- Validation Trigger Footer -->
                 <div class="p-4 bg-white border-t border-gray-200 shrink-0">
-                    <button onclick="validatePaymentOrder()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-4 rounded-xl text-base tracking-wide uppercase shadow-md flex items-center justify-center gap-2">
+                    <button id="validate-payment-btn" onclick="validatePaymentOrder()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-4 rounded-xl text-base tracking-wide uppercase shadow-md flex items-center justify-center gap-2">
                         <i data-lucide="check-circle" class="w-5 h-5"></i> Validate & Invoice
                     </button>
                 </div>
@@ -744,7 +744,8 @@
         let selectedIndex = null; 
         let numpadMode = 'qty'; // System states: 'qty', 'disc', 'price'
         let selectedPaymentMethod = 'Cash';
-        let paymentMethods = ['Cash', 'CBE Birr', 'Telebirr', 'Visa', 'Mastercard'];
+        let paymentMethods = ['Cash', 'CBE', 'CBE Birr', 'Abyssinia Bank', 'Other Bank', 'Telebirr', 'Visa', 'Mastercard'];
+        let paymentProcessing = false;
         let posReport = { summary: {}, recent_orders: [] };
         let paymentTransactions = [];
         let allOrders = [];
@@ -3282,6 +3283,7 @@
         }
 
         async function validatePaymentOrder() {
+            if (paymentProcessing) return;
             let due = getCartTotal();
             let inputAmount = parseFloat(document.getElementById('cash-tendered-input').value) || 0;
             
@@ -3290,12 +3292,16 @@
                 return;
             }
 
+            paymentProcessing = true;
+            const paymentButton = document.getElementById('validate-payment-btn');
+            if (paymentButton) { paymentButton.disabled = true; paymentButton.classList.add('opacity-60', 'cursor-wait'); paymentButton.querySelector('i')?.setAttribute('data-lucide', 'loader-circle'); paymentButton.lastChild.textContent = ' Processing…'; lucide.createIcons(); }
             try {
                 if (!activeOrderId) await sendOrderToKitchen();
                 if (!activeOrderId) throw new Error('Order could not be saved before payment.');
+                const paymentReference = `payment-${TENANT_ID}-${activeOrderId}-${makeClientUid()}`;
                 const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${encodeURIComponent(activeOrderId)}/payments`, {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ method: selectedPaymentMethod, amount: due, reference: makeClientUid() })
+                    body: JSON.stringify({ method: selectedPaymentMethod, amount: due, reference: paymentReference })
                 });
                 if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Payment failed.');
                 alert(`Invoice validated via [${selectedPaymentMethod}]. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`);
@@ -3307,6 +3313,10 @@
                 switchScreen('cart');
                 await loadTables();
             } catch (err) { alert(err.message || 'Payment could not be validated.'); }
+            finally {
+                paymentProcessing = false;
+                if (paymentButton) { paymentButton.disabled = false; paymentButton.classList.remove('opacity-60', 'cursor-wait'); paymentButton.querySelector('i')?.setAttribute('data-lucide', 'check-circle'); paymentButton.lastChild.textContent = ' Validate & Invoice'; lucide.createIcons(); }
+            }
         }
 
         async function sendOrderToKitchen() {

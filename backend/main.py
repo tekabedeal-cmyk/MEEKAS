@@ -3061,6 +3061,16 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
         raise HTTPException(status_code=404, detail="Order not found")
     require_order_session_active(tenant_id, order_record)
     method = validate_payment_method(payment.method)
+    # Payment references are idempotency keys. Browser retries and double taps
+    # must never create a second financial transaction.
+    if payment.reference:
+        with get_db_connection() as connection:
+            existing = connection.execute(
+                "SELECT * FROM order_payments WHERE tenant_id = ? AND order_id = ? AND reference = ? LIMIT 1",
+                (tenant_id, order_id, payment.reference),
+            ).fetchone()
+        if existing is not None:
+            return row_to_payment(existing)
     adapter_result = PAYMENT_ADAPTERS[method].authorize(payment.amount, payment.reference, payment.metadata)
     timestamp = datetime.now(timezone.utc).isoformat()
     with get_db_connection() as connection:
