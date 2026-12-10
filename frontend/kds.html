@@ -14,6 +14,9 @@
         .border-geziTeal { border-color: #9a6b06; }
         [data-order-card] { min-width: 0; overflow: hidden; }
         [data-order-card] [data-order-items] { max-height: 8.5rem; overflow-y: auto; }
+        .kds-lane { align-content: start; grid-auto-rows: minmax(190px, max-content); }
+        @media (max-width: 1100px) { .kds-lane { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        @media (max-width: 680px) { .kds-lane { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
         .kitchen-note { animation: kitchen-note-pulse 1s ease-in-out infinite; }
         @keyframes kitchen-note-pulse { 50% { background-color: #fef3c7; color: #92400e; } }
     </style>
@@ -62,18 +65,18 @@
         <main class="flex-1 p-4 overflow-hidden">
 
             <div id="screen-queued" class="h-full flex flex-col">
-                <div id="lane-queued" class="h-full grid grid-cols-5 auto-rows-[minmax(190px,auto)] content-start gap-3 overflow-y-auto"></div>
+                <div id="lane-queued" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
             </div>
 
             <div id="screen-preparing" class="h-full hidden flex flex-col">
-                <div id="lane-preparing" class="h-full grid grid-cols-5 auto-rows-[minmax(190px,auto)] content-start gap-3 overflow-y-auto"></div>
+                <div id="lane-preparing" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
             </div>
 
             <div id="screen-ready" class="h-full hidden flex flex-col">
-                <div id="lane-ready" class="h-full grid grid-cols-5 auto-rows-[minmax(190px,auto)] content-start gap-3 overflow-y-auto"></div>
+                <div id="lane-ready" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
             </div>
             <div id="screen-completed" class="h-full hidden flex flex-col">
-                <div id="lane-completed" class="h-full grid grid-cols-5 auto-rows-[minmax(190px,auto)] content-start gap-3 overflow-y-auto"></div>
+                <div id="lane-completed" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
             </div>
 
         </main>
@@ -374,7 +377,7 @@
                     completed: 'No completed tickets'
                 };
                 lane.insertAdjacentHTML('beforeend', `
-                    <div data-empty-state class="col-span-5 h-40 border border-dashed border-gray-200 rounded-xl bg-white/70 flex items-center justify-center text-sm font-semibold text-gray-400">
+                    <div data-empty-state class="col-span-full h-40 border border-dashed border-gray-200 rounded-xl bg-white/70 flex items-center justify-center text-sm font-semibold text-gray-400">
                         ${labels[state]}
                     </div>
                 `);
@@ -444,7 +447,7 @@
             const orderItems = renderOrderItems(orderData);
             const createdAt = orderData.created_at || new Date().toISOString();
             const cardHtml = `
-                <div id="order-${escapeHtml(orderData.id)}" data-order-card data-state="queued" data-created-at="${escapeHtml(createdAt)}" data-order='${escapeHtml(JSON.stringify(orderData))}' onclick="handleTicketCardClick(event, '${escapeHtml(orderData.id)}')" class="bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-3 border border-gray-200/80 h-full min-h-0 relative transition-all duration-300 cursor-pointer">
+                <div id="order-${escapeHtml(orderData.id)}" data-order-card data-state="queued" data-created-at="${escapeHtml(createdAt)}" data-order='${escapeHtml(JSON.stringify(orderData))}' onclick="handleTicketCardClick(event, '${escapeHtml(orderData.id)}')" class="bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-3 border border-gray-200/80 min-h-[190px] relative transition-all duration-300 cursor-pointer">
                     <div class="flex justify-between items-start mb-1 pr-5">
                         <div>
                             <span class="font-bold text-base text-gray-800">${escapeHtml(labelStr)}</span>
@@ -497,7 +500,7 @@
                 card.dataset.state = "queued";
                 tagSpan.className = "text-xs font-mono bg-amber-50 text-amber-700 px-2 py-1 rounded font-bold";
                 tagSpan.innerText = "Order";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-3 border border-gray-200/80 h-full min-h-0 relative transition-all duration-300 cursor-pointer";
+                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-3 border border-gray-200/80 min-h-[190px] relative transition-all duration-300 cursor-pointer";
 
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-0 pointer-events-none";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'queued')`);
@@ -510,7 +513,7 @@
                 card.dataset.state = "preparing";
                 tagSpan.className = "text-xs font-mono bg-violet-50 text-violet-700 px-2 py-1 rounded font-bold";
                 tagSpan.innerText = "Preparing";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-teal-600 p-3 border border-gray-200/80 h-full min-h-0 relative transition-all duration-300 cursor-pointer";
+                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-teal-600 p-3 border border-gray-200/80 min-h-[190px] relative transition-all duration-300 cursor-pointer";
 
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'queued')`);
@@ -523,7 +526,7 @@
                 card.dataset.state = "ready";
                 tagSpan.className = "text-xs font-mono bg-emerald-50 text-emerald-700 px-2 py-1 rounded font-bold";
                 tagSpan.innerText = "Ready";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-emerald-500 p-3 border border-gray-200/80 h-full min-h-0 relative opacity-90 transition-all duration-300 cursor-pointer";
+                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-emerald-500 p-3 border border-gray-200/80 min-h-[190px] relative opacity-90 transition-all duration-300 cursor-pointer";
 
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'preparing')`);
@@ -536,7 +539,7 @@
                 card.dataset.state = "completed";
                 tagSpan.className = "text-xs font-mono bg-slate-100 text-slate-700 px-2 py-1 rounded font-bold";
                 tagSpan.innerText = "Completed";
-                card.className = "bg-slate-50 rounded-xl shadow-sm border-l-4 border-slate-500 p-3 border border-slate-200 h-full min-h-0 relative opacity-90 transition-all duration-300 cursor-pointer";
+                card.className = "bg-slate-50 rounded-xl shadow-sm border-l-4 border-slate-500 p-3 border border-slate-200 min-h-[190px] relative opacity-90 transition-all duration-300 cursor-pointer";
 
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'ready')`);
