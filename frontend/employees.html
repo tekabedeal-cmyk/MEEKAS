@@ -688,7 +688,8 @@
                     <span class="text-xs font-black px-2 py-1 rounded-md bg-geziTeal-soft text-geziTeal">${escapeHtml(user.access_scope || 'SELF')}</span>
                     <span class="text-xs font-black px-2 py-1 rounded-md ${user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${user.is_active ? 'Active' : 'Inactive'}</span>
                     <div class="flex items-center justify-end gap-1">
-                        <button type="button" onclick="resetUserPin('${escapeHtml(user.id)}')" class="mini-button" title="Reset PIN"><i data-lucide="key-round" class="w-4 h-4"></i></button>
+                        <button type="button" onclick="viewUserPin('${escapeHtml(user.id)}')" class="mini-button" title="View current PIN"><i data-lucide="key-round" class="w-4 h-4"></i></button>
+                        <button type="button" onclick="resetUserPin('${escapeHtml(user.id)}')" class="mini-button" title="Regenerate PIN"><i data-lucide="refresh-cw" class="w-4 h-4"></i><span class="sr-only">Regenerate PIN</span></button>
                         <button type="button" onclick="deactivateUser('${escapeHtml(user.id)}')" class="mini-button" title="Deactivate user"><i data-lucide="user-x" class="w-4 h-4"></i></button>
                     </div>
                 </div>
@@ -1005,6 +1006,7 @@
         }
 
         async function resetUserPin(userId) {
+            if (!confirm("Generate a new PIN? The current PIN will stop working immediately.")) return;
             setSyncStatus("Generating new PIN...");
             try {
                 const result = await apiFetch(`/api/users/${TENANT_ID}/${encodeURIComponent(userId)}/reset-pin`, { method: 'POST', body: JSON.stringify({}) });
@@ -1014,6 +1016,18 @@
             } catch (err) {
                 console.error("PIN reset failed:", err);
                 setSyncStatus("Reset failed", true);
+            }
+        }
+
+        async function viewUserPin(userId) {
+            setSyncStatus("Loading current PIN...");
+            try {
+                const result = await apiFetch(`/api/users/${TENANT_ID}/${encodeURIComponent(userId)}/pin`);
+                alert(`Current PIN: ${result.pin}`);
+                setSyncStatus("PIN viewed");
+            } catch (err) {
+                console.error("PIN view failed:", err);
+                setSyncStatus(err.message || "PIN view failed", true);
             }
         }
 

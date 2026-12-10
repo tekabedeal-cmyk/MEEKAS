@@ -824,9 +824,12 @@
             await loadTables();
             loadPaymentMethods();
             await initializeRegisterState();
-            if (isCashierOnly()) {
+            if (isCashierOnly() || isWaiterOnly()) {
                 document.getElementById('register-financial-summary')?.classList.add('hidden');
-                document.getElementById('cashier-waiter-collection')?.classList.remove('hidden');
+                if (isCashierOnly()) document.getElementById('cashier-waiter-collection')?.classList.remove('hidden');
+                else document.getElementById('cashier-waiter-collection')?.classList.add('hidden');
+            }
+            if (isCashierOnly()) {
                 await loadCashierWaiterCollection();
                 window.clearInterval(cashierWaiterCollectionTimer);
                 cashierWaiterCollectionTimer = window.setInterval(loadCashierWaiterCollection, 15000);
@@ -1326,50 +1329,17 @@
                 return;
             }
             if (selector) selector.value = tableId;
-            const table = floorTables.find(item => item.id === tableId);
-            let parkedOrderId = null;
-            let selectedTabLabel = '';
-            try {
-                const response = await fetch(`${API_BASE}/api/tables/${TENANT_ID}/${encodeURIComponent(tableId)}/tabs`);
-                if (!response.ok) throw new Error('Table tabs could not be loaded.');
-                const tabs = (await response.json()).tabs || [];
-                if (tabs.length) {
-                    const menu = tabs.map((tab, index) => `${index + 1}. ${tab.tab_label} · ${tab.status}`).join('\n');
-                    const choice = window.prompt(`Table ${tableId} tabs:\n${menu}\n\nEnter a number to continue, or 0 to create a new tab.`, '1');
-                    if (choice === null) return;
-                    const selected = Number(choice);
-                    if (selected >= 1 && selected <= tabs.length) {
-                        parkedOrderId = tabs[selected - 1].order_id;
-                        selectedTabLabel = tabs[selected - 1].tab_label;
-                    } else {
-                        selectedTabLabel = window.prompt('Name this new tab:', `Guest ${tabs.length + 1}`)?.trim() || `Guest ${tabs.length + 1}`;
-                    }
-                } else {
-                    selectedTabLabel = window.prompt('Name this tab:', 'Guest 1')?.trim() || 'Guest 1';
-                }
-            } catch (err) {
-                alert(err.message || 'Table tabs could not be loaded.');
-                return;
-            }
-            if (parkedOrderId) {
-                try {
-                    const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${encodeURIComponent(parkedOrderId)}`);
-                    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Parked order could not be opened.');
-                    loadParkedTableOrder(await response.json());
-                } catch (err) {
-                    alert(err.message || 'Parked order could not be opened.');
-                    return;
-                }
-            } else {
-                activeOrderId = null;
-                activePaymentReference = '';
-                activeTabLabel = selectedTabLabel;
-                activeKitchenStatus = '';
-                cart = [];
-                selectedIndex = null;
-                setKitchenSendState('ready');
-                renderCart();
-            }
+            // One table has one ticket for now. Table tabs and bill splitting
+            // are intentionally disabled until the shared-table workflow is
+            // redesigned and tested separately.
+            activeOrderId = null;
+            activePaymentReference = '';
+            activeTabLabel = '';
+            activeKitchenStatus = '';
+            cart = [];
+            selectedIndex = null;
+            setKitchenSendState('ready');
+            renderCart();
             goToSelling();
         }
 
@@ -1600,6 +1570,10 @@
         }
 
         function showPosSection(sectionId) {
+            const restrictedForService = new Set(['orders', 'products', 'reporting', 'configuration', 'table-management']);
+            if ((isWaiterOnly() || isCashierOnly()) && restrictedForService.has(sectionId)) {
+                sectionId = 'dashboard';
+            }
             document.getElementById('selling-workspace').classList.add('hidden');
             document.getElementById('pos-dashboard').classList.remove('hidden');
             document.getElementById('pos-main-nav').classList.remove('hidden');
@@ -3384,7 +3358,7 @@
                 kitchen_station: 'Main Kitchen',
                 source: 'pos',
                 fulfillment_type: 'dine_in',
-                tab_label: activeTabLabel || 'Guest 1',
+                tab_label: '',
                 payments: [],
                 items: cart.map(item => ({ ...item }))
             };

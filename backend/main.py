@@ -1509,6 +1509,7 @@ def init_db():
                 password_hash TEXT NOT NULL,
                 pin_hash TEXT NOT NULL DEFAULT '',
                 pin_lookup TEXT NOT NULL DEFAULT '',
+                pin_ciphertext TEXT NOT NULL DEFAULT '',
                 pin_created_at TEXT NOT NULL DEFAULT '',
                 pin_failed_attempts INTEGER NOT NULL DEFAULT 0,
                 pin_locked_until TEXT NOT NULL DEFAULT '',
@@ -1839,6 +1840,7 @@ def ensure_user_pin_columns(connection: sqlite3.Connection):
     additions = {
         "pin_hash": "TEXT NOT NULL DEFAULT ''",
         "pin_lookup": "TEXT NOT NULL DEFAULT ''",
+        "pin_ciphertext": "TEXT NOT NULL DEFAULT ''",
         "pin_created_at": "TEXT NOT NULL DEFAULT ''",
         "pin_failed_attempts": "INTEGER NOT NULL DEFAULT 0",
         "pin_locked_until": "TEXT NOT NULL DEFAULT ''",
@@ -2225,6 +2227,37 @@ def pin_lookup(pin: str) -> str:
     return hmac.new(AUTH_SECRET.encode("utf-8"), pin.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def encrypt_pin(pin: str) -> str:
+    """Encrypt a PIN for admin reveal without storing it in plaintext."""
+    nonce = secrets.token_bytes(16)
+    data = pin.encode("utf-8")
+    stream = b""
+    counter = 0
+    while len(stream) < len(data):
+        stream += hashlib.sha256(AUTH_SECRET.encode("utf-8") + nonce + counter.to_bytes(4, "big")).digest()
+        counter += 1
+    ciphertext = bytes(value ^ stream[index] for index, value in enumerate(data))
+    tag = hmac.new(AUTH_SECRET.encode("utf-8"), nonce + ciphertext, hashlib.sha256).digest()[:16]
+    return base64.urlsafe_b64encode(nonce + ciphertext + tag).decode("ascii")
+
+
+def decrypt_pin(value: str) -> str | None:
+    try:
+        raw = base64.urlsafe_b64decode(value.encode("ascii"))
+        nonce, ciphertext, tag = raw[:16], raw[16:-16], raw[-16:]
+        expected = hmac.new(AUTH_SECRET.encode("utf-8"), nonce + ciphertext, hashlib.sha256).digest()[:16]
+        if not hmac.compare_digest(tag, expected):
+            return None
+        stream = b""
+        counter = 0
+        while len(stream) < len(ciphertext):
+            stream += hashlib.sha256(AUTH_SECRET.encode("utf-8") + nonce + counter.to_bytes(4, "big")).digest()
+            counter += 1
+        return bytes(value ^ stream[index] for index, value in enumerate(ciphertext)).decode("utf-8")
+    except (ValueError, TypeError, UnicodeDecodeError):
+        return None
+
+
 def generate_unique_pin(connection: sqlite3.Connection, tenant_id: str) -> str:
     excluded = set(MASTER_PIN_VALUES)
     for _ in range(10000):
@@ -2345,16 +2378,17 @@ def seed_default_security(connection: sqlite3.Connection, tenant_id: str):
         connection.execute(
             """
             INSERT INTO users (
-                tenant_id, id, username, email, password_hash, pin_hash, pin_lookup, pin_created_at, employee_id,
+                tenant_id, id, username, email, password_hash, pin_hash, pin_lookup, pin_ciphertext, pin_created_at, employee_id,
                 is_active, created_at, updated_at
             )
-            VALUES (?, 'admin', 'admin', ?, '', ?, ?, ?, ?, 1, ?, ?)
+            VALUES (?, 'admin', 'admin', ?, '', ?, ?, ?, ?, ?, 1, ?, ?)
             """,
             (
                 tenant_id,
                 default_admin_email,
                 hash_password(initial_pin),
                 pin_lookup(initial_pin),
+                encrypt_pin(initial_pin),
                 timestamp,
                 admin_employee_id,
                 timestamp,
@@ -2368,6 +2402,7 @@ def seed_default_security(connection: sqlite3.Connection, tenant_id: str):
             updates.update({
                 "pin_hash": hash_password(initial_pin),
                 "pin_lookup": pin_lookup(initial_pin),
+                "pin_ciphertext": encrypt_pin(initial_pin),
                 "pin_created_at": timestamp,
             })
         assignments = ", ".join(f"{key} = ?" for key in updates)
@@ -5595,10 +5630,10 @@ def create_user_record(tenant_id: str, user: UserCreate, actor_user_id: str = ""
             connection.execute(
                 """
                 INSERT INTO users (
-                    tenant_id, id, username, email, password_hash, pin_hash, pin_lookup, pin_created_at, employee_id,
+                    tenant_id, id, username, email, password_hash, pin_hash, pin_lookup, pin_ciphertext, pin_created_at, employee_id,
                     is_active, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     tenant_id,
@@ -5607,6 +5642,7 @@ def create_user_record(tenant_id: str, user: UserCreate, actor_user_id: str = ""
                     payload["email"],
                     hash_password(issued_pin),
                     pin_lookup(issued_pin),
+                    encrypt_pin(issued_pin),
                     timestamp,
                     payload["employee_id"],
                     1 if payload["is_active"] else 0,
@@ -5663,11 +5699,11 @@ def reset_user_pin(tenant_id: str, user_id: str, requested_pin: str | None = Non
         connection.execute(
             """
             UPDATE users
-            SET pin_hash = ?, pin_lookup = ?, pin_created_at = ?, pin_failed_attempts = 0,
+            SET pin_hash = ?, pin_lookup = ?, pin_ciphertext = ?, pin_created_at = ?, pin_failed_attempts = 0,
                 pin_locked_until = '', updated_at = ?
             WHERE tenant_id = ? AND id = ?
             """,
-            (hash_password(pin), pin_lookup(pin), timestamp, timestamp, tenant_id, user_id),
+            (hash_password(pin), pin_lookup(pin), encrypt_pin(pin), timestamp, timestamp, tenant_id, user_id),
         )
         log_audit(connection, tenant_id, actor_user_id, "Reset PIN", "users", user_id)
     reset = get_user(tenant_id, user_id)
@@ -6610,6 +6646,20 @@ async def reset_pin(tenant_id: str, user_id: str, payload: PinReset, authorizati
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     return {"status": "success", "user": user}
+
+
+@app.get("/api/users/{tenant_id}/{user_id}/pin")
+async def view_user_pin(tenant_id: str, user_id: str, authorization: str = Header(default="")):
+    actor = require_system_admin_user(tenant_id, authorization)["id"]
+    with get_db_connection() as connection:
+        row = get_user_row(connection, tenant_id, user_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        pin = decrypt_pin(row["pin_ciphertext"] if "pin_ciphertext" in row.keys() else "")
+        if not pin:
+            raise HTTPException(status_code=409, detail="This account predates secure PIN viewing. Regenerate the PIN once to enable viewing.")
+        log_audit(connection, tenant_id, actor, "View PIN", "users", user_id)
+    return {"status": "success", "pin": pin}
 
 
 @app.post("/api/users/{tenant_id}/{user_id}/deactivate")
