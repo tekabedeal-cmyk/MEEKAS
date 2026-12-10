@@ -1655,6 +1655,24 @@ def init_db():
         )
         connection.execute(
             """
+            CREATE TABLE IF NOT EXISTS kitchen_print_jobs (
+                tenant_id TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL,
+                station TEXT NOT NULL DEFAULT 'Main Kitchen',
+                idempotency_key TEXT NOT NULL,
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'queued',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE (tenant_id, idempotency_key)
+            )
+            """
+        )
+        connection.execute(
+            """
             CREATE TABLE IF NOT EXISTS restaurant_tables (
                 tenant_id TEXT NOT NULL,
                 id TEXT NOT NULL,
@@ -1711,6 +1729,7 @@ def init_db():
         )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_lookup ON orders (tenant_id, status, table_number, created_at)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_order_payments_order ON order_payments (tenant_id, order_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_kitchen_print_jobs_status ON kitchen_print_jobs (tenant_id, status, created_at)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_restaurant_tables_status ON restaurant_tables (tenant_id, status)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_reservations_time ON restaurant_reservations (tenant_id, reservation_time, status)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_notifications_status ON notifications (tenant_id, status, created_at)")
@@ -3053,6 +3072,27 @@ def list_order_payments(tenant_id: str, order_id: int) -> list[dict]:
             (tenant_id, order_id),
         ).fetchall()
     return [row_to_payment(row) for row in rows]
+
+
+def enqueue_kitchen_print_jobs(tenant_id: str, order_record: dict) -> list[dict]:
+    """Queue printer-routed items without removing them from the KDS flow."""
+    routed = [item for item in order_record.get("items", []) if item.get("routing") == "printer+kds"]
+    if not routed:
+        return []
+    station = order_record.get("kitchen_station") or "Main Kitchen"
+    key = f"{order_record['id']}:{order_record.get('updated_at', '')}:{station}"
+    timestamp = datetime.now(timezone.utc).isoformat()
+    payload = {"order_id": order_record["id"], "ticket": order_record.get("session_ticket_number"), "table": order_record.get("table_number"), "station": station, "items": routed}
+    with get_db_connection() as connection:
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO kitchen_print_jobs (tenant_id, order_id, station, idempotency_key, payload_json, status, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)
+            """,
+            (tenant_id, order_record["id"], station, key, json.dumps(payload), timestamp, timestamp),
+        )
+        rows = connection.execute("SELECT * FROM kitchen_print_jobs WHERE tenant_id = ? AND order_id = ? ORDER BY id ASC", (tenant_id, order_record["id"])).fetchall()
+    return [{"id": row["id"], "order_id": row["order_id"], "station": row["station"], "status": row["status"], "attempts": row["attempts"], "last_error": row["last_error"], "created_at": row["created_at"], "updated_at": row["updated_at"]} for row in rows]
 
 
 def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate, processed_by: dict | None = None) -> dict:
@@ -7380,6 +7420,7 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
                 raise
             order_record["session_ticket_number"] = next_session_ticket_number(tenant_id, session["id"])
             order_record["order_ref"] = f"{session['id']}-T{order_record['session_ticket_number']}"
+    enqueue_kitchen_print_jobs(tenant_id, order_record)
     for payment_payload in order.payments:
         add_order_payment(tenant_id, order.id, OrderPaymentCreate(**payment_payload), current_user)
     with get_db_connection() as connection:
@@ -7476,6 +7517,7 @@ async def update_order(
     restore_inventory_for_order(tenant_id, existing)
     save_order(tenant_id, updated)
     consume_inventory_for_order(tenant_id, updated)
+    enqueue_kitchen_print_jobs(tenant_id, updated)
     record_pos_sync_event(tenant_id, f"update-{order_id}-{updated['updated_at']}", "orders", updated, SyncStatus.synced, str(order_id))
     await broadcast_order_event(tenant_id, {"event": "ORDER_UPDATED", "data": kitchen_order_payload(updated)})
     return {"status": "success", "order": updated}
@@ -7646,6 +7688,17 @@ async def post_notification(tenant_id: str, notification: NotificationCreate):
 async def get_kitchen_stations(tenant_id: str, authorization: str = Header(default="")):
     require_kitchen_user(tenant_id, authorization)
     return {"stations": KITCHEN_STATIONS}
+
+
+@app.get("/api/kds/{tenant_id}/print-jobs")
+async def get_kitchen_print_jobs(tenant_id: str, status: str = Query(default=""), authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
+    with get_db_connection() as connection:
+        if status:
+            rows = connection.execute("SELECT * FROM kitchen_print_jobs WHERE tenant_id = ? AND status = ? ORDER BY created_at ASC", (tenant_id, status)).fetchall()
+        else:
+            rows = connection.execute("SELECT * FROM kitchen_print_jobs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200", (tenant_id,)).fetchall()
+    return {"jobs": [{"id": row["id"], "order_id": row["order_id"], "station": row["station"], "status": row["status"], "attempts": row["attempts"], "last_error": row["last_error"], "created_at": row["created_at"], "updated_at": row["updated_at"]} for row in rows]}
 
 
 @app.get("/api/kds/{tenant_id}/performance")
