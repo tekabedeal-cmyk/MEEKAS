@@ -227,6 +227,19 @@ class PaymentVerificationRequest(BaseModel):
     note: str = ""
 
 
+class KitchenPrinterCreate(BaseModel):
+    name: str
+    station: str = "Main Kitchen"
+    host: str = ""
+    port: int = Field(default=9100, ge=1, le=65535)
+    categories: list[str] = Field(default_factory=list)
+    is_active: bool = True
+
+
+class KitchenPrinterUpdate(KitchenPrinterCreate):
+    pass
+
+
 class OrderActionRequest(BaseModel):
     reason: str = ""
     authorized_by: str = ""
@@ -1668,6 +1681,23 @@ def init_db():
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 UNIQUE (tenant_id, idempotency_key)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kitchen_printers (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                station TEXT NOT NULL DEFAULT 'Main Kitchen',
+                host TEXT NOT NULL DEFAULT '',
+                port INTEGER NOT NULL DEFAULT 9100,
+                categories_json TEXT NOT NULL DEFAULT '[]',
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
             )
             """
         )
@@ -7699,6 +7729,35 @@ async def get_kitchen_print_jobs(tenant_id: str, status: str = Query(default="")
         else:
             rows = connection.execute("SELECT * FROM kitchen_print_jobs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200", (tenant_id,)).fetchall()
     return {"jobs": [{"id": row["id"], "order_id": row["order_id"], "station": row["station"], "status": row["status"], "attempts": row["attempts"], "last_error": row["last_error"], "created_at": row["created_at"], "updated_at": row["updated_at"]} for row in rows]}
+
+
+@app.get("/api/kds/{tenant_id}/printers")
+async def get_kitchen_printers(tenant_id: str, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
+    with get_db_connection() as connection:
+        rows = connection.execute("SELECT * FROM kitchen_printers WHERE tenant_id = ? ORDER BY name", (tenant_id,)).fetchall()
+    return {"printers": [{"id": row["id"], "name": row["name"], "station": row["station"], "host": row["host"], "port": row["port"], "categories": safe_json_list(row["categories_json"]), "is_active": bool(row["is_active"]), "created_at": row["created_at"], "updated_at": row["updated_at"]} for row in rows]}
+
+
+@app.post("/api/kds/{tenant_id}/printers")
+async def create_kitchen_printer(tenant_id: str, printer: KitchenPrinterCreate, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
+    printer_id = re.sub(r"[^a-z0-9-]+", "-", printer.name.lower()).strip("-") or secrets.token_hex(4)
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        connection.execute("INSERT INTO kitchen_printers (tenant_id, id, name, station, host, port, categories_json, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (tenant_id, printer_id, printer.name.strip(), printer.station, printer.host.strip(), printer.port, json.dumps(printer.categories), int(printer.is_active), timestamp, timestamp))
+    return {"status": "success", "id": printer_id}
+
+
+@app.patch("/api/kds/{tenant_id}/printers/{printer_id}")
+async def update_kitchen_printer(tenant_id: str, printer_id: str, printer: KitchenPrinterUpdate, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        cursor = connection.execute("UPDATE kitchen_printers SET name = ?, station = ?, host = ?, port = ?, categories_json = ?, is_active = ?, updated_at = ? WHERE tenant_id = ? AND id = ?", (printer.name.strip(), printer.station, printer.host.strip(), printer.port, json.dumps(printer.categories), int(printer.is_active), timestamp, tenant_id, printer_id))
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Printer not found")
+    return {"status": "success", "id": printer_id}
 
 
 @app.get("/api/kds/{tenant_id}/performance")
