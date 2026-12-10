@@ -760,6 +760,7 @@
         let syncInProgress = false;
         let kitchenSendState = 'ready';
         let activeOrderId = null;
+        let activePaymentReference = '';
         let activeTabLabel = '';
         let activeKitchenStatus = '';
         let posStatusSocket = null;
@@ -1342,6 +1343,7 @@
                 }
             } else {
                 activeOrderId = null;
+                activePaymentReference = '';
                 activeTabLabel = selectedTabLabel;
                 activeKitchenStatus = '';
                 cart = [];
@@ -1354,6 +1356,7 @@
 
         function loadParkedTableOrder(order) {
             activeOrderId = order.id;
+            activePaymentReference = '';
             activeTabLabel = order.tab_label || order.metadata?.tab_label || `Tab ${order.session_ticket_number || order.id}`;
             cart = (order.items || []).map(item => ({ ...item }));
             selectedIndex = null;
@@ -3102,6 +3105,7 @@
         function clearCart() {
             cart = [];
             selectedIndex = null;
+            activePaymentReference = '';
             markTicketChanged();
             renderCart();
         }
@@ -3298,10 +3302,12 @@
             try {
                 if (!activeOrderId) await sendOrderToKitchen();
                 if (!activeOrderId) throw new Error('Order could not be saved before payment.');
-                const paymentReference = `payment-${TENANT_ID}-${activeOrderId}-${makeClientUid()}`;
+                // Keep the same key across a retry so a lost response cannot
+                // create a duplicate payment on the next tap.
+                activePaymentReference ||= `payment-${TENANT_ID}-${activeOrderId}-${makeClientUid()}`;
                 const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${encodeURIComponent(activeOrderId)}/payments`, {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ method: selectedPaymentMethod, amount: due, reference: paymentReference })
+                    body: JSON.stringify({ method: selectedPaymentMethod, amount: due, reference: activePaymentReference })
                 });
                 if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Payment failed.');
                 alert(`Invoice validated via [${selectedPaymentMethod}]. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`);
