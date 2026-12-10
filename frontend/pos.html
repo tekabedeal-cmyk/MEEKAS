@@ -1368,7 +1368,7 @@
             activeOrderId = order.id;
             activeOrderSentAt = order.metadata?.kitchen_sent_at || order.created_at || '';
             activePaymentReference = '';
-            activeTabLabel = order.tab_label || order.metadata?.tab_label || `Tab ${order.session_ticket_number || order.id}`;
+            activeTabLabel = '';
             cart = (order.items || []).map(item => ({ ...item }));
             selectedIndex = null;
             document.getElementById('table-selector').value = order.table_number || 'Walk-in';
@@ -3271,11 +3271,11 @@
             if (!button) return;
             const sentAt = activeOrderSentAt ? Date.parse(activeOrderSentAt) : NaN;
             const withinWindow = Number.isFinite(sentAt) && (Date.now() - sentAt) <= 600000;
-            button.classList.toggle('hidden', !isCashierOnly() || !activeOrderId || !withinWindow || ['cancelled', 'refunded', 'archived'].includes(activeKitchenStatus));
+            button.classList.toggle('hidden', !canControlRegister() || !activeOrderId || !withinWindow || ['cancelled', 'refunded', 'archived'].includes(activeKitchenStatus));
         }
 
         function openCashierCancelModal() {
-            if (!isCashierOnly() || !activeOrderId) return;
+            if (!canControlRegister() || !activeOrderId) return;
             const modal = document.getElementById('cashier-cancel-modal');
             modal?.classList.remove('hidden');
             modal?.classList.add('flex');
@@ -3290,7 +3290,7 @@
         }
 
         async function submitCashierCancellation(cancelAll) {
-            if (!activeOrderId || !isCashierOnly()) return;
+            if (!activeOrderId || !canControlRegister()) return;
             const reason = document.getElementById('cashier-cancel-reason')?.value.trim();
             if (!reason) { showPosToast('Enter a cancellation reason first.', 'warning'); return; }
             try {
