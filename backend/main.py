@@ -3535,27 +3535,10 @@ def run_order_action(tenant_id: str, order_id: int, action: str, payload: OrderA
         return updated_target
 
     if action == "split":
-        indexes = sorted(set(payload.item_indexes))
-        if not indexes:
-            raise HTTPException(status_code=422, detail="item_indexes is required")
-        split_items = [item for index, item in enumerate(order["items"]) if index in indexes]
-        remaining_items = [item for index, item in enumerate(order["items"]) if index not in indexes]
-        if not split_items or not remaining_items:
-            raise HTTPException(status_code=422, detail="Split requires at least one item on each bill")
-        new_order_id = payload.target_order_id or int(datetime.now(timezone.utc).timestamp() * 1000)
-        new_order = copy_order_with_updates(
-            order,
-            id=new_order_id,
-            items=split_items,
-            order_ref=f"{order.get('order_ref')}-SPLIT",
-            client_order_uid="",
-            metadata={"split_from_order_id": order_id},
-            created_at=timestamp,
-        )
-        original = copy_order_with_updates(order, items=remaining_items, metadata=metadata)
-        save_order(tenant_id, original)
-        save_order(tenant_id, new_order)
-        return new_order
+        # Table splitting is intentionally disabled for the initial live rollout.
+        # Keep this explicit at the API boundary so stale clients cannot create
+        # separate bills from one table order.
+        raise HTTPException(status_code=410, detail="Table splitting is temporarily disabled")
 
     raise HTTPException(status_code=404, detail="Unsupported order action")
 
