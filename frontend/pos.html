@@ -69,6 +69,7 @@
         .no-scrollbar::-webkit-scrollbar { display: none; }
         /* Hide scrollbar for IE, Edge and Firefox */
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .pos-register-splash { background: radial-gradient(circle at 82% 15%, rgba(228,189,55,.22), transparent 34%), linear-gradient(135deg,#21180b,#3a280b 55%,#17120b); }
         #pos-toast-region { position: fixed; right: 1rem; bottom: 1rem; z-index: 80; display: grid; gap: .6rem; width: min(24rem, calc(100vw - 2rem)); pointer-events: none; }
         .pos-toast { pointer-events: auto; border-radius: .85rem; padding: .8rem 1rem; color: #fff; font-size: .8rem; font-weight: 800; box-shadow: 0 12px 30px rgba(15,23,42,.2); animation: pos-toast-in .18s ease-out; }
         .pos-toast.success { background: #047857; }.pos-toast.error { background: #b91c1c; }.pos-toast.warning { background: #a16207; }.pos-toast.info { background: #334155; }
@@ -231,7 +232,7 @@
 
         <section id="pos-section-tables" class="pos-section hidden max-w-6xl mx-auto space-y-5">
             <div class="flex flex-wrap items-end justify-between gap-4"><div><p class="text-xs font-black uppercase tracking-[.22em] text-geziTeal">Restaurant service</p><h2 class="mt-1 text-3xl font-black text-gray-950">Floor Plans</h2><p id="pos-floor-plan-subtitle" class="mt-1 text-sm font-semibold text-gray-500">Inside</p></div><div class="flex flex-wrap gap-3 text-xs font-bold text-gray-500"><span>● Free</span><span class="text-[#3f78ae]">● Open</span><span class="text-[#786180]">● Reserved</span><span class="text-[#71756f]">● Cleaning</span></div></div>
-            <section id="pos-floor-offline" class="hidden rounded-2xl border border-[#e7c66f] bg-[#fff7de] p-6"><div class="flex flex-wrap items-center justify-between gap-4"><div><p class="text-lg font-black text-[#704b00]">Register Offline</p><p id="pos-floor-offline-message" class="mt-1 text-sm font-semibold text-[#765e25]"></p></div><button id="pos-floor-open-register" type="button" onclick="showPosSection('dashboard')" class="hidden rounded-xl bg-geziTeal px-4 py-3 text-sm font-black text-white">Open Register</button></div></section>
+            <section id="pos-floor-offline" class="hidden pos-register-splash overflow-hidden rounded-2xl border border-[#9a6b06] p-8 text-white shadow-xl"><div class="mx-auto flex max-w-3xl flex-col items-center gap-5 text-center"><img src="assets/logo_icon.png" alt="MEEKAS" class="h-20 w-20 rounded-2xl object-cover ring-2 ring-[#e4bd37]/60"><p class="text-xs font-black uppercase tracking-[.3em] text-[#e4bd37]">MEEKAS POS</p><h3 class="text-3xl font-black sm:text-4xl">POS not started yet</h3><p class="text-2xl font-black text-[#f5d77a]">ሽያጭ አልተጀመረም!</p><p id="pos-floor-offline-message" class="max-w-xl text-sm font-semibold leading-6 text-[#fff8e6]/80"></p><span class="rounded-full border border-[#e4bd37]/50 bg-black/20 px-4 py-2 text-xs font-black uppercase tracking-wider text-[#f5d77a]">Register closed</span><div class="flex flex-wrap justify-center gap-3"><button id="pos-floor-open-register" type="button" onclick="showPosSection('dashboard')" class="hidden rounded-xl bg-[#e4bd37] px-5 py-3 text-sm font-black text-[#2a2114] hover:bg-[#f5d77a]">Open Register</button><button type="button" onclick="initializeRegisterState()" class="rounded-xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-black text-white hover:bg-white/20">Check again</button><button type="button" onclick="GezhiAuth.logout()" class="rounded-xl border border-white/20 px-5 py-3 text-sm font-black text-white/80 hover:bg-white/10">Sign out</button></div></div></section>
             <nav id="pos-floor-plan-tabs" class="flex flex-wrap gap-2" aria-label="Floor plans"></nav>
             <div id="pos-floor-editor-toolbar" data-system-admin-only class="hidden rounded-xl border border-[#e7c66f] bg-[#fff9e8] p-4 space-y-3">
                 <div><p class="text-sm font-black text-[#704b00]">Floor-plan editor</p><p class="text-xs font-semibold text-[#765e25]">Drag tables to reposition them. Select a table to edit its name, shape, and size.</p></div>
@@ -989,6 +990,9 @@
             const openRegister = document.getElementById('pos-floor-open-register');
             const registerOpen = !!registerSession?.isOpen;
             offline.classList.toggle('hidden', registerOpen);
+            const waiterBlocked = isWaiterOnly() && !registerOpen;
+            grid.classList.toggle('hidden', waiterBlocked);
+            empty.classList.toggle('hidden', waiterBlocked);
             offlineMessage.innerText = isWaiterOnly()
                 ? 'A cashier or administrator must start the register before you can take table orders.'
                 : 'Start today’s register before table service can begin.';
