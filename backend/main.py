@@ -7760,12 +7760,14 @@ async def post_reservation(tenant_id: str, reservation: ReservationCreate):
 
 
 @app.get("/api/notifications/{tenant_id}")
-async def get_notifications(tenant_id: str, unread_only: bool = Query(default=False)):
+async def get_notifications(tenant_id: str, unread_only: bool = Query(default=False), authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     return {"notifications": list_notifications(tenant_id, unread_only)}
 
 
 @app.post("/api/notifications/{tenant_id}")
-async def post_notification(tenant_id: str, notification: NotificationCreate):
+async def post_notification(tenant_id: str, notification: NotificationCreate, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"status": "success", "notification": create_notification_record(tenant_id, notification)}
 
 
