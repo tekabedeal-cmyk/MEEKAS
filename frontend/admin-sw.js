@@ -1,4 +1,4 @@
-const CACHE_NAME = 'meekas-admin-v1';
+const CACHE_NAME = 'meekas-admin-v2';
 const APP_SHELL = ['/admin.html', '/admin-manifest.json', '/assets/gezhi-theme.css', '/assets/auth.js', '/assets/logo_icon.png'];
 
 self.addEventListener('install', event => {

@@ -10,5 +10,10 @@
   "icons": [
     { "src": "/assets/logo_icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
     { "src": "/assets/logo_icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Dashboard", "short_name": "Dashboard", "url": "/admin.html", "icons": [{ "src": "/assets/logo_icon.png", "sizes": "192x192" }] },
+    { "name": "Reports", "short_name": "Reports", "url": "/dashboard.html#reports", "icons": [{ "src": "/assets/logo_icon.png", "sizes": "192x192" }] },
+    { "name": "Employees", "short_name": "Employees", "url": "/employees.html", "icons": [{ "src": "/assets/logo_icon.png", "sizes": "192x192" }] }
   ]
 }
