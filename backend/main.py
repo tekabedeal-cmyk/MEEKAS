@@ -6356,7 +6356,7 @@ def build_cashier_waiter_collection(tenant_id: str, session_id: str) -> dict:
         if order.get("status") not in sale_statuses:
             continue
         waiter = first_name(order.get("waiter_name") or "Unassigned")
-        record = totals.setdefault(waiter, {"name": waiter, "orders": 0, "order_total": 0.0, "paid": 0.0, "verified": 0.0, "pending_verification": 0.0, "unpaid": 0.0, "outstanding": 0.0})
+        record = totals.setdefault(waiter, {"name": waiter, "orders": 0, "order_total": 0.0, "paid": 0.0, "verified": 0.0, "pending_verification": 0.0, "unpaid": 0.0, "outstanding": 0.0, "pending_payments": []})
         order_total = calculate_order_total(order)
         payments = [payment for payment in list_order_payments(tenant_id, order["id"]) if payment.get("status") in {"authorized", "captured"}]
         paid = sum(float(payment.get("amount", 0)) for payment in payments)
@@ -6368,6 +6368,7 @@ def build_cashier_waiter_collection(tenant_id: str, session_id: str) -> dict:
         record["pending_verification"] = round(record["pending_verification"] + max(0.0, paid - verified), 2)
         record["unpaid"] = round(record["unpaid"] + max(0.0, order_total - paid), 2)
         record["outstanding"] = round(record["pending_verification"] + record["unpaid"], 2)
+        record["pending_payments"].extend({"id": payment.get("id"), "amount": float(payment.get("amount", 0)), "method": payment.get("method", ""), "ticket": order.get("session_ticket_number") or order.get("id"), "created_at": payment.get("created_at", "")} for payment in payments if payment.get("verification_status") != "verified")
     return {"session_id": session_id, "waiters": sorted(totals.values(), key=lambda item: item["outstanding"], reverse=True)}
 
 
@@ -6755,6 +6756,12 @@ async def cashier_waiter_collection(tenant_id: str, session_id: str = Query(defa
     if session is None:
         return {"session_id": "", "waiters": []}
     return build_cashier_waiter_collection(tenant_id, session["id"])
+
+
+@app.post("/api/pos/{tenant_id}/cashier/waiter-collection/{payment_id}/verify")
+async def cashier_verify_waiter_payment(tenant_id: str, payment_id: int, payload: PaymentVerificationRequest, authorization: str = Header(default="")):
+    verifier = require_pos_register_control(tenant_id, authorization)
+    return {"status": "success", "payment": verify_order_payment(tenant_id, payment_id, verifier, payload.note)}
 
 
 @app.get("/api/pos/{tenant_id}/sessions")
