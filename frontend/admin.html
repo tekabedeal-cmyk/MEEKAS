@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MEEKAS Admin</title>
+    <link rel="icon" href="assets/logo_icon.png">
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="assets/gezhi-theme.css">
+    <script src="assets/auth.js?v=20261210"></script>
+</head>
+<body class="min-h-screen bg-[#f8f5ed] text-[#21180b]">
+    <div class="mx-auto flex min-h-screen max-w-7xl flex-col lg:flex-row">
+        <aside class="border-b border-[#ead8ae] bg-[#21180b] p-5 text-white lg:min-h-screen lg:w-72 lg:border-b-0 lg:border-r">
+            <div class="flex items-center gap-3"><img src="assets/logo_icon.png" class="h-12 w-12 rounded-xl object-cover ring-1 ring-[#e4bd37]/50" alt="MEEKAS"><div><p class="text-xs font-black uppercase tracking-[.22em] text-[#f5d77a]">MEEKAS</p><h1 class="text-xl font-black">Admin Hub</h1></div></div>
+            <nav class="mt-8 grid grid-cols-2 gap-2 lg:block lg:space-y-2">
+                <a class="flex items-center gap-2 rounded-xl bg-[#e4bd37] px-3 py-3 text-sm font-black text-[#21180b]" href="admin.html"><i data-lucide="layout-dashboard" class="h-4 w-4"></i>Overview</a>
+                <a class="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-bold text-white/75 hover:bg-white/10" href="dashboard.html"><i data-lucide="bar-chart-3" class="h-4 w-4"></i>Reports</a>
+                <a class="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-bold text-white/75 hover:bg-white/10" href="employees.html"><i data-lucide="users" class="h-4 w-4"></i>Employees</a>
+                <a class="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-bold text-white/75 hover:bg-white/10" href="settings.html"><i data-lucide="settings" class="h-4 w-4"></i>Settings</a>
+            </nav>
+            <div class="mt-8 grid gap-2 border-t border-white/10 pt-5 text-sm font-bold text-white/70"><a href="pos.html">Open POS</a><a href="kds.html">Open KDS</a><a href="apps.html">All applications</a></div>
+        </aside>
+        <main class="min-w-0 flex-1 p-5 sm:p-8">
+            <header class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div><p class="text-xs font-black uppercase tracking-[.22em] text-[#9a6b06]">Management workspace</p><h2 class="mt-1 text-3xl font-black sm:text-4xl">Good morning, <span id="admin-name">Admin</span></h2><p class="mt-2 text-sm font-semibold text-[#766b59]">A clear view of MEEKAS operations, payments, and people.</p></div><div class="flex gap-2"><button type="button" onclick="loadAdminOverview()" class="rounded-xl border border-[#d9bf7b] bg-white px-4 py-3 text-sm font-black text-[#704b00]"><i data-lucide="refresh-cw" class="mr-1 inline h-4 w-4"></i>Refresh</button><button type="button" onclick="GezhiAuth.logout()" class="rounded-xl bg-[#21180b] px-4 py-3 text-sm font-black text-white">Sign out</button></div></header>
+            <section class="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4"><div class="rounded-2xl bg-[#21180b] p-5 text-white"><p class="text-xs font-black uppercase text-white/60">Revenue</p><p id="metric-revenue" class="mt-2 text-2xl font-black">—</p></div><div class="rounded-2xl border border-[#ead8ae] bg-white p-5"><p class="text-xs font-black uppercase text-[#766b59]">Tickets</p><p id="metric-tickets" class="mt-2 text-2xl font-black">—</p></div><div class="rounded-2xl border border-[#ead8ae] bg-white p-5"><p class="text-xs font-black uppercase text-[#766b59]">Open tickets</p><p id="metric-open" class="mt-2 text-2xl font-black text-[#9a6b06]">—</p></div><div class="rounded-2xl border border-[#ead8ae] bg-white p-5"><p class="text-xs font-black uppercase text-[#766b59]">Register</p><p id="metric-register" class="mt-2 text-xl font-black">Checking…</p></div></section>
+            <section class="mt-6 grid gap-5 lg:grid-cols-[1.3fr_.7fr]"><div class="rounded-2xl border border-[#ead8ae] bg-white p-5"><div class="flex items-center justify-between"><div><h3 class="text-lg font-black">Management actions</h3><p class="mt-1 text-sm font-semibold text-[#766b59]">Jump directly to the work that needs attention.</p></div><i data-lucide="sparkles" class="h-5 w-5 text-[#c99510]"></i></div><div class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3"><a href="dashboard.html#reports" class="rounded-xl bg-[#fff8e6] p-4 text-sm font-black text-[#704b00]">Review reports <i data-lucide="arrow-up-right" class="float-right h-4 w-4"></i></a><a href="employees.html" class="rounded-xl bg-[#f3f8f4] p-4 text-sm font-black text-[#285d38]">Manage people <i data-lucide="arrow-up-right" class="float-right h-4 w-4"></i></a><a href="pos.html" class="rounded-xl bg-[#f7f4fb] p-4 text-sm font-black text-[#5b4574]">Review POS <i data-lucide="arrow-up-right" class="float-right h-4 w-4"></i></a><a href="settings.html" class="rounded-xl bg-[#f3f5f7] p-4 text-sm font-black text-[#475569]">Configure system <i data-lucide="arrow-up-right" class="float-right h-4 w-4"></i></a><a href="kds.html" class="rounded-xl bg-[#eefafa] p-4 text-sm font-black text-[#216b6b]">Kitchen display <i data-lucide="arrow-up-right" class="float-right h-4 w-4"></i></a><a href="inventory.html" class="rounded-xl bg-[#fff3ec] p-4 text-sm font-black text-[#8b4a19]">Inventory <i data-lucide="arrow-up-right" class="float-right h-4 w-4"></i></a></div></div><div class="rounded-2xl border border-[#ead8ae] bg-white p-5"><h3 class="text-lg font-black">System status</h3><div class="mt-5 space-y-3 text-sm font-bold"><p class="flex items-center justify-between"><span>API</span><span id="status-api" class="text-[#9a6b06]">Checking…</span></p><p class="flex items-center justify-between"><span>POS/KDS</span><span class="text-emerald-700">Ready</span></p><p class="flex items-center justify-between"><span>Signed in as</span><span id="status-user" class="max-w-[55%] truncate text-[#766b59]">—</span></p></div></div></section>
+            <p id="admin-sync-status" class="mt-5 text-xs font-bold text-[#766b59]">Loading overview…</p>
+        </main>
+    </div>
+    <script>
+        const TENANT_ID = window.GEZI_TENANT_ID || 'tenant_001';
+        const API_BASE = window.GEZI_API_BASE || GezhiAuth.API_BASE;
+        const money = value => `${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Br`;
+        async function loadAdminOverview() {
+            const status = document.getElementById('admin-sync-status');
+            status.textContent = 'Refreshing overview…';
+            try {
+                const [reportResponse, sessionResponse] = await Promise.all([fetch(`${API_BASE}/api/reports/pos/${TENANT_ID}`), fetch(`${API_BASE}/api/pos/${TENANT_ID}/sessions/active`)]);
+                if (!reportResponse.ok || !sessionResponse.ok) throw new Error('Overview unavailable');
+                const report = await reportResponse.json(); const session = await sessionResponse.json(); const summary = report.summary || {};
+                document.getElementById('metric-revenue').textContent = money(summary.revenue);
+                document.getElementById('metric-tickets').textContent = summary.total_tickets || 0;
+                document.getElementById('metric-open').textContent = summary.open_tickets || 0;
+                document.getElementById('metric-register').textContent = session.session ? 'Open' : 'Closed';
+                document.getElementById('status-api').textContent = 'Online'; document.getElementById('status-api').className = 'text-emerald-700'; status.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+            } catch (error) { document.getElementById('status-api').textContent = 'Unavailable'; document.getElementById('status-api').className = 'text-red-700'; status.textContent = 'Could not refresh overview.'; }
+        }
+        window.onload = async () => { const session = await GezhiAuth.requireAuth(); if (!session) return; document.getElementById('admin-name').textContent = (session.user?.employee_name || session.user?.username || 'Admin').split(' ')[0]; document.getElementById('status-user').textContent = session.user?.username || 'Admin'; lucide.createIcons(); loadAdminOverview(); window.setInterval(loadAdminOverview, 60000); };
+    </script>
+</body>
+</html>
