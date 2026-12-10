@@ -54,7 +54,7 @@
             </button>
         </nav>
 
-        <div class="w-16"></div>
+        <div class="flex items-center gap-2 text-xs font-black"><span id="kds-connection-dot" class="h-2.5 w-2.5 rounded-full bg-amber-400"></span><span id="kds-connection-label" class="text-gray-500">Connecting…</span></div>
     </header>
 
     <div class="flex-1 flex overflow-hidden">
@@ -159,6 +159,8 @@
         const wsUrl = () => `${WS_PROTOCOL}//${window.location.host}/ws/kds/${TENANT_ID}?access_token=${encodeURIComponent(authToken())}`;
         let socket = null;
         let reconnectTimer = null;
+        let reconnectDelay = 2000;
+        let ageTimer = null;
 
         let currentActiveView = 'queued';
 
@@ -166,6 +168,7 @@
             const session = await GezhiAuth.requireAuth();
             if (!session) return;
             lucide.createIcons();
+            ageTimer = window.setInterval(updateTicketAges, 1000);
             connectKitchenSocket();
             loadSavedOrders();
             updateColumnCounters();
@@ -209,7 +212,9 @@
 
         function connectKitchenSocket() {
             if (!authToken()) return;
+            setConnectionState('connecting');
             socket = new WebSocket(wsUrl());
+            socket.onopen = function() { reconnectDelay = 2000; setConnectionState('connected'); };
             socket.onmessage = function(event) {
                 try {
                     const payload = JSON.parse(event.data);
@@ -230,14 +235,27 @@
             };
             socket.onclose = function(event) {
                 if (event.code === 1008) {
+                    setConnectionState('offline');
                     window.clearTimeout(reconnectTimer);
                     GezhiAuth.logout();
                     return;
                 }
+                setConnectionState('reconnecting');
                 window.clearTimeout(reconnectTimer);
-                reconnectTimer = window.setTimeout(connectKitchenSocket, 3000);
+                reconnectTimer = window.setTimeout(connectKitchenSocket, reconnectDelay);
+                reconnectDelay = Math.min(reconnectDelay * 2, 30000);
             };
-            socket.onerror = function() { socket?.close(); };
+            socket.onerror = function() { setConnectionState('offline'); socket?.close(); };
+        }
+
+        function setConnectionState(state) {
+            const dot = document.getElementById('kds-connection-dot');
+            const label = document.getElementById('kds-connection-label');
+            if (!dot || !label) return;
+            const states = { connected: ['bg-emerald-500', 'Connected'], connecting: ['bg-amber-400', 'Connecting…'], reconnecting: ['bg-amber-400', 'Reconnecting…'], offline: ['bg-red-500', 'Offline'] };
+            const [color, text] = states[state] || states.offline;
+            dot.className = `h-2.5 w-2.5 rounded-full ${color}`;
+            label.innerText = text;
         }
 
         function mapKdsStateToBackendStatus(kdsState) {
@@ -293,6 +311,22 @@
                 completed: "archive"
             };
             return nextMap[currentState] || "";
+        }
+
+        function formatAge(createdAt) {
+            const seconds = Math.max(0, Math.floor((Date.now() - new Date(createdAt).getTime()) / 1000));
+            const minutes = Math.floor(seconds / 60);
+            return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
+        }
+
+        function updateTicketAges() {
+            document.querySelectorAll('[data-order-card]').forEach(card => {
+                const age = card.querySelector('[data-ticket-age]');
+                if (!age) return;
+                const seconds = Math.floor((Date.now() - new Date(card.dataset.createdAt).getTime()) / 1000);
+                age.innerText = formatAge(card.dataset.createdAt);
+                age.className = `text-xs font-mono px-2 py-1 rounded font-black ${seconds >= 900 ? 'bg-red-100 text-red-700' : seconds >= 600 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`;
+            });
         }
 
         function handleTicketCardClick(event, orderId) {
@@ -417,7 +451,7 @@
                             <p class="text-xs text-gray-400 mt-0.5">${escapeHtml(ticketLabel(orderData))}</p>
                             <p data-waiter-label class="text-xs font-black text-geziTeal mt-1">Waiter: ${escapeHtml(firstName(orderData.waiter_name))}</p>
                         </div>
-                        <span class="text-xs font-mono bg-amber-50 text-amber-700 px-2 py-1 rounded font-bold">Just Now</span>
+                    <span data-ticket-age class="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-1 rounded font-black">0m 00s</span>
                     </div>
                     <button onclick="moveOrder('${escapeHtml(orderData.id)}', 'queued')" class="absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-0 pointer-events-none" id="back-btn-${escapeHtml(orderData.id)}">
                         <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
@@ -425,6 +459,11 @@
                     <ul data-order-items class="text-xs space-y-1 my-2 border-y border-dashed border-gray-100 py-2 text-gray-700">
                         ${orderItems}
                     </ul>
+                    <div class="grid grid-cols-3 gap-1.5 pt-1" onclick="event.stopPropagation()">
+                        <button type="button" onclick="moveOrder('${escapeHtml(orderData.id)}', 'preparing')" class="rounded-lg bg-geziTeal px-2 py-2 text-[10px] font-black uppercase text-white hover:opacity-90">Start</button>
+                        <button type="button" onclick="moveOrder('${escapeHtml(orderData.id)}', 'ready')" class="rounded-lg bg-emerald-600 px-2 py-2 text-[10px] font-black uppercase text-white hover:bg-emerald-700">Ready</button>
+                        <button type="button" onclick="moveOrder('${escapeHtml(orderData.id)}', 'completed')" class="rounded-lg bg-slate-700 px-2 py-2 text-[10px] font-black uppercase text-white hover:bg-slate-800">Done</button>
+                    </div>
                 </div>
             `;
             document.getElementById('lane-queued').insertAdjacentHTML('beforeend', cardHtml);
@@ -433,6 +472,7 @@
             }
             lucide.createIcons();
             updateColumnCounters();
+            updateTicketAges();
         }
 
         function moveOrder(orderId, nextState, shouldSync = true) {
