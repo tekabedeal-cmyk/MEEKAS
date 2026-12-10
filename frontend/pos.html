@@ -427,12 +427,13 @@
                     <!-- Split Actions Row -->
                     <div class="grid grid-cols-2 gap-2">
                         <button id="send-kitchen-btn" onclick="sendOrderToKitchen()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs">
-                            <i data-lucide="chef-hat" class="w-4 h-4"></i> <span>Order to Kitchen</span>
+                            <i data-lucide="chef-hat" class="w-4 h-4"></i> <span>Order</span>
                         </button>
                         <button onclick="switchScreen('payment')" id="payment-trigger-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl transition text-sm tracking-wider uppercase flex items-center justify-center gap-2 shadow-md opacity-50 cursor-not-allowed" disabled>
                             Payment <i data-lucide="arrow-right" class="w-4 h-4"></i>
                         </button>
                     </div>
+                    <button id="cashier-cancel-order-btn" type="button" onclick="openCashierCancelModal()" class="hidden w-full rounded-xl bg-red-600 px-4 py-3 text-xs font-black uppercase tracking-wide text-white shadow-sm hover:bg-red-700">Cancel</button>
                     <div id="kitchen-status-indicator" class="hidden rounded-lg border border-slate-200 bg-white px-3 py-2 text-center text-xs font-black text-slate-600" role="status"></div>
 
                     <!-- Kept below the actions so the order itself remains the visual focus. -->
@@ -541,6 +542,13 @@
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <div id="cashier-cancel-modal" class="hidden fixed inset-0 z-[60] bg-slate-950/60 p-4 items-center justify-center">
+        <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div class="flex items-center justify-between border-b border-red-100 px-5 py-4"><div><h2 class="font-black text-red-800">Cancel order</h2><p class="mt-1 text-xs font-semibold text-gray-500">This action is available for 10 minutes after ordering.</p></div><button type="button" onclick="closeCashierCancelModal()" class="rounded-lg p-2 text-gray-500 hover:bg-slate-100"><i data-lucide="x" class="h-5 w-5"></i></button></div>
+            <div class="space-y-4 p-5"><label class="block"><span class="text-xs font-black uppercase tracking-wide text-gray-500">Reason</span><textarea id="cashier-cancel-reason" rows="4" maxlength="500" class="mt-2 w-full rounded-xl border border-gray-200 bg-slate-50 p-3 text-sm font-semibold outline-none focus:border-red-500" placeholder="Why is this order being cancelled?"></textarea></label><div class="grid grid-cols-2 gap-3"><button type="button" onclick="submitCashierCancellation(false)" class="rounded-xl border border-red-200 bg-white px-4 py-3 text-sm font-black text-red-700 hover:bg-red-50">Cancel</button><button type="button" onclick="submitCashierCancellation(true)" class="rounded-xl bg-red-700 px-4 py-3 text-sm font-black text-white hover:bg-red-800">Cancel all</button></div></div>
         </div>
     </div>
 
@@ -766,6 +774,7 @@
         let syncInProgress = false;
         let kitchenSendState = 'ready';
         let activeOrderId = null;
+        let activeOrderSentAt = '';
         let activePaymentReference = '';
         let activeTabLabel = '';
         let activeKitchenStatus = '';
@@ -1332,7 +1341,19 @@
             // One table has one ticket for now. Table tabs and bill splitting
             // are intentionally disabled until the shared-table workflow is
             // redesigned and tested separately.
+            const table = floorTables.find(item => item.id === tableId);
+            if (table?.current_order_id) {
+                try {
+                    const response = await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(table.current_order_id)}`);
+                    loadParkedTableOrder(response);
+                    goToSelling();
+                    return;
+                } catch (err) {
+                    showPosToast(err.message || 'The table order could not be opened.', 'error');
+                }
+            }
             activeOrderId = null;
+            activeOrderSentAt = '';
             activePaymentReference = '';
             activeTabLabel = '';
             activeKitchenStatus = '';
@@ -1345,6 +1366,7 @@
 
         function loadParkedTableOrder(order) {
             activeOrderId = order.id;
+            activeOrderSentAt = order.metadata?.kitchen_sent_at || order.created_at || '';
             activePaymentReference = '';
             activeTabLabel = order.tab_label || order.metadata?.tab_label || `Tab ${order.session_ticket_number || order.id}`;
             cart = (order.items || []).map(item => ({ ...item }));
@@ -3149,6 +3171,7 @@
             const cancelRequestButton = document.getElementById('waiter-cancel-request-btn');
             const cancellationPending = Boolean(activeOrderId && (allOrders.find(order => String(order.id) === String(activeOrderId))?.metadata?.cancellation_request?.status === 'pending'));
             cancelRequestButton?.classList.toggle('hidden', !isWaiterOnly() || !activeOrderId || cancellationPending);
+            updateCashierCancelButton();
             
             if (cart.length === 0) {
                 container.innerHTML = `<div class="flex min-h-full flex-col items-center justify-center gap-4 px-6 py-12 text-center"><p id="empty-cart-msg" class="text-sm font-semibold text-gray-400">Ticket is currently empty.</p><button id="release-table-btn" type="button" onclick="releaseSelectedTable()" class="hidden rounded-xl border border-[#d9bf7b] bg-[#fff8e6] px-5 py-3 text-sm font-black text-[#76500a] hover:bg-[#f9edca]">Release table</button></div>`;
@@ -3237,10 +3260,46 @@
                 if (icon) icon.setAttribute('data-lucide', 'refresh-cw');
             } else {
                 button.className = `bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs ${isEmpty ? 'opacity-50 cursor-not-allowed' : ''}`;
-                if (label) label.innerText = "Order to Kitchen";
+                if (label) label.innerText = "Order";
                 if (icon) icon.setAttribute('data-lucide', 'chef-hat');
             }
             lucide.createIcons();
+        }
+
+        function updateCashierCancelButton() {
+            const button = document.getElementById('cashier-cancel-order-btn');
+            if (!button) return;
+            const sentAt = activeOrderSentAt ? Date.parse(activeOrderSentAt) : NaN;
+            const withinWindow = Number.isFinite(sentAt) && (Date.now() - sentAt) <= 600000;
+            button.classList.toggle('hidden', !isCashierOnly() || !activeOrderId || !withinWindow || ['cancelled', 'refunded', 'archived'].includes(activeKitchenStatus));
+        }
+
+        function openCashierCancelModal() {
+            if (!isCashierOnly() || !activeOrderId) return;
+            const modal = document.getElementById('cashier-cancel-modal');
+            modal?.classList.remove('hidden');
+            modal?.classList.add('flex');
+            document.getElementById('cashier-cancel-reason')?.focus();
+            lucide.createIcons();
+        }
+
+        function closeCashierCancelModal() {
+            const modal = document.getElementById('cashier-cancel-modal');
+            modal?.classList.add('hidden');
+            modal?.classList.remove('flex');
+        }
+
+        async function submitCashierCancellation(cancelAll) {
+            if (!activeOrderId || !isCashierOnly()) return;
+            const reason = document.getElementById('cashier-cancel-reason')?.value.trim();
+            if (!reason) { showPosToast('Enter a cancellation reason first.', 'warning'); return; }
+            try {
+                await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(activeOrderId)}/cashier-cancel`, { method: 'POST', body: JSON.stringify({ reason, cancel_all: cancelAll }) });
+                closeCashierCancelModal();
+                showPosToast(cancelAll ? 'Entire ticket cancelled.' : 'Highlighted ticket cancelled.', 'success');
+                activeOrderId = null; activeOrderSentAt = ''; activeKitchenStatus = ''; activeTabLabel = '';
+                cart = []; selectedIndex = null; setKitchenSendState('ready'); renderCart(); await loadTables(); showPosSection('tables');
+            } catch (err) { showPosToast(err.message || 'The order could not be cancelled.', 'error', 5000); }
         }
 
         function switchScreen(screen) {
@@ -3369,6 +3428,7 @@
                     ? await updateOrder(activeOrderId, orderPayload)
                     : await postOrder(orderPayload);
                 activeOrderId = result.order.id;
+                activeOrderSentAt = result.order.metadata?.kitchen_sent_at || result.order.created_at || new Date().toISOString();
                 setKitchenStatus(result.order.status || 'queued');
                 if (isNewOrder) {
                     registerSession.localOrderCount = Number(registerSession.localOrderCount || 0) + 1;
@@ -3377,6 +3437,10 @@
                     renderRegisterDashboard();
                 }
                 setKitchenSendState('sent');
+                updateCashierCancelButton();
+                window.setTimeout(() => {
+                    if (activeOrderId === result.order.id && kitchenSendState === 'sent') showPosSection('tables');
+                }, 3000);
             } catch (err) {
                 console.error("Network error sending order:", err);
                 if (!activeOrderId) {

@@ -252,6 +252,7 @@ class OrderActionRequest(BaseModel):
 
 class CancellationRequestCreate(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
+    cancel_all: bool = False
 
 
 class CancellationDecisionRequest(BaseModel):
@@ -7381,6 +7382,42 @@ async def request_order_cancellation(tenant_id: str, order_id: int, payload: Can
     return {"status": "success", "order": updated, "request": metadata["cancellation_request"]}
 
 
+@app.post("/api/orders/{tenant_id}/{order_id}/cashier-cancel")
+async def cashier_cancel_order(tenant_id: str, order_id: int, payload: CancellationRequestCreate, authorization: str = Header(default="")):
+    actor = require_pos_register_control(tenant_id, authorization)
+    order = get_stored_order(tenant_id, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.get("status") in {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}:
+        raise HTTPException(status_code=409, detail="This order is already closed")
+    sent_at = (order.get("metadata") or {}).get("kitchen_sent_at") or order.get("created_at")
+    try:
+        sent_datetime = datetime.fromisoformat(str(sent_at).replace("Z", "+00:00"))
+        if sent_datetime.tzinfo is None:
+            sent_datetime = sent_datetime.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        sent_datetime = datetime.now(timezone.utc)
+    elapsed = (datetime.now(timezone.utc) - sent_datetime).total_seconds()
+    if elapsed > 600:
+        raise HTTPException(status_code=409, detail="Cashier cancellation is only available for 10 minutes after ordering")
+    timestamp = datetime.now(timezone.utc).isoformat()
+    metadata = dict(order.get("metadata") or {})
+    metadata["cashier_cancellation"] = {
+        "reason": payload.reason.strip(), "cancelled_by": str(actor.get("id") or ""),
+        "cancelled_by_employee_id": str(actor.get("employee_id") or ""), "cancelled_at": timestamp,
+        "scope": "cart" if payload.cancel_all else "ticket",
+    }
+    updated = copy_order_with_updates(order, metadata=metadata, status=OrderStatus.cancelled.value)
+    save_order(tenant_id, updated)
+    if str(order.get("table_number", "")) not in {"", "Walk-in"}:
+        active_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value, OrderStatus.held.value}
+        remaining = next((candidate for candidate in list_stored_orders(tenant_id) if candidate.get("id") != order_id and str(candidate.get("table_number")) == str(order.get("table_number")) and candidate.get("status") in active_statuses), None)
+        with get_db_connection() as connection:
+            set_restaurant_table_state(connection, tenant_id, str(order["table_number"]), "occupied" if remaining else "available", remaining.get("guest_count", 1) if remaining else 0, remaining.get("id") if remaining else None)
+    await broadcast_order_event(tenant_id, {"event": "ORDER_CANCELLED", "data": kitchen_order_payload(updated)})
+    return {"status": "success", "order": updated}
+
+
 @app.get("/api/cancellation-requests/{tenant_id}")
 async def list_cancellation_requests(tenant_id: str, authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)
@@ -7464,6 +7501,7 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
         order_record["created_by_role"] = "PUBLIC"
     metadata = dict(order_record.get("metadata", {}))
     metadata["tab_label"] = str(order_record.get("tab_label") or "").strip()[:80]
+    metadata["kitchen_sent_at"] = datetime.now(timezone.utc).isoformat()
     order_record["metadata"] = metadata
     if not order_record.get("session_ticket_number"):
         order_record["session_ticket_number"] = next_session_ticket_number(tenant_id, session["id"])
@@ -7576,6 +7614,7 @@ async def update_order(
     }
     updated_metadata = dict(existing.get("metadata", {}))
     updated_metadata["tab_label"] = str(order_update.tab_label or existing.get("tab_label") or "").strip()[:80]
+    updated_metadata.setdefault("kitchen_sent_at", existing.get("created_at") or datetime.now(timezone.utc).isoformat())
     updated["metadata"] = updated_metadata
     restore_inventory_for_order(tenant_id, existing)
     save_order(tenant_id, updated)

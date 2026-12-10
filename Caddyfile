@@ -3,5 +3,7 @@
 # Caddy will then obtain and renew HTTPS certificates automatically.
 :80 {
 	encode zstd gzip
+	@html path *.html /
+	header @html Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
 	reverse_proxy app:8000
 }

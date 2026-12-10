@@ -164,6 +164,7 @@
         let reconnectTimer = null;
         let reconnectDelay = 2000;
         let ageTimer = null;
+        let wakeLock = null;
 
         let currentActiveView = 'queued';
 
@@ -172,10 +173,19 @@
             if (!session) return;
             lucide.createIcons();
             ageTimer = window.setInterval(updateTicketAges, 1000);
+            requestKdsWakeLock();
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) { requestKdsWakeLock(); if (!socket || socket.readyState !== WebSocket.OPEN) connectKitchenSocket(); }
+            });
             connectKitchenSocket();
             loadSavedOrders();
             updateColumnCounters();
         };
+
+        async function requestKdsWakeLock() {
+            if (!('wakeLock' in navigator) || document.hidden) return;
+            try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch (err) { console.debug('Screen wake lock unavailable', err); }
+        }
 
         function escapeHtml(value) {
             return String(value)
