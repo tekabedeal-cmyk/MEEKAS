@@ -4,6 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>MEEKAS Admin</title>
+    <meta name="theme-color" content="#21180b">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="admin-manifest.json">
     <link rel="icon" href="assets/logo_icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
@@ -68,6 +73,7 @@
                 document.getElementById('status-api').textContent = 'Online'; document.getElementById('status-api').className = 'text-emerald-700'; status.textContent = `Updated ${new Date().toLocaleTimeString()}`;
             } catch (error) { document.getElementById('status-api').textContent = 'Unavailable'; document.getElementById('status-api').className = 'text-red-700'; status.textContent = 'Could not refresh overview.'; }
         }
+        if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('admin-sw.js').catch(() => {}));
         window.onload = async () => { const session = await GezhiAuth.requireAuth(); if (!session) return; document.getElementById('admin-name').textContent = (session.user?.employee_name || session.user?.username || 'Admin').split(' ')[0]; document.getElementById('status-user').textContent = session.user?.username || 'Admin'; lucide.createIcons(); loadAdminOverview(); window.setInterval(loadAdminOverview, 60000); };
     </script>
 </body>
