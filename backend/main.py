@@ -7675,24 +7675,7 @@ async def get_tables(tenant_id: str):
 
 @app.get("/api/tables/{tenant_id}/{table_id}/tabs")
 async def get_table_tabs(tenant_id: str, table_id: str, authorization: str = Header(default="")):
-    current_user = require_pos_service_user(tenant_id, authorization)
-    active_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value, OrderStatus.held.value}
-    waiter_names = service_worker_order_names(current_user) if is_waiter_only_user(current_user) else set()
-    tabs = []
-    for order in list_stored_orders(tenant_id):
-        if str(order.get("table_number")) != str(table_id) or order.get("status") not in active_statuses:
-            continue
-        if waiter_names and str(order.get("waiter_name") or "") not in waiter_names:
-            continue
-        tabs.append({
-            "order_id": order["id"],
-            "tab_label": order.get("tab_label") or f"Tab {order.get('session_ticket_number') or order['id']}",
-            "waiter_name": first_name(order.get("waiter_name") or "Unassigned"),
-            "status": order.get("status", ""),
-            "guest_count": order.get("guest_count", 1),
-            "created_at": order.get("created_at", ""),
-        })
-    return {"table_id": table_id, "tabs": sorted(tabs, key=lambda item: item["created_at"])}
+    raise HTTPException(status_code=410, detail="Table tabs are temporarily disabled")
 
 
 @app.put("/api/tables/{tenant_id}/{table_id}")
