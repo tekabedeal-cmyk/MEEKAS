@@ -69,11 +69,16 @@
         .no-scrollbar::-webkit-scrollbar { display: none; }
         /* Hide scrollbar for IE, Edge and Firefox */
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        #pos-toast-region { position: fixed; right: 1rem; bottom: 1rem; z-index: 80; display: grid; gap: .6rem; width: min(24rem, calc(100vw - 2rem)); pointer-events: none; }
+        .pos-toast { pointer-events: auto; border-radius: .85rem; padding: .8rem 1rem; color: #fff; font-size: .8rem; font-weight: 800; box-shadow: 0 12px 30px rgba(15,23,42,.2); animation: pos-toast-in .18s ease-out; }
+        .pos-toast.success { background: #047857; }.pos-toast.error { background: #b91c1c; }.pos-toast.warning { background: #a16207; }.pos-toast.info { background: #334155; }
+        @keyframes pos-toast-in { from { opacity: 0; transform: translateY(.5rem); } to { opacity: 1; transform: translateY(0); } }
     </style>
     <link rel="stylesheet" href="assets/gezhi-theme.css">
     <script src="assets/auth.js?v=20261210"></script>
 </head>
 <body class="bg-slate-50 text-gray-800 font-sans h-screen flex flex-col overflow-hidden">
+    <div id="pos-toast-region" role="status" aria-live="polite"></div>
 
     <header class="bg-white border-b border-gray-200 px-5 py-3 shrink-0">
         <div class="flex items-center justify-between gap-4">
@@ -773,6 +778,16 @@
         let cashierWaiterCollectionTimer = null;
         let cancellationRequests = [];
         let cancellationRequestTimer = null;
+
+        function showPosToast(message, type = 'info', timeout = 3600) {
+            const region = document.getElementById('pos-toast-region');
+            if (!region) return;
+            const toast = document.createElement('div');
+            toast.className = `pos-toast ${type}`;
+            toast.textContent = message;
+            region.appendChild(toast);
+            window.setTimeout(() => toast.remove(), timeout);
+        }
 
         window.onload = async function() {
             const session = await GezhiAuth.requireAuth();
@@ -1702,9 +1717,9 @@
             try {
                 await GezhiAuth.authFetch(`/api/pos/${TENANT_ID}/cashier/waiter-collection/${paymentId}/verify`, { method: 'POST', body: JSON.stringify({ note }) });
                 await loadCashierWaiterCollection();
-                alert('Payment verified and removed from the outstanding handoff list.');
+                showPosToast('Payment verified and removed from the outstanding handoff list.', 'success');
             } catch (err) {
-                alert(`Payment could not be verified: ${err.message || 'request failed'}`);
+                showPosToast(`Payment could not be verified: ${err.message || 'request failed'}`, 'error', 5000);
             }
         }
 
@@ -1815,9 +1830,9 @@
             try {
                 const results = await Promise.all(ids.map(id => GezhiAuth.authFetch(`/api/reports/transactions/${TENANT_ID}/${id}/verify`, { method: 'POST', body: JSON.stringify({ note }) })));
                 await loadPaymentTransactions();
-                alert(`${results.length} transaction${results.length === 1 ? '' : 's'} verified.`);
+                showPosToast(`${results.length} transaction${results.length === 1 ? '' : 's'} verified.`, 'success');
             } catch (err) {
-                alert(`Some transactions could not be verified: ${err.message || 'request failed'}`);
+                showPosToast(`Some transactions could not be verified: ${err.message || 'request failed'}`, 'error', 5000);
                 await loadPaymentTransactions();
             }
         }
@@ -2375,7 +2390,7 @@
                 renderRegisterDashboard();
                 renderCloseRegisterModal();
             } catch (err) {
-                alert('Cash movement could not be saved.');
+                showPosToast('Cash movement could not be saved.', 'error', 5000);
             }
         }
 
@@ -2411,9 +2426,9 @@
                 renderRegisterDashboard();
                 if (isCashierOnly()) await loadCashierWaiterCollection();
                 showPosSection('dashboard');
-                alert("Register closed successfully.");
+                showPosToast('Register closed successfully.', 'success');
             } catch (err) {
-                alert(err.message || "The register could not be closed. Please try again.");
+                showPosToast(err.message || 'The register could not be closed. Please try again.', 'error', 5000);
             }
         }
 
@@ -2786,7 +2801,7 @@
                 renderPosFloorPlan();
                 showPosSection('tables');
             } catch (err) {
-                alert("The register could not be opened because the server is unavailable.");
+                showPosToast('The register could not be opened. Check the connection and try again.', 'error', 5000);
             }
         }
 
@@ -3310,7 +3325,7 @@
                     body: JSON.stringify({ method: selectedPaymentMethod, amount: due, reference: activePaymentReference })
                 });
                 if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Payment failed.');
-                alert(`Invoice validated via [${selectedPaymentMethod}]. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`);
+                showPosToast(`Payment accepted via ${selectedPaymentMethod}. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`, 'success', 5000);
                 clearCart();
                 activeOrderId = null;
                 activeTabLabel = '';
@@ -3318,7 +3333,7 @@
                 setKitchenSendState('ready');
                 switchScreen('cart');
                 await loadTables();
-            } catch (err) { alert(err.message || 'Payment could not be validated.'); }
+            } catch (err) { showPosToast(err.message || 'Payment could not be validated.', 'error', 5000); }
             finally {
                 paymentProcessing = false;
                 if (paymentButton) { paymentButton.disabled = false; paymentButton.classList.remove('opacity-60', 'cursor-wait'); paymentButton.querySelector('i')?.setAttribute('data-lucide', 'check-circle'); paymentButton.lastChild.textContent = ' Validate & Invoice'; lucide.createIcons(); }
@@ -3330,11 +3345,11 @@
                 return;
             }
             if (cart.length === 0) {
-                alert("Cannot send an empty order!");
+                showPosToast('Add at least one menu item before sending the order.', 'warning');
                 return;
             }
             if (!registerSession?.isOpen || !registerSession.id) {
-                alert("Open a valid POS register before selling.");
+                showPosToast('Open a valid POS register before selling.', 'warning');
                 showPosSection('dashboard');
                 openRegisterModal();
                 return;
@@ -3342,7 +3357,7 @@
             const tableSelectValue = document.getElementById('table-selector').value;
             const waiterName = document.getElementById('waiter-name-input').value.trim() || "Unassigned";
             if (waiterName === 'Unassigned') {
-                alert('Choose the waiter responsible for this order before sending it to the kitchen.');
+                showPosToast('Choose the waiter responsible for this order before sending it to the kitchen.', 'warning');
                 return;
             }
             const isNewOrder = !activeOrderId;
@@ -3391,7 +3406,7 @@
                     setKitchenSendState('sent');
                 } else {
                     setKitchenSendState('update');
-                    alert(err.message || 'Kitchen update could not be sent. Please try again.');
+                    showPosToast(err.message || 'Kitchen update could not be sent. Please try again.', 'error', 5000);
                 }
             }
         }
