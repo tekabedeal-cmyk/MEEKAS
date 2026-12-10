@@ -36,6 +36,9 @@
                 <button type="button" data-settings-panel="general" class="settings-link is-active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
                     <i data-lucide="sliders-horizontal" class="w-4 h-4"></i> General Settings
                 </button>
+                <button type="button" data-settings-panel="printers" class="settings-link w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-bold text-gray-500 hover:bg-slate-50 hover:text-gray-800">
+                    <i data-lucide="printer" class="w-4 h-4"></i> Kitchen Printers
+                </button>
             </nav>
 
             <div class="mt-auto p-4 border-t border-gray-100 space-y-2">
@@ -188,6 +191,22 @@
                         </div>
                     </div>
 
+                    <div id="printers-panel" data-panel-title="Kitchen Printers" data-panel-subtitle="Configure station printers and category routing." class="settings-panel">
+                        <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                            <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3"><div><h3 class="font-black text-gray-900">Kitchen printers</h3><p class="text-xs text-gray-400 mt-1">Printer configuration is saved centrally and does not affect KDS display delivery.</p></div><button type="button" onclick="loadKitchenPrinters()" class="border border-gray-200 bg-white px-3 py-2 rounded-lg text-xs font-black">Refresh</button></div>
+                            <form id="printer-form" onsubmit="saveKitchenPrinter(event)" class="p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 bg-slate-50 border-b border-gray-100">
+                                <input type="hidden" id="printer-id">
+                                <label class="space-y-1"><span class="text-xs font-bold text-gray-500">Printer name</span><input id="printer-name" required class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold" placeholder="Bar printer"></label>
+                                <label class="space-y-1"><span class="text-xs font-bold text-gray-500">Station</span><select id="printer-station" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold"><option>Main Kitchen</option><option>Bar</option><option>Coffee</option><option>Bakery</option><option>Dessert</option><option>Grill</option></select></label>
+                                <label class="space-y-1"><span class="text-xs font-bold text-gray-500">Host / IP</span><input id="printer-host" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold" placeholder="192.168.1.50"></label>
+                                <label class="space-y-1"><span class="text-xs font-bold text-gray-500">Port</span><input id="printer-port" type="number" min="1" max="65535" value="9100" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold"></label>
+                                <label class="space-y-1 md:col-span-2 xl:col-span-3"><span class="text-xs font-bold text-gray-500">Categories (comma separated)</span><input id="printer-categories" class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-semibold" placeholder="Juice, Hot Drinks, Pastries"></label>
+                                <label class="flex items-center gap-2 text-sm font-bold"><input id="printer-active" type="checkbox" checked class="accent-teal-700"> Active</label>
+                                <div class="md:col-span-2 xl:col-span-4 flex gap-2"><button type="submit" class="bg-geziTeal text-white px-4 py-2 rounded-lg text-xs font-black">Save printer</button><button type="button" onclick="resetPrinterForm()" class="border border-gray-200 bg-white px-4 py-2 rounded-lg text-xs font-black">Clear</button></div>
+                            </form>
+                            <div id="printer-list" class="divide-y divide-gray-100"><p class="p-8 text-center text-sm font-semibold text-gray-400">No printers configured.</p></div>
+                        </div>
+                    </div>
                     <div id="module-panels"></div>
                 </form>
             </section>
@@ -349,6 +368,7 @@
             bindPanelNavigation();
             lucide.createIcons();
             loadSettings();
+            loadKitchenPrinters();
         };
 
         function escapeHtml(value) {
@@ -644,6 +664,51 @@
             } catch (err) {
                 console.error("Settings save failed:", err);
                 setSyncStatus("Save failed", true);
+            }
+        }
+
+        function resetPrinterForm() {
+            ['printer-id', 'printer-name', 'printer-host', 'printer-categories'].forEach(id => document.getElementById(id).value = '');
+            document.getElementById('printer-station').value = 'Main Kitchen';
+            document.getElementById('printer-port').value = '9100';
+            document.getElementById('printer-active').checked = true;
+        }
+
+        async function loadKitchenPrinters() {
+            const list = document.getElementById('printer-list');
+            if (!list) return;
+            try {
+                const payload = await apiFetch(`/api/kds/${TENANT_ID}/printers`);
+                const printers = payload.printers || [];
+                list.innerHTML = printers.length ? printers.map(printer => `<div class="px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3"><div><p class="font-black text-gray-900">${escapeHtml(printer.name)} <span class="ml-2 rounded-md px-2 py-1 text-[10px] font-black ${printer.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${printer.is_active ? 'ACTIVE' : 'DISABLED'}</span></p><p class="mt-1 text-xs font-bold text-gray-500">${escapeHtml(printer.station)} · ${escapeHtml(printer.host || 'No host configured')}:${printer.port}</p><p class="mt-1 text-xs font-semibold text-gray-400">${escapeHtml((printer.categories || []).join(', ') || 'No category assignment')}</p></div><button type="button" onclick="editKitchenPrinter(${JSON.stringify(printer).replaceAll('"', '&quot;')})" class="border border-gray-200 bg-white px-3 py-2 rounded-lg text-xs font-black">Edit</button></div>`).join('') : '<p class="p-8 text-center text-sm font-semibold text-gray-400">No printers configured.</p>';
+            } catch (err) {
+                list.innerHTML = '<p class="p-8 text-center text-sm font-semibold text-red-500">Printer configuration could not be loaded.</p>';
+            }
+        }
+
+        function editKitchenPrinter(printer) {
+            document.getElementById('printer-id').value = printer.id || '';
+            document.getElementById('printer-name').value = printer.name || '';
+            document.getElementById('printer-station').value = printer.station || 'Main Kitchen';
+            document.getElementById('printer-host').value = printer.host || '';
+            document.getElementById('printer-port').value = printer.port || 9100;
+            document.getElementById('printer-categories').value = (printer.categories || []).join(', ');
+            document.getElementById('printer-active').checked = Boolean(printer.is_active);
+            switchPanel('printers');
+            document.getElementById('printer-name').focus();
+        }
+
+        async function saveKitchenPrinter(event) {
+            event.preventDefault();
+            const id = document.getElementById('printer-id').value.trim();
+            const payload = { name: document.getElementById('printer-name').value.trim(), station: document.getElementById('printer-station').value, host: document.getElementById('printer-host').value.trim(), port: Number(document.getElementById('printer-port').value || 9100), categories: document.getElementById('printer-categories').value.split(',').map(value => value.trim()).filter(Boolean), is_active: document.getElementById('printer-active').checked };
+            try {
+                await apiFetch(id ? `/api/kds/${TENANT_ID}/printers/${encodeURIComponent(id)}` : `/api/kds/${TENANT_ID}/printers`, { method: id ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
+                resetPrinterForm();
+                await loadKitchenPrinters();
+                setSyncStatus('Printer saved');
+            } catch (err) {
+                setSyncStatus('Printer save failed', true);
             }
         }
 
