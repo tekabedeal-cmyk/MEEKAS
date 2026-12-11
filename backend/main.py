@@ -3453,6 +3453,25 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
     return tables
 
 
+def resolve_restaurant_table_id(tenant_id: str, requested: Any) -> str | None:
+    """Accept either a stable table ID or the visible table name.
+
+    Older POS pages sent the display name (for example ``C 5``) while newer
+    pages send the stable ID (for example ``I-15``). Resolving both prevents a
+    harmless client-version difference from becoming "Table not found".
+    """
+    value = str(requested or "").strip()
+    if not value or value == "Walk-in":
+        return value or None
+    compact = re.sub(r"\s+", "", value).casefold()
+    for table in list_restaurant_tables(tenant_id):
+        if str(table.get("id") or "").strip() == value:
+            return str(table["id"])
+        if re.sub(r"\s+", "", str(table.get("name") or "")).casefold() == compact:
+            return str(table["id"])
+    return None
+
+
 def upsert_restaurant_table(tenant_id: str, table: RestaurantTableUpsert) -> dict:
     if table.status not in TABLE_STATUSES:
         raise HTTPException(status_code=422, detail=f"Unsupported table status. Allowed statuses: {', '.join(sorted(TABLE_STATUSES))}")
@@ -7548,6 +7567,10 @@ async def create_order_draft(tenant_id: str, draft: DraftOrderUpsert, authorizat
         raise HTTPException(status_code=409, detail="POS session is not active")
     if str(draft.table_number) in {"", "Walk-in"}:
         raise HTTPException(status_code=422, detail="Draft reservations require a table")
+    canonical_table_id = resolve_restaurant_table_id(tenant_id, draft.table_number)
+    if not canonical_table_id:
+        raise HTTPException(status_code=404, detail="Table not found")
+    draft.table_number = canonical_table_id
     if draft.kitchen_station not in KITCHEN_STATIONS:
         raise HTTPException(status_code=422, detail=f"Unsupported kitchen station. Allowed stations: {', '.join(KITCHEN_STATIONS)}")
     existing = get_stored_order(tenant_id, draft.id)
@@ -7576,6 +7599,10 @@ async def update_order_draft(tenant_id: str, order_id: int, draft: DraftOrderUps
     if draft.id != order_id:
         raise HTTPException(status_code=422, detail="Draft order ID mismatch")
     require_order_session_active(tenant_id, existing)
+    canonical_table_id = resolve_restaurant_table_id(tenant_id, draft.table_number)
+    if not canonical_table_id:
+        raise HTTPException(status_code=404, detail="Table not found")
+    draft.table_number = canonical_table_id
     record = build_draft_order_record(tenant_id, draft, actor, existing)
     save_order(tenant_id, record)
     with get_db_connection() as connection:
@@ -7906,8 +7933,10 @@ async def release_table(tenant_id: str, table_id: str, authorization: str = Head
     roles = set(user.get("roles", []))
     if not roles.intersection({"WAITER", "CASHIER", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"}) and "*" not in set(user.get("permissions", [])):
         raise HTTPException(status_code=403, detail="Only service staff can release a table")
-    if not any(table["id"] == table_id for table in list_restaurant_tables(tenant_id)):
+    canonical_table_id = resolve_restaurant_table_id(tenant_id, table_id)
+    if not canonical_table_id:
         raise HTTPException(status_code=404, detail="Table not found")
+    table_id = canonical_table_id
     # A completed or cancelled ticket no longer occupies the table. Draft, queued
     # and ready tickets still represent service that must be settled or cancelled.
     active_statuses = {OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value}
