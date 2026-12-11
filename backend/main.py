@@ -6499,7 +6499,18 @@ def build_pos_report(tenant_id: str) -> dict:
     orders = list_stored_orders(tenant_id)
     active_orders = [order for order in orders if order["status"] != OrderStatus.archived.value]
     completed_orders = [order for order in orders if order["status"] == OrderStatus.completed.value]
-    counted_sales_orders = [order for order in orders if order["status"] in {OrderStatus.ready.value, OrderStatus.completed.value}]
+    # A sent ticket is a sale even while the kitchen is still preparing it.
+    # Drafts remain excluded, but queued/preparing orders must not disappear
+    # from the live POS revenue and waiter reports until KDS changes status.
+    counted_sales_orders = [
+        order for order in orders
+        if order["status"] in {
+            OrderStatus.queued.value,
+            OrderStatus.preparing.value,
+            OrderStatus.ready.value,
+            OrderStatus.completed.value,
+        }
+    ]
 
     revenue = round(sum(calculate_order_total(order) for order in counted_sales_orders), 2)
     total_tickets = len(counted_sales_orders)
@@ -7044,7 +7055,8 @@ async def close_pos_session_endpoint(tenant_id: str, session_id: str, payload: P
 
 
 @app.get("/api/pos/{tenant_id}/sync-events")
-async def pos_sync_events(tenant_id: str, limit: int = Query(default=50, ge=1, le=200)):
+async def pos_sync_events(tenant_id: str, limit: int = Query(default=50, ge=1, le=200), authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     return {"events": list_pos_sync_events(tenant_id, limit)}
 
 
@@ -7260,14 +7272,16 @@ async def post_employee_document(tenant_id: str, employee_id: str, document: Emp
 
 
 @app.get("/api/products/{tenant_id}/{product_id}/recipe")
-async def get_recipe(tenant_id: str, product_id: str):
+async def get_recipe(tenant_id: str, product_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     if get_product(tenant_id, product_id) is None:
         raise HTTPException(status_code=404, detail="Product not found")
     return {"recipe": get_product_recipe(tenant_id, product_id)}
 
 
 @app.put("/api/products/{tenant_id}/{product_id}/recipe")
-async def put_recipe(tenant_id: str, product_id: str, ingredients: list[RecipeIngredientUpsert]):
+async def put_recipe(tenant_id: str, product_id: str, ingredients: list[RecipeIngredientUpsert], authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     recipe = replace_product_recipe(tenant_id, product_id, ingredients)
     if recipe is None:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -7275,12 +7289,14 @@ async def put_recipe(tenant_id: str, product_id: str, ingredients: list[RecipeIn
 
 
 @app.get("/api/settings/{tenant_id}")
-async def get_tenant_settings(tenant_id: str):
+async def get_tenant_settings(tenant_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     return {"settings": get_settings(tenant_id)}
 
 
 @app.put("/api/settings/{tenant_id}")
-async def update_tenant_settings(tenant_id: str, settings: TenantSettings):
+async def update_tenant_settings(tenant_id: str, settings: TenantSettings, authorization: str = Header(default="")):
+    require_system_admin_user(tenant_id, authorization)
     return {"status": "success", "settings": save_settings(tenant_id, settings)}
 
 
@@ -7875,7 +7891,8 @@ async def get_order_payments(tenant_id: str, order_id: int, authorization: str =
 
 
 @app.post("/api/orders/{tenant_id}/{order_id}/receipt-reprints")
-async def reprint_order_receipt(tenant_id: str, order_id: int, payload: OrderActionRequest):
+async def reprint_order_receipt(tenant_id: str, order_id: int, payload: OrderActionRequest, authorization: str = Header(default="")):
+    actor = require_pos_register_control(tenant_id, authorization)
     if get_stored_order(tenant_id, order_id) is None:
         raise HTTPException(status_code=404, detail="Order not found")
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -7886,7 +7903,7 @@ async def reprint_order_receipt(tenant_id: str, order_id: int, payload: OrderAct
             VALUES (?, ?, ?, ?, ?)
             RETURNING *
             """,
-            (tenant_id, order_id, payload.authorized_by, payload.reason or "thermal", timestamp),
+            (tenant_id, order_id, str(actor.get("id") or ""), payload.reason or "thermal", timestamp),
         ).fetchone()
     return {"status": "success", "reprint": dict(row)}
 
@@ -7955,12 +7972,14 @@ async def release_table(tenant_id: str, table_id: str, authorization: str = Head
 
 
 @app.get("/api/reservations/{tenant_id}")
-async def get_reservations(tenant_id: str):
+async def get_reservations(tenant_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     return {"reservations": list_restaurant_reservations(tenant_id)}
 
 
 @app.post("/api/reservations/{tenant_id}")
-async def post_reservation(tenant_id: str, reservation: ReservationCreate):
+async def post_reservation(tenant_id: str, reservation: ReservationCreate, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
     return {"status": "success", "reservation": create_restaurant_reservation(tenant_id, reservation)}
 
 
