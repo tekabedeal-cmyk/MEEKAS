@@ -3414,7 +3414,19 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             """,
             (tenant_id,),
         ).fetchall()
-    return [row_to_restaurant_table(row) for row in rows]
+        order_ids = [int(row["current_order_id"]) for row in rows if row["current_order_id"] is not None]
+        order_statuses = {}
+        if order_ids:
+            placeholders = ",".join("?" for _ in order_ids)
+            order_statuses = {int(item["id"]): item["status"] for item in connection.execute(f"SELECT id, status FROM orders WHERE tenant_id = ? AND id IN ({placeholders})", [tenant_id, *order_ids]).fetchall()}
+    tables = []
+    for row in rows:
+        table = row_to_restaurant_table(row)
+        status = order_statuses.get(int(row["current_order_id"])) if row["current_order_id"] is not None else None
+        table["order_status"] = status or ""
+        table["draft_order"] = status == OrderStatus.draft.value
+        tables.append(table)
+    return tables
 
 
 def upsert_restaurant_table(tenant_id: str, table: RestaurantTableUpsert) -> dict:

@@ -1080,7 +1080,8 @@
                 const dimensions = `${Number.isFinite(Number(layout.width)) ? `width:${Math.max(3, Math.min(25, Number(layout.width)))}%;` : ''}${Number.isFinite(Number(layout.height)) ? `height:${Math.max(3, Math.min(45, Number(layout.height)))}%;min-height:0;` : ''}`;
                 const position = visualMap ? ` style="left:${x}%;top:${y}%;${dimensions}"` : '';
                 const classes = `floor-table-card floor-${escapeHtml(table.status)} ${shape === 'rectangle' ? 'large-floor-table' : ''} ${shape === 'round' ? 'round-floor-table' : ''} rounded-xl border-2 p-3 text-center flex flex-col items-center justify-center gap-2 disabled:opacity-60`;
-                return `<button ${disabled ? 'disabled' : ''} data-floor-table="${escapeHtml(table.id)}"${position} class="${classes}"><span class="text-xl font-black leading-tight">${escapeHtml(table.name)}</span><span class="table-status-label rounded-full ${statusTone} px-2 py-1 text-[9px] font-black uppercase tracking-wide">${escapeHtml(label)}</span></button>`;
+                const draftBadge = table.draft_order ? '<span class="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[10px] font-black text-white shadow-sm" title="Draft order">D</span>' : '';
+                return `<button ${disabled ? 'disabled' : ''} data-floor-table="${escapeHtml(table.id)}"${position} class="${classes} relative">${draftBadge}<span class="text-xl font-black leading-tight">${escapeHtml(table.name)}</span><span class="table-status-label rounded-full ${statusTone} px-2 py-1 text-[9px] font-black uppercase tracking-wide">${escapeHtml(label)}</span></button>`;
             }).join('');
             grid.querySelectorAll('[data-floor-table]').forEach(button => {
                 button.addEventListener('click', () => {
@@ -1347,8 +1348,12 @@
             const selector = document.getElementById('table-selector');
             const currentTableId = selector?.value;
             if (currentTableId && currentTableId !== tableId && (cart.length || activeOrderId)) {
-                alert('Finish, clear, or cancel the current ticket before selecting another table.');
-                return;
+                if (activeKitchenStatus === 'draft') {
+                    await saveDraftOrder();
+                } else {
+                    alert('Finish, clear, or cancel the current ticket before selecting another table.');
+                    return;
+                }
             }
             if (selector) selector.value = tableId;
             // One table has one ticket for now. Table tabs and bill splitting
