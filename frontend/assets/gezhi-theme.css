@@ -11,12 +11,89 @@
     --gezhi-line: #ead9ad;
 }
 
+/* Seasonal themes. The existing shared utility classes consume these tokens,
+   while the explicit overrides below also cover legacy inline page styles. */
+:root[data-theme="kiremt"] {
+    --gezhi-obsidian: #11191b;
+    --gezhi-deep: #172628;
+    --gezhi-primary: #d39a16;
+    --gezhi-teal: #79b7b0;
+    --gezhi-aqua: #b9d8d2;
+    --gezhi-mist: #edf7f5;
+    --gezhi-paper: #182326;
+    --gezhi-ink: #eff8f6;
+    --gezhi-muted: #a7b8b5;
+    --gezhi-line: #3d5557;
+    color-scheme: dark;
+}
+
+:root[data-theme="metsiwy"] {
+    --gezhi-obsidian: #21170f;
+    --gezhi-deep: #332116;
+    --gezhi-primary: #b87416;
+    --gezhi-teal: #d69a45;
+    --gezhi-aqua: #f0c27b;
+    --gezhi-mist: #fff1d5;
+    --gezhi-paper: #302015;
+    --gezhi-ink: #fff3dc;
+    --gezhi-muted: #c5a885;
+    --gezhi-line: #684a2d;
+    color-scheme: dark;
+}
+
+:root[data-theme="tsedey"] {
+    color-scheme: light;
+}
+
 body {
     background:
         radial-gradient(circle at top left, rgba(228, 189, 55, 0.18), transparent 30rem),
         linear-gradient(180deg, #fffdf7 0%, #fff8e6 100%) !important;
     color: var(--gezhi-ink);
 }
+
+:root[data-theme="kiremt"] body {
+    background: radial-gradient(circle at top left, rgba(84, 153, 151, .22), transparent 32rem), linear-gradient(180deg, #101719 0%, #1b292a 100%) !important;
+}
+
+:root[data-theme="metsiwy"] body {
+    background: radial-gradient(circle at top left, rgba(214, 154, 69, .24), transparent 32rem), linear-gradient(180deg, #21170f 0%, #382519 100%) !important;
+}
+
+:root[data-theme="kiremt"] .bg-white,
+:root[data-theme="metsiwy"] .bg-white {
+    background-color: color-mix(in srgb, var(--gezhi-paper) 94%, transparent) !important;
+    color: var(--gezhi-ink) !important;
+}
+
+:root[data-theme="kiremt"] .text-gray-800,
+:root[data-theme="kiremt"] .text-gray-700,
+:root[data-theme="metsiwy"] .text-gray-800,
+:root[data-theme="metsiwy"] .text-gray-700 {
+    color: var(--gezhi-ink) !important;
+}
+
+.theme-control {
+    position: fixed;
+    z-index: 100;
+    right: 1rem;
+    bottom: 1rem;
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    padding: .45rem .65rem;
+    border: 1px solid var(--gezhi-line);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--gezhi-paper) 92%, transparent);
+    color: var(--gezhi-ink);
+    box-shadow: 0 8px 24px rgba(0,0,0,.18);
+    backdrop-filter: blur(10px);
+    font-size: .72rem;
+    font-weight: 800;
+}
+.theme-control select { border: 0; background: transparent; color: inherit; font: inherit; outline: none; cursor: pointer; }
+.theme-control option { background: var(--gezhi-paper); color: var(--gezhi-ink); }
+@media (max-width: 767px) { .theme-control-label { display: none; } .theme-control { right: .65rem; bottom: .65rem; } }
 
 .bg-geziTeal { background-color: var(--gezhi-primary) !important; }
 .text-geziTeal { color: var(--gezhi-primary) !important; }
