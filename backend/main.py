@@ -181,6 +181,23 @@ class OrderUpdate(BaseModel):
     tab_label: str = ""
 
 
+class DraftOrderUpsert(BaseModel):
+    """A local POS ticket persisted before it is released to the kitchen."""
+    id: int
+    table_number: int | str
+    waiter_name: str = "Unassigned"
+    items: List[OrderItem] = Field(default_factory=list)
+    session_id: str = ""
+    guest_count: int = Field(default=1, ge=1)
+    order_discount: float = Field(default=0, ge=0, le=100)
+    service_charge_rate: float = Field(default=0, ge=0, le=100)
+    vat_rate: float = Field(default=15, ge=0, le=100)
+    priority: str = "normal"
+    kitchen_station: str = "Main Kitchen"
+    notes: str = ""
+    tab_label: str = ""
+
+
 class PublicOrderItem(BaseModel):
     product_id: str
     qty: float = Field(gt=0, le=50)
@@ -3096,6 +3113,43 @@ def save_order(tenant_id: str, order_record: dict):
                 order_record["updated_at"],
             ),
         )
+
+
+def build_draft_order_record(tenant_id: str, draft: DraftOrderUpsert, actor: dict, existing: dict | None = None) -> dict:
+    """Build a persisted POS draft without creating a KDS ticket or inventory movement."""
+    timestamp = datetime.now(timezone.utc).isoformat()
+    metadata = dict((existing or {}).get("metadata") or {})
+    metadata["draft"] = True
+    metadata["tab_label"] = str(draft.tab_label or "").strip()[:80]
+    return {
+        **(existing or {}),
+        "id": int(draft.id),
+        "table_number": str(draft.table_number),
+        "waiter_name": first_name(draft.waiter_name),
+        "items": normalize_order_items([item.model_dump() for item in draft.items]),
+        "status": OrderStatus.draft.value,
+        "session_id": draft.session_id,
+        "client_order_uid": (existing or {}).get("client_order_uid") or f"draft-{tenant_id}-{draft.id}",
+        "order_ref": (existing or {}).get("order_ref") or f"draft-{draft.id}",
+        "session_ticket_number": int((existing or {}).get("session_ticket_number") or 0),
+        "payment_method": (existing or {}).get("payment_method") or "Cash",
+        "created_by_user_id": str(actor.get("id") or ""),
+        "created_by_employee_id": str(actor.get("employee_id") or ""),
+        "created_by_role": ",".join(actor.get("roles") or []),
+        "guest_count": draft.guest_count,
+        "order_discount": draft.order_discount,
+        "service_charge_rate": draft.service_charge_rate,
+        "vat_rate": draft.vat_rate,
+        "priority": draft.priority,
+        "kitchen_station": draft.kitchen_station,
+        "source": "pos",
+        "fulfillment_type": "dine_in",
+        "notes": draft.notes,
+        "metadata": metadata,
+        "finalized_at": "",
+        "created_at": (existing or {}).get("created_at") or timestamp,
+        "updated_at": timestamp,
+    }
 
 
 def seed_default_restaurant_tables(connection: sqlite3.Connection, tenant_id: str):
@@ -7448,6 +7502,67 @@ async def decide_cancellation_request(tenant_id: str, order_id: int, payload: Ca
     return {"status": "success", "order": updated, "request": request}
 
 
+@app.post("/api/orders/{tenant_id}/drafts")
+async def create_order_draft(tenant_id: str, draft: DraftOrderUpsert, authorization: str = Header(default="")):
+    actor = require_pos_service_user(tenant_id, authorization)
+    if not draft.session_id:
+        raise HTTPException(status_code=400, detail="A valid active POS session is required")
+    session = get_pos_session(tenant_id, draft.session_id)
+    if session is None or session["status"] != PosSessionStatus.active.value:
+        raise HTTPException(status_code=409, detail="POS session is not active")
+    if str(draft.table_number) in {"", "Walk-in"}:
+        raise HTTPException(status_code=422, detail="Draft reservations require a table")
+    if draft.kitchen_station not in KITCHEN_STATIONS:
+        raise HTTPException(status_code=422, detail=f"Unsupported kitchen station. Allowed stations: {', '.join(KITCHEN_STATIONS)}")
+    existing = get_stored_order(tenant_id, draft.id)
+    if existing and existing.get("status") != OrderStatus.draft.value:
+        raise HTTPException(status_code=409, detail="This order is no longer a draft")
+    table = next((item for item in list_restaurant_tables(tenant_id) if str(item["id"]) == str(draft.table_number)), None)
+    if table and table.get("current_order_id") not in {None, "", draft.id, int(draft.id)} and table.get("status") == "occupied":
+        raise HTTPException(status_code=409, detail="This table is already occupied")
+    record = build_draft_order_record(tenant_id, draft, actor, existing)
+    save_order(tenant_id, record)
+    with get_db_connection() as connection:
+        set_restaurant_table_state(connection, tenant_id, str(draft.table_number), "occupied", draft.guest_count, draft.id)
+    await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": str(draft.table_number), "status": "occupied", "current_order_id": draft.id, "guest_count": draft.guest_count}})
+    return {"status": "success", "order": record}
+
+
+@app.put("/api/orders/{tenant_id}/{order_id}/draft")
+async def update_order_draft(tenant_id: str, order_id: int, draft: DraftOrderUpsert, authorization: str = Header(default="")):
+    actor = require_pos_service_user(tenant_id, authorization)
+    existing = get_stored_order(tenant_id, order_id)
+    if existing is None or existing.get("status") != OrderStatus.draft.value:
+        raise HTTPException(status_code=404, detail="Draft order not found")
+    if draft.id != order_id:
+        raise HTTPException(status_code=422, detail="Draft order ID mismatch")
+    require_order_session_active(tenant_id, existing)
+    record = build_draft_order_record(tenant_id, draft, actor, existing)
+    save_order(tenant_id, record)
+    with get_db_connection() as connection:
+        set_restaurant_table_state(connection, tenant_id, str(draft.table_number), "occupied", draft.guest_count, order_id)
+    await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": str(draft.table_number), "status": "occupied", "current_order_id": order_id, "guest_count": draft.guest_count}})
+    return {"status": "success", "order": record}
+
+
+@app.delete("/api/orders/{tenant_id}/{order_id}/draft")
+async def discard_order_draft(tenant_id: str, order_id: int, authorization: str = Header(default="")):
+    actor = require_pos_service_user(tenant_id, authorization)
+    existing = get_stored_order(tenant_id, order_id)
+    if existing is None or existing.get("status") != OrderStatus.draft.value:
+        raise HTTPException(status_code=404, detail="Draft order not found")
+    metadata = dict(existing.get("metadata") or {})
+    metadata.update({"draft": False, "draft_discarded": True, "discarded_by": str(actor.get("id") or "")})
+    discarded = copy_order_with_updates(existing, status=OrderStatus.archived.value, metadata=metadata)
+    save_order(tenant_id, discarded)
+    table_id = str(existing.get("table_number") or "")
+    if table_id and table_id != "Walk-in":
+        with get_db_connection() as connection:
+            set_restaurant_table_state(connection, tenant_id, table_id, "available", 0, None)
+        await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": table_id, "status": "available", "current_order_id": None, "guest_count": 0}})
+    return {"status": "success", "order": discarded}
+
+
 @app.post("/api/orders/{tenant_id}")
 async def create_order(tenant_id: str, order: OrderCreate, authorization: str = Header(default="")):
     # Self-order checkout is deliberately unauthenticated; every staff-created
@@ -7614,11 +7729,22 @@ async def update_order(
     }
     updated_metadata = dict(existing.get("metadata", {}))
     updated_metadata["tab_label"] = str(order_update.tab_label or existing.get("tab_label") or "").strip()[:80]
-    updated_metadata.setdefault("kitchen_sent_at", existing.get("created_at") or datetime.now(timezone.utc).isoformat())
+    was_draft = existing.get("status") == OrderStatus.draft.value
+    if was_draft:
+        updated_metadata["draft"] = False
+        updated_metadata["kitchen_sent_at"] = datetime.now(timezone.utc).isoformat()
+        updated["status"] = OrderStatus.queued.value
+        updated["session_ticket_number"] = next_session_ticket_number(tenant_id, existing.get("session_id") or "")
+        updated["order_ref"] = f"{existing.get('session_id')}-T{updated['session_ticket_number']}"
+    else:
+        updated_metadata.setdefault("kitchen_sent_at", existing.get("created_at") or datetime.now(timezone.utc).isoformat())
     updated["metadata"] = updated_metadata
     restore_inventory_for_order(tenant_id, existing)
     save_order(tenant_id, updated)
     consume_inventory_for_order(tenant_id, updated)
+    if str(updated.get("table_number", "")) not in {"", "Walk-in"}:
+        with get_db_connection() as connection:
+            set_restaurant_table_state(connection, tenant_id, str(updated["table_number"]), "occupied", updated.get("guest_count", 1), order_id)
     enqueue_kitchen_print_jobs(tenant_id, updated)
     record_pos_sync_event(tenant_id, f"update-{order_id}-{updated['updated_at']}", "orders", updated, SyncStatus.synced, str(order_id))
     await broadcast_order_event(tenant_id, {"event": "ORDER_UPDATED", "data": kitchen_order_payload(updated)})
@@ -7656,7 +7782,12 @@ async def update_order_item_status(
 
 @app.post("/api/orders/{tenant_id}/{order_id}/payments")
 async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate, authorization: str = Header(default="")):
-    current_user = require_pos_register_control(tenant_id, authorization)
+    current_user = require_pos_service_user(tenant_id, authorization)
+    order_record = get_stored_order(tenant_id, order_id)
+    if order_record is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if is_waiter_only_user(current_user) and str(order_record.get("waiter_name") or "") not in service_worker_order_names(current_user):
+        raise HTTPException(status_code=403, detail="Waiters can only take payment for their own orders")
     return {"status": "success", "payment": add_order_payment(tenant_id, order_id, payment, current_user), **get_order_payment_summary(tenant_id, order_id)}
 
 
