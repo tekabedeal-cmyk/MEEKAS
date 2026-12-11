@@ -95,6 +95,60 @@ body {
 .theme-control option { background: var(--gezhi-paper); color: var(--gezhi-ink); }
 @media (max-width: 767px) { .theme-control-label { display: none; } .theme-control { right: .65rem; bottom: .65rem; } }
 
+/* Legacy arbitrary Tailwind tokens used by the older admin/ERP screens. */
+:root[data-theme="kiremt"] [class*="bg-[#f8f5ed]"],
+:root[data-theme="metsiwy"] [class*="bg-[#f8f5ed]"],
+:root[data-theme="kiremt"] [class*="bg-[#fffdf7]"],
+:root[data-theme="metsiwy"] [class*="bg-[#fffdf7]"],
+:root[data-theme="kiremt"] [class*="bg-[#fffaf0]"],
+:root[data-theme="metsiwy"] [class*="bg-[#fffaf0]"],
+:root[data-theme="kiremt"] [class*="bg-white"],
+:root[data-theme="metsiwy"] [class*="bg-white"] {
+    background-color: var(--gezhi-paper) !important;
+}
+:root[data-theme="kiremt"] [class*="bg-[#21180b]"],
+:root[data-theme="metsiwy"] [class*="bg-[#21180b]"],
+:root[data-theme="kiremt"] [class*="bg-[#15110a]"],
+:root[data-theme="metsiwy"] [class*="bg-[#15110a]"],
+:root[data-theme="kiremt"] [class*="bg-slate-900"],
+:root[data-theme="metsiwy"] [class*="bg-slate-900"] {
+    background-color: var(--gezhi-obsidian) !important;
+}
+:root[data-theme="kiremt"] [class*="text-[#21180b]"],
+:root[data-theme="metsiwy"] [class*="text-[#21180b]"],
+:root[data-theme="kiremt"] [class*="text-[#111827]"],
+:root[data-theme="metsiwy"] [class*="text-[#111827]"],
+:root[data-theme="kiremt"] [class*="text-gray-900"],
+:root[data-theme="metsiwy"] [class*="text-gray-900"] {
+    color: var(--gezhi-ink) !important;
+}
+:root[data-theme="kiremt"] [class*="text-[#766b59]"],
+:root[data-theme="metsiwy"] [class*="text-[#766b59]"],
+:root[data-theme="kiremt"] [class*="text-gray-500"],
+:root[data-theme="metsiwy"] [class*="text-gray-500"],
+:root[data-theme="kiremt"] [class*="text-gray-600"],
+:root[data-theme="metsiwy"] [class*="text-gray-600"] {
+    color: var(--gezhi-muted) !important;
+}
+:root[data-theme="kiremt"] [class*="border-[#ead8ae]"],
+:root[data-theme="metsiwy"] [class*="border-[#ead8ae]"],
+:root[data-theme="kiremt"] [class*="border-[#d8c18d]"],
+:root[data-theme="metsiwy"] [class*="border-[#d8c18d]"],
+:root[data-theme="kiremt"] [class*="border-gray-200"],
+:root[data-theme="metsiwy"] [class*="border-gray-200"] {
+    border-color: var(--gezhi-line) !important;
+}
+:root[data-theme="kiremt"] input,
+:root[data-theme="kiremt"] select,
+:root[data-theme="kiremt"] textarea,
+:root[data-theme="metsiwy"] input,
+:root[data-theme="metsiwy"] select,
+:root[data-theme="metsiwy"] textarea {
+    background-color: var(--gezhi-paper) !important;
+    color: var(--gezhi-ink) !important;
+    border-color: var(--gezhi-line) !important;
+}
+
 .bg-geziTeal { background-color: var(--gezhi-primary) !important; }
 .text-geziTeal { color: var(--gezhi-primary) !important; }
 .border-geziTeal { border-color: var(--gezhi-teal) !important; }
