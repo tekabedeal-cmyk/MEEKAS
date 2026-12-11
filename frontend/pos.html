@@ -230,8 +230,7 @@
             </section>
         </section>
 
-        <section id="pos-section-tables" class="pos-section hidden max-w-6xl mx-auto space-y-5">
-            <div class="flex flex-wrap items-end justify-between gap-4"><div><p class="text-xs font-black uppercase tracking-[.22em] text-geziTeal">Restaurant service</p><h2 class="mt-1 text-3xl font-black text-gray-950">Floor Plans</h2><p id="pos-floor-plan-subtitle" class="mt-1 text-sm font-semibold text-gray-500">Inside</p></div><div class="flex flex-wrap gap-3 text-xs font-bold text-gray-500"><span>● Free</span><span class="text-[#3f78ae]">● Open</span><span class="text-[#786180]">● Reserved</span><span class="text-[#71756f]">● Cleaning</span></div></div>
+        <section id="pos-section-tables" class="pos-section hidden max-w-6xl mx-auto space-y-3">
             <section id="pos-floor-offline" class="hidden pos-register-splash overflow-hidden rounded-2xl border border-[#9a6b06] p-8 text-white shadow-xl"><div class="mx-auto flex max-w-3xl flex-col items-center gap-5 text-center"><img src="assets/logo_icon.png" alt="MEEKAS" class="h-20 w-20 rounded-2xl object-cover ring-2 ring-[#e4bd37]/60"><p class="text-xs font-black uppercase tracking-[.3em] text-[#e4bd37]">MEEKAS POS</p><h3 class="text-3xl font-black sm:text-4xl">POS not started yet</h3><p class="text-2xl font-black text-[#f5d77a]">ሽያጭ አልተጀመረም!</p><p id="pos-floor-offline-message" class="max-w-xl text-sm font-semibold leading-6 text-[#fff8e6]/80"></p><span class="rounded-full border border-[#e4bd37]/50 bg-black/20 px-4 py-2 text-xs font-black uppercase tracking-wider text-[#f5d77a]">Register closed</span><div class="flex flex-wrap justify-center gap-3"><button id="pos-floor-open-register" type="button" onclick="showPosSection('dashboard')" class="hidden rounded-xl bg-[#e4bd37] px-5 py-3 text-sm font-black text-[#2a2114] hover:bg-[#f5d77a]">Open Register</button><button type="button" onclick="initializeRegisterState()" class="rounded-xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-black text-white hover:bg-white/20">Check again</button><button type="button" onclick="GezhiAuth.logout()" class="rounded-xl border border-white/20 px-5 py-3 text-sm font-black text-white/80 hover:bg-white/10">Sign out</button></div></div></section>
             <nav id="pos-floor-plan-tabs" class="flex flex-wrap gap-2" aria-label="Floor plans"></nav>
             <div id="pos-floor-editor-toolbar" data-system-admin-only class="hidden rounded-xl border border-[#e7c66f] bg-[#fff9e8] p-4 space-y-3">
@@ -1028,15 +1027,13 @@
                 return leftNumber - rightNumber || String(left.id).localeCompare(String(right.id));
             });
             const tabs = document.getElementById('pos-floor-plan-tabs');
-            const subtitle = document.getElementById('pos-floor-plan-subtitle');
-            if (subtitle) subtitle.textContent = activeFloorPlan;
             if (tabs) {
                 const planButtons = ['Inside', 'Varanda', 'Takeaway'].map(zone => {
                     const count = floorTables.filter(table => table.zone === zone).length;
                     return `<button type="button" data-floor-plan="${zone}" class="rounded-lg px-4 py-2 text-sm font-black ${zone === activeFloorPlan ? 'bg-geziTeal text-white' : 'border border-gray-200 bg-white text-gray-600 hover:bg-slate-50'}">${zone} <span class="ml-1 opacity-75">${count}</span></button>`;
                 }).join('');
-                tabs.className = 'flex flex-wrap items-center justify-between gap-2';
-                tabs.innerHTML = `<div class="flex flex-wrap gap-2">${planButtons}</div>${isSystemAdmin() ? '<button id="pos-floor-edit-toggle" type="button" class="rounded-lg border border-[#9a6b06] bg-white px-4 py-2 text-sm font-black text-[#704b00] hover:bg-[#fff9e8]">Edit layout</button>' : ''}`;
+                tabs.className = 'flex flex-wrap items-center gap-3 rounded-xl border border-[#ead8ae] bg-white/80 px-3 py-2';
+                tabs.innerHTML = `<div class="flex flex-wrap gap-2">${planButtons}</div><div class="flex flex-1 justify-center">${isSystemAdmin() ? '<button id="pos-floor-edit-toggle" type="button" class="rounded-lg border border-[#9a6b06] bg-white px-4 py-2 text-sm font-black text-[#704b00] hover:bg-[#fff9e8]">Edit layout</button>' : ''}</div><div class="ml-auto flex flex-wrap items-center gap-3 text-xs font-bold text-gray-500"><span>● Free</span><span class="text-[#3f78ae]">● Open</span><span class="text-[#786180]">● Reserved</span><span class="text-[#71756f]">● Cleaning</span></div>`;
                 tabs.querySelectorAll('[data-floor-plan]').forEach(button => button.addEventListener('click', () => { activeFloorPlan = button.dataset.floorPlan; renderPosFloorPlan(); }));
                 tabs.querySelector('#pos-floor-edit-toggle')?.addEventListener('click', toggleFloorEditMode);
                 const editButton = tabs.querySelector('#pos-floor-edit-toggle');
