@@ -15,6 +15,8 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
+from functools import wraps
 from zoneinfo import ZoneInfo
 from urllib.parse import quote
 import qrcode
@@ -28,6 +30,22 @@ except ImportError:  # Local SQLite-only installs do not need psycopg.
     RowMaker = Any
 
 app = FastAPI(title="MEEKA'S ERP - Cloud Core")
+POS_MUTATION_LOCK = threading.RLock()
+
+
+def synchronized_pos_mutation(handler):
+    """Serialize POS state changes inside the single live app process.
+
+    SQLite cannot safely arbitrate a table draft/order race across separate
+    request handlers.  This lock prevents interleaving writes in the current
+    one-container deployment; a future PostgreSQL deployment should retain
+    database transactions/row locks as the final cross-process guarantee.
+    """
+    @wraps(handler)
+    async def wrapped(*args, **kwargs):
+        with POS_MUTATION_LOCK:
+            return await handler(*args, **kwargs)
+    return wrapped
 # A local Docker environment uses its own mounted database so test orders and
 # catalogue changes never touch the developer's normal backend/gezi.db file.
 DB_PATH = Path(os.environ.get("GEZI_SQLITE_DB_PATH", Path(__file__).with_name("gezi.db"))).expanduser()
@@ -7491,6 +7509,7 @@ async def get_order(tenant_id: str, order_id: int, authorization: str = Header(d
 
 
 @app.post("/api/orders/{tenant_id}/{order_id}/cancellation-request")
+@synchronized_pos_mutation
 async def request_order_cancellation(tenant_id: str, order_id: int, payload: CancellationRequestCreate, authorization: str = Header(default="")):
     requester = require_pos_service_user(tenant_id, authorization)
     order = get_stored_order(tenant_id, order_id)
@@ -7521,6 +7540,7 @@ async def request_order_cancellation(tenant_id: str, order_id: int, payload: Can
 
 
 @app.post("/api/orders/{tenant_id}/{order_id}/cashier-cancel")
+@synchronized_pos_mutation
 async def cashier_cancel_order(tenant_id: str, order_id: int, payload: CancellationRequestCreate, authorization: str = Header(default="")):
     actor = require_pos_register_control(tenant_id, authorization)
     order = get_stored_order(tenant_id, order_id)
@@ -7563,6 +7583,7 @@ async def list_cancellation_requests(tenant_id: str, authorization: str = Header
 
 
 @app.post("/api/cancellation-requests/{tenant_id}/{order_id}/decision")
+@synchronized_pos_mutation
 async def decide_cancellation_request(tenant_id: str, order_id: int, payload: CancellationDecisionRequest, authorization: str = Header(default="")):
     approver = require_pos_reporting_user(tenant_id, authorization)
     order = get_stored_order(tenant_id, order_id)
@@ -7587,6 +7608,7 @@ async def decide_cancellation_request(tenant_id: str, order_id: int, payload: Ca
 
 
 @app.post("/api/orders/{tenant_id}/drafts")
+@synchronized_pos_mutation
 async def create_order_draft(tenant_id: str, draft: DraftOrderUpsert, authorization: str = Header(default="")):
     actor = require_pos_service_user(tenant_id, authorization)
     if not draft.session_id:
@@ -7620,6 +7642,7 @@ async def create_order_draft(tenant_id: str, draft: DraftOrderUpsert, authorizat
 
 
 @app.put("/api/orders/{tenant_id}/{order_id}/draft")
+@synchronized_pos_mutation
 async def update_order_draft(tenant_id: str, order_id: int, draft: DraftOrderUpsert, authorization: str = Header(default="")):
     actor = require_pos_service_user(tenant_id, authorization)
     existing = get_stored_order(tenant_id, order_id)
@@ -7645,6 +7668,7 @@ async def update_order_draft(tenant_id: str, order_id: int, draft: DraftOrderUps
 
 
 @app.delete("/api/orders/{tenant_id}/{order_id}/draft")
+@synchronized_pos_mutation
 async def discard_order_draft(tenant_id: str, order_id: int, authorization: str = Header(default="")):
     actor = require_pos_service_user(tenant_id, authorization)
     existing = get_stored_order(tenant_id, order_id)
@@ -7663,6 +7687,7 @@ async def discard_order_draft(tenant_id: str, order_id: int, authorization: str 
 
 
 @app.post("/api/orders/{tenant_id}")
+@synchronized_pos_mutation
 async def create_order(tenant_id: str, order: OrderCreate, authorization: str = Header(default="")):
     # Self-order checkout is deliberately unauthenticated; every staff-created
     # ticket must be tied to the authenticated service worker.
@@ -7766,6 +7791,7 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
 
 
 @app.patch("/api/orders/{tenant_id}/{order_id}/status")
+@synchronized_pos_mutation
 async def update_order_status(tenant_id: str, order_id: int, status_update: OrderStatusUpdate, authorization: str = Header(default="")):
     # Manual cancellation/correction is management work. Kitchen progression
     # uses the dedicated, kitchen-authorized KDS endpoint.
@@ -7790,6 +7816,7 @@ async def update_order_status(tenant_id: str, order_id: int, status_update: Orde
 
 
 @app.put("/api/orders/{tenant_id}/{order_id}")
+@synchronized_pos_mutation
 async def update_order(
     tenant_id: str,
     order_id: int,
@@ -7851,6 +7878,7 @@ async def update_order(
 
 
 @app.patch("/api/orders/{tenant_id}/{order_id}/items/{item_index}/status")
+@synchronized_pos_mutation
 async def update_order_item_status(
     tenant_id: str,
     order_id: int,
@@ -7880,6 +7908,7 @@ async def update_order_item_status(
 
 
 @app.post("/api/orders/{tenant_id}/{order_id}/payments")
+@synchronized_pos_mutation
 async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate, authorization: str = Header(default="")):
     current_user = require_pos_service_user(tenant_id, authorization)
     order_record = get_stored_order(tenant_id, order_id)
