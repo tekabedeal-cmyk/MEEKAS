@@ -33,6 +33,19 @@ app = FastAPI(title="MEEKA'S ERP - Cloud Core")
 DB_PATH = Path(os.environ.get("GEZI_SQLITE_DB_PATH", Path(__file__).with_name("gezi.db"))).expanduser()
 FRONTEND_PATH = Path(__file__).resolve().parent.parent / "frontend"
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+
+# Never use a wildcard origin with credentialed browser requests.  Production
+# deployments should set GEZI_CORS_ORIGINS to a comma-separated list of their
+# HTTPS application origins; the defaults keep the current IP and local setup
+# working during the domain migration.
+GEZI_CORS_ORIGINS = [origin.strip() for origin in os.environ.get("GEZI_CORS_ORIGINS", "").split(",") if origin.strip()]
+if not GEZI_CORS_ORIGINS:
+    GEZI_CORS_ORIGINS = [
+        "http://77.216.217.129",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "null",
+    ]
 AUTH_SECRET = os.environ.get("GEZI_AUTH_SECRET", "gezi-dev-auth-secret-change-me")
 TOKEN_TTL_HOURS = 12
 BUSINESS_TIMEZONE = ZoneInfo("Africa/Addis_Ababa")
@@ -42,7 +55,7 @@ MASTER_PIN_VALUES = tuple(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], 
+    allow_origins=GEZI_CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
