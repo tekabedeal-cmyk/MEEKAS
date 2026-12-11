@@ -1348,10 +1348,16 @@
             const selector = document.getElementById('table-selector');
             const currentTableId = selector?.value;
             if (currentTableId && currentTableId !== tableId && (cart.length || activeOrderId)) {
-                if (activeKitchenStatus === 'draft') {
+                const localDraft = Boolean(cart.length && !activeOrderId);
+                const savedDraft = activeKitchenStatus === 'draft' || Boolean(activeOrderId && !activeOrderSentAt && activeKitchenStatus !== 'queued' && activeKitchenStatus !== 'preparing' && activeKitchenStatus !== 'ready' && activeKitchenStatus !== 'completed');
+                if (localDraft || savedDraft) {
                     await saveDraftOrder();
+                    if (!activeOrderId) {
+                        showPosToast('The current draft could not be saved. Please try again.', 'error', 5000);
+                        return;
+                    }
                 } else {
-                    alert('Finish, clear, or cancel the current ticket before selecting another table.');
+                    showPosToast('Send or complete the current order before selecting another table.', 'warning', 5000);
                     return;
                 }
             }
