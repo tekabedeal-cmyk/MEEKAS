@@ -8,6 +8,8 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import Any, Dict, List
 import base64
+import contextvars
+from contextlib import contextmanager
 import hashlib
 import hmac
 import json
@@ -31,6 +33,48 @@ except ImportError:  # Local SQLite-only installs do not need psycopg.
 
 app = FastAPI(title="MEEKA'S ERP - Cloud Core")
 POS_MUTATION_LOCK = threading.RLock()
+ACTIVE_DB_CONNECTION = contextvars.ContextVar("active_db_connection", default=None)
+
+
+class ReusedConnection:
+    """Context-manager facade for a connection owned by an outer transaction."""
+    def __init__(self, connection):
+        self.connection = connection
+
+    def __enter__(self):
+        return self.connection
+
+    def __exit__(self, exc_type, exc, traceback):
+        # Nested repository calls must not commit or close the outer transaction.
+        return False
+
+    def __getattr__(self, name):
+        return getattr(self.connection, name)
+
+
+@contextmanager
+def pos_database_transaction():
+    """Provide one transaction for a serialized POS mutation."""
+    if DATABASE_URL:
+        # PostgreSQL connections already have request-scoped transaction
+        # handling in their adapter; retain the existing behavior there.
+        yield None
+        return
+    connection = sqlite3.connect(DB_PATH, timeout=15)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout = 15000")
+    connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("BEGIN IMMEDIATE")
+    token = ACTIVE_DB_CONNECTION.set(connection)
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        ACTIVE_DB_CONNECTION.reset(token)
+        connection.close()
 
 
 def synchronized_pos_mutation(handler):
@@ -44,7 +88,8 @@ def synchronized_pos_mutation(handler):
     @wraps(handler)
     async def wrapped(*args, **kwargs):
         with POS_MUTATION_LOCK:
-            return await handler(*args, **kwargs)
+            with pos_database_transaction():
+                return await handler(*args, **kwargs)
     return wrapped
 # A local Docker environment uses its own mounted database so test orders and
 # catalogue changes never touch the developer's normal backend/gezi.db file.
@@ -1208,6 +1253,9 @@ def translate_postgres_sql(sql: str, params: tuple | list | None):
 
 
 def get_db_connection():
+    active_connection = ACTIVE_DB_CONNECTION.get()
+    if active_connection is not None:
+        return ReusedConnection(active_connection)
     if DATABASE_URL:
         return PostgresConnection()
     connection = sqlite3.connect(DB_PATH, timeout=15)
