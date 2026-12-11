@@ -1412,18 +1412,23 @@
             const button = document.getElementById('release-table-btn');
             const tableId = document.getElementById('table-selector')?.value;
             if (!button) return;
-            const canRelease = Boolean(tableId) && cart.length === 0 && !selectedTableHasActiveOrder();
+            const canRelease = Boolean(tableId && tableId !== 'Walk-in') && cart.length === 0 && !selectedTableHasActiveOrder();
             button.classList.toggle('hidden', !canRelease);
         }
 
         async function releaseSelectedTable() {
             const tableId = document.getElementById('table-selector')?.value;
-            if (!tableId) return;
+            if (!tableId || tableId === 'Walk-in') return;
             if (cart.length || selectedTableHasActiveOrder()) { alert('This table has an active order and cannot be released. Complete, cancel, or clear the order first.'); return; }
             if (!confirm(`Release Table ${tableId}? This is allowed only when it has no active orders or all orders are cancelled.`)) return;
             try {
                 const response = await fetch(`${API_BASE}/api/tables/${TENANT_ID}/${encodeURIComponent(tableId)}/release`, { method: 'POST' });
-                if (!response.ok) throw new Error((await response.json()).detail || 'Release failed');
+                if (!response.ok) {
+                    const body = await response.text();
+                    let message = body || 'Release failed';
+                    try { message = JSON.parse(body).detail || message; } catch (parseError) { /* plain-text server error */ }
+                    throw new Error(message);
+                }
                 floorTables = floorTables.map(table => table.id === tableId ? { ...table, status: 'available', guest_count: 0, current_order_id: null } : table);
                 renderPosFloorPlan();
                 showPosSection('tables');

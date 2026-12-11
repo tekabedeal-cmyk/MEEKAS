@@ -7933,6 +7933,8 @@ async def release_table(tenant_id: str, table_id: str, authorization: str = Head
     roles = set(user.get("roles", []))
     if not roles.intersection({"WAITER", "CASHIER", "DEPARTMENT_MANAGER", "SYSTEM_ADMIN"}) and "*" not in set(user.get("permissions", [])):
         raise HTTPException(status_code=403, detail="Only service staff can release a table")
+    if str(table_id).strip() == "Walk-in":
+        raise HTTPException(status_code=422, detail="Walk-in orders do not use a table")
     canonical_table_id = resolve_restaurant_table_id(tenant_id, table_id)
     if not canonical_table_id:
         raise HTTPException(status_code=404, detail="Table not found")
