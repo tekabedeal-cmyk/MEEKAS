@@ -1348,9 +1348,8 @@
                 const localDraft = Boolean(cart.length && !activeOrderId);
                 const savedDraft = activeKitchenStatus === 'draft' || Boolean(activeOrderId && !activeOrderSentAt && activeKitchenStatus !== 'queued' && activeKitchenStatus !== 'preparing' && activeKitchenStatus !== 'ready' && activeKitchenStatus !== 'completed');
                 if (localDraft || savedDraft) {
-                    await saveDraftOrder();
-                    if (!activeOrderId) {
-                        showPosToast('The current draft could not be saved. Please try again.', 'error', 5000);
+                    const saved = await saveDraftOrder();
+                    if (!saved) {
                         return;
                     }
                 } else if (activeOrderId && kitchenSendState === 'update') {
@@ -3192,7 +3191,7 @@
 
         async function saveDraftOrder() {
             const tableId = document.getElementById('table-selector')?.value;
-            if (!registerSession?.isOpen || !tableId || tableId === 'Walk-in' || !cart.length || (activeOrderId && activeKitchenStatus !== 'draft')) return;
+            if (!registerSession?.isOpen || !tableId || tableId === 'Walk-in' || !cart.length || (activeOrderId && activeKitchenStatus !== 'draft')) return false;
             const user = GezhiAuth.readSession()?.user || {};
             const waiterName = document.getElementById('waiter-name-input')?.value.trim() || firstName(user.employee_name || user.username || 'Unassigned');
             const payload = {
@@ -3211,9 +3210,11 @@
                 activeOrderSentAt = '';
                 floorTables = floorTables.map(table => table.id === tableId ? { ...table, status: 'occupied', current_order_id: activeOrderId, guest_count: payload.guest_count } : table);
                 renderPosFloorPlan();
+                return true;
             } catch (error) {
-                if (error.status === 409) showPosToast(error.message || 'This table is already occupied.', 'warning', 5000);
-                else console.warn('Draft order could not be synchronized:', error);
+                showPosToast(error.message || 'The draft could not be saved.', error.status === 409 ? 'warning' : 'error', 6000);
+                console.warn('Draft order could not be synchronized:', error);
+                return false;
             }
         }
 
@@ -3462,8 +3463,9 @@
                 return;
             }
             if (cart.length === 0) {
-                showPosToast('Add at least one menu item before sending the order.', 'warning');
-                return;
+                // Empty tickets are not orders. The button is disabled in the
+                // UI, and programmatic/keyboard calls remain a silent no-op.
+                return false;
             }
             if (!registerSession?.isOpen || !registerSession.id) {
                 showPosToast('Open a valid POS register before selling.', 'warning');
@@ -3521,6 +3523,7 @@
                 window.setTimeout(() => {
                     if (activeOrderId === result.order.id && kitchenSendState === 'sent') showPosSection('tables');
                 }, 3000);
+                return true;
             } catch (err) {
                 console.error("Network error sending order:", err);
                 if (!activeOrderId) {
@@ -3530,6 +3533,7 @@
                     setKitchenSendState('update');
                     showPosToast(err.message || 'Kitchen update could not be sent. Please try again.', 'error', 5000);
                 }
+                return false;
             }
         }
     </script>

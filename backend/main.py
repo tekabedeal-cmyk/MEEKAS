@@ -3419,10 +3419,34 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
         if order_ids:
             placeholders = ",".join("?" for _ in order_ids)
             order_statuses = {int(item["id"]): item["status"] for item in connection.execute(f"SELECT id, status FROM orders WHERE tenant_id = ? AND id IN ({placeholders})", [tenant_id, *order_ids]).fetchall()}
+        # Older versions could leave a table marked occupied while its
+        # current_order_id pointed to a completed/cancelled order.  That stale
+        # pointer makes the next draft look like a conflicting order. Reconcile
+        # it whenever the floor plan is read so every terminal sees the same
+        # usable table state immediately.
+        releasable = {OrderStatus.completed.value, OrderStatus.cancelled.value, OrderStatus.archived.value, ""}
+        now = datetime.now(timezone.utc).isoformat()
+        for row in rows:
+            current_id = row["current_order_id"]
+            current_status = order_statuses.get(int(current_id)) if current_id is not None else None
+            if current_id is not None and current_status in releasable:
+                connection.execute(
+                    """
+                    UPDATE restaurant_tables
+                    SET status = 'available', guest_count = 0, current_order_id = NULL, updated_at = ?
+                    WHERE tenant_id = ? AND id = ? AND current_order_id = ?
+                    """,
+                    (now, tenant_id, str(row["id"]), current_id),
+                )
     tables = []
     for row in rows:
         table = row_to_restaurant_table(row)
         status = order_statuses.get(int(row["current_order_id"])) if row["current_order_id"] is not None else None
+        if row["current_order_id"] is not None and status in releasable:
+            table["status"] = "available"
+            table["guest_count"] = 0
+            table["current_order_id"] = None
+            status = None
         table["order_status"] = status or ""
         table["draft_order"] = status == OrderStatus.draft.value
         tables.append(table)
@@ -7531,7 +7555,10 @@ async def create_order_draft(tenant_id: str, draft: DraftOrderUpsert, authorizat
         raise HTTPException(status_code=409, detail="This order is no longer a draft")
     table = next((item for item in list_restaurant_tables(tenant_id) if str(item["id"]) == str(draft.table_number)), None)
     if table and table.get("current_order_id") not in {None, "", draft.id, int(draft.id)} and table.get("status") == "occupied":
-        raise HTTPException(status_code=409, detail="This table is already occupied")
+        occupying = get_stored_order(tenant_id, int(table["current_order_id"]))
+        active_table_statuses = {OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value}
+        if occupying and occupying.get("status") in active_table_statuses:
+            raise HTTPException(status_code=409, detail="This table is already occupied by an active order")
     record = build_draft_order_record(tenant_id, draft, actor, existing)
     save_order(tenant_id, record)
     with get_db_connection() as connection:
@@ -7552,6 +7579,10 @@ async def update_order_draft(tenant_id: str, order_id: int, draft: DraftOrderUps
     record = build_draft_order_record(tenant_id, draft, actor, existing)
     save_order(tenant_id, record)
     with get_db_connection() as connection:
+        old_table_id = str(existing.get("table_number") or "")
+        new_table_id = str(draft.table_number or "")
+        if old_table_id and old_table_id != new_table_id and old_table_id != "Walk-in":
+            set_restaurant_table_state(connection, tenant_id, old_table_id, "available", 0, None)
         set_restaurant_table_state(connection, tenant_id, str(draft.table_number), "occupied", draft.guest_count, order_id)
     await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": str(draft.table_number), "status": "occupied", "current_order_id": order_id, "guest_count": draft.guest_count}})
     return {"status": "success", "order": record}

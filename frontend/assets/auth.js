@@ -75,7 +75,17 @@
             throw new Error("Session expired");
         }
         if (!response.ok) {
-            throw new Error(await response.text() || `Request failed: ${response.status}`);
+            const body = await response.text();
+            let message = body || `Request failed: ${response.status}`;
+            try {
+                const payload = JSON.parse(body);
+                message = payload.detail || payload.message || message;
+            } catch (err) {
+                // Keep the raw response when the server did not return JSON.
+            }
+            const error = new Error(message);
+            error.status = response.status;
+            throw error;
         }
         return response.json();
     }
