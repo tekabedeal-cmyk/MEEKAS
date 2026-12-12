@@ -1887,7 +1887,7 @@ def ensure_reference_floor_table_layout(connection: sqlite3.Connection, tenant_i
     named table positions and adds the requested B 6 position when absent.
     """
     names = {
-        "I-1": "R 3", "I-2": "R 2", "I-3": "R 1", "I-4": "I-4", "I-5": "R 5", "I-6": "R 6",
+        "I-1": "R 3", "I-2": "R 2", "I-3": "R 1", "R 4": "R 4", "I-5": "R 5", "I-6": "R 6",
         "I-7": "CO 1", "I-8": "CO 2", "I-9": "CO 3", "I-10": "B 2", "I-11": "B 1",
         "I-12": "C 1", "I-13": "C 2", "I-14": "C 3", "I-15": "C 5", "I-16": "C 6", "I-17": "C 7",
         "I-18": "C 9", "I-19": "C 10", "I-20": "C 11", "I-21": "C 13", "I-22": "C 14", "I-23": "C 15",
@@ -3242,6 +3242,8 @@ def seed_default_restaurant_tables(connection: sqlite3.Connection, tenant_id: st
     for prefix, zone, count in (("I", "Inside", 30), ("V", "Varanda", 10), ("T", "Takeaway", 20)):
         for number in range(1, count + 1):
             table_id = f"{prefix}-{number}"
+            if table_id == "I-4":
+                table_id = "R 4"
             rows.append((tenant_id, table_id, table_id, zone, "available", 4, 0, None, 0, "{}", timestamp, timestamp))
     connection.executemany(
         """
