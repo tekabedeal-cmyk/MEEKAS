@@ -309,9 +309,13 @@
             try {
                 const payload = await GezhiAuth.authFetch(`/api/kds/${TENANT_ID}/orders`);
                 if (expectedGeneration !== kdsSessionGeneration) return;
-                payload.orders
-                    .filter(order => !["draft", "archived", "cancelled", "refunded"].includes(order.status))
-                    .forEach(order => renderOrderCard(order, mapBackendStatusToKdsState(order.status)));
+                const visibleOrders = payload.orders
+                    .filter(order => !["draft", "archived", "cancelled", "refunded"].includes(order.status));
+                const visibleIds = new Set(visibleOrders.map(order => String(order.id)));
+                document.querySelectorAll('[data-order-card]').forEach(card => {
+                    if (!visibleIds.has(String(card.id).replace('order-', ''))) card.remove();
+                });
+                visibleOrders.forEach(order => renderOrderCard(order, mapBackendStatusToKdsState(order.status)));
                 updateColumnCounters();
                 renderKitchenReport();
             } catch (err) {
