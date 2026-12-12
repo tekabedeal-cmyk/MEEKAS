@@ -789,6 +789,8 @@
         let cancellationRequests = [];
         let cancellationRequestTimer = null;
         let draftSaveTimer = null;
+        let draftSaveInFlight = null;
+        let draftSaveInFlightTableId = '';
         let tableRefreshTimer = null;
         let tableRefreshSequence = 0;
         let tableOpenSequence = 0;
@@ -3249,7 +3251,17 @@
             const tableId = document.getElementById('table-selector')?.value;
             if (!registerSession?.isOpen || !tableId || tableId === 'Walk-in' || !cart.length || (activeOrderId && activeKitchenStatus !== 'draft')) return;
             window.clearTimeout(draftSaveTimer);
-            draftSaveTimer = window.setTimeout(saveDraftOrder, 350);
+            draftSaveTimer = window.setTimeout(() => {
+                draftSaveInFlightTableId = tableId;
+                const request = saveDraftOrder();
+                draftSaveInFlight = request;
+                request.finally(() => {
+                    if (draftSaveInFlight === request) {
+                        draftSaveInFlight = null;
+                        draftSaveInFlightTableId = '';
+                    }
+                });
+            }, 350);
         }
 
         async function saveDraftOrder() {
@@ -3549,6 +3561,15 @@
             if (waiterName === 'Unassigned') {
                 showPosToast('Choose the waiter responsible for this order before sending it to the kitchen.', 'warning');
                 return;
+            }
+
+            // A debounced draft save may already be writing this same cart.
+            // Finish that write before promoting the draft to a kitchen order;
+            // otherwise its late response can restore a draft pointer and lose
+            // the newer cart contents on the table.
+            window.clearTimeout(draftSaveTimer);
+            if (draftSaveInFlight && draftSaveInFlightTableId === tableSelectValue) {
+                await draftSaveInFlight;
             }
             const isNewOrder = !activeOrderId;
             const generatedOrderId = activeOrderId || Date.now();
