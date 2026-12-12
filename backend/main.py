@@ -3344,33 +3344,52 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
                 "pending",
             ),
         ).fetchone()
-    payment_record = row_to_payment(row)
-    payment_summary = get_order_payment_summary(tenant_id, order_id)
-    order_total = calculate_order_total(order_record)
-    if payment_summary["paid_total"] >= order_total:
-        metadata = dict(order_record.get("metadata", {}))
-        metadata["payment_state"] = "paid"
-        metadata["paid_at"] = timestamp
-        save_order(tenant_id, copy_order_with_updates(order_record, metadata=metadata))
-        # A paid restaurant table becomes available; its kitchen ticket remains
-        # available to the preparation display and session audit.
-        if str(order_record.get("table_number", "")) and str(order_record.get("table_number")) != "Walk-in":
-            active_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value, OrderStatus.held.value}
-            remaining = next(
-                (
-                    candidate for candidate in list_stored_orders(tenant_id)
-                    if candidate.get("id") != order_id
-                    and str(candidate.get("table_number")) == str(order_record.get("table_number"))
-                    and candidate.get("status") in active_statuses
-                ),
-                None,
+
+        # Keep the financial mutation, paid marker, and table release in one
+        # transaction.  Previously these were three separate commits, which
+        # allowed a table to temporarily retain a pointer to a paid order.
+        paid_total = float(row["amount"] or 0)
+        prior_paid = connection.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS paid FROM order_payments "
+            "WHERE tenant_id = ? AND order_id = ? AND status IN ('authorized', 'captured')",
+            (tenant_id, order_id),
+        ).fetchone()["paid"]
+        paid_total = round(float(prior_paid or 0), 2)
+        order_total = calculate_order_total(order_record)
+        if paid_total >= order_total:
+            metadata = dict(order_record.get("metadata", {}))
+            metadata["payment_state"] = "paid"
+            metadata["paid_at"] = timestamp
+            connection.execute(
+                "UPDATE orders SET metadata_json = ?, updated_at = ? WHERE tenant_id = ? AND id = ?",
+                (json.dumps(metadata), timestamp, tenant_id, order_id),
             )
-            with get_db_connection() as connection:
+
+            table_id = str(order_record.get("table_number") or "")
+            if table_id and table_id != "Walk-in":
+                active_statuses = {
+                    OrderStatus.draft.value, OrderStatus.queued.value,
+                    OrderStatus.preparing.value, OrderStatus.ready.value,
+                    OrderStatus.completed.value, OrderStatus.held.value,
+                }
+                placeholders = ",".join("?" for _ in active_statuses)
+                candidates = connection.execute(
+                    f"SELECT id, guest_count, status, updated_at, created_at, metadata_json "
+                    f"FROM orders WHERE tenant_id = ? AND id != ? AND table_number = ? "
+                    f"AND status IN ({placeholders}) ORDER BY updated_at DESC, id DESC",
+                    [tenant_id, order_id, table_id, *sorted(active_statuses)],
+                ).fetchall()
+                remaining = next(
+                    (candidate for candidate in candidates
+                     if json.loads(candidate["metadata_json"] or "{}").get("payment_state") != "paid"),
+                    None,
+                )
                 if remaining:
-                    set_restaurant_table_state(connection, tenant_id, str(order_record["table_number"]), "occupied", remaining.get("guest_count", 1), remaining.get("id"))
+                    set_restaurant_table_state(connection, tenant_id, table_id, "occupied", int(remaining["guest_count"] or 1), int(remaining["id"]))
                 else:
-                    set_restaurant_table_state(connection, tenant_id, str(order_record["table_number"]), "available", 0, None)
-    return payment_record
+                    set_restaurant_table_state(connection, tenant_id, table_id, "available", 0, None)
+
+    return row_to_payment(row)
 
 
 def build_payment_transaction_report(tenant_id: str, session_id: str = "") -> list[dict]:
