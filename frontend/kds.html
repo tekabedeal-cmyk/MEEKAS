@@ -229,7 +229,13 @@
             if (!authToken()) return;
             setConnectionState('connecting');
             socket = new WebSocket(wsUrl());
-            socket.onopen = function() { reconnectDelay = 2000; setConnectionState('connected'); };
+            socket.onopen = function() {
+                reconnectDelay = 2000;
+                setConnectionState('connected');
+                // Reconcile an already-open display after reconnects and
+                // register resets, including an empty new register.
+                loadSavedOrders(kdsSessionGeneration);
+            };
             socket.onmessage = function(event) {
                 try {
                     const payload = JSON.parse(event.data);
