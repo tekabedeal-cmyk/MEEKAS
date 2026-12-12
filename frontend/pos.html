@@ -790,6 +790,8 @@
         let cancellationRequestTimer = null;
         let draftSaveTimer = null;
         let tableRefreshTimer = null;
+        let tableRefreshSequence = 0;
+        let tableOpenSequence = 0;
         let reportRefreshTimer = null;
 
         function showPosToast(message, type = 'info', timeout = 3600) {
@@ -859,7 +861,9 @@
             syncQueuedOrders();
             connectPosStatusSocket();
             window.clearInterval(tableRefreshTimer);
-            tableRefreshTimer = window.setInterval(() => loadTables(), 4000);
+            tableRefreshTimer = window.setInterval(() => {
+                if (!posStatusSocket || posStatusSocket.readyState !== WebSocket.OPEN) loadTables();
+            }, 4000);
             if (canManagePosConfiguration()) {
                 window.clearInterval(reportRefreshTimer);
                 reportRefreshTimer = window.setInterval(() => loadPosReport(), 10000);
@@ -928,8 +932,18 @@
                         }
                         return;
                     }
-                    if (['TABLE_UPDATED', 'NEW_ORDER', 'ORDER_UPDATED', 'ORDER_CANCELLED', 'CANCELLATION_DECIDED'].includes(eventPayload.event)) {
-                        loadTables();
+                    if (eventPayload.event === 'TABLE_UPDATED') {
+                        applyTableEvent(eventPayload.data || {});
+                    } else if (['NEW_ORDER', 'ORDER_UPDATED', 'ORDER_CANCELLED', 'CANCELLATION_DECIDED'].includes(eventPayload.event)) {
+                        const eventOrder = eventPayload.data || {};
+                        if (eventOrder.table_number) applyTableEvent({
+                            table_id: eventOrder.table_number,
+                            status: ['ORDER_CANCELLED', 'CANCELLATION_DECIDED'].includes(eventPayload.event) ? 'available' : 'occupied',
+                            current_order_id: eventOrder.id,
+                            guest_count: eventOrder.guest_count || 0,
+                            order_status: eventOrder.status
+                        });
+                        if (['ORDER_CANCELLED', 'CANCELLATION_DECIDED'].includes(eventPayload.event)) void loadTables();
                         if (canManagePosConfiguration()) loadPosReport();
                     }
                     const order = eventPayload.data || {};
@@ -1005,6 +1019,29 @@
                 tableSelector.value = requestedTable;
             }
             updateReleaseTableButton();
+        }
+
+        // Apply table/order events immediately so the floor plan never waits for
+        // the next polling cycle. The server remains authoritative; the next
+        // successful refresh reconciles any optimistic state.
+        function applyTableEvent(event = {}) {
+            const tableId = String(event.table_id || event.table_number || '').trim();
+            if (!tableId) return;
+            const status = event.status || 'occupied';
+            const existing = floorTables.find(table => String(table.id) === tableId);
+            if (!existing) {
+                void loadTables();
+                return;
+            }
+            floorTables = floorTables.map(table => String(table.id) === tableId ? {
+                ...table,
+                status,
+                current_order_id: event.current_order_id ?? event.id ?? table.current_order_id ?? null,
+                guest_count: event.guest_count ?? table.guest_count ?? 0,
+                draft_order: event.order_status === 'draft' || event.draft_order === true
+            } : table);
+            renderTableOptions(floorTables);
+            renderPosFloorPlan();
         }
 
         function renderPosFloorPlan() {
@@ -1343,20 +1380,20 @@
         }
 
         async function openTableFromPlan(tableId) {
+            const openRequest = ++tableOpenSequence;
             const selector = document.getElementById('table-selector');
             const currentTableId = selector?.value;
             if (currentTableId && currentTableId !== tableId && (cart.length || activeOrderId)) {
                 const localDraft = Boolean(cart.length && !activeOrderId);
                 const savedDraft = activeKitchenStatus === 'draft' || Boolean(activeOrderId && !activeOrderSentAt && activeKitchenStatus !== 'queued' && activeKitchenStatus !== 'preparing' && activeKitchenStatus !== 'ready' && activeKitchenStatus !== 'completed');
                 if (localDraft || savedDraft) {
-                    const saved = await saveDraftOrder();
-                    if (!saved) {
-                        return;
-                    }
+                    // Persist the previous table in the background. Navigation
+                    // must never wait on a network round-trip.
+                    void saveDraftOrder();
                 } else if (activeOrderId && kitchenSendState === 'update') {
                     // Persist additions to an already-sent ticket before moving
                     // to another table; never block table navigation.
-                    await sendOrderToKitchen();
+                    void sendOrderToKitchen();
                 }
             }
             if (selector) selector.value = tableId;
@@ -1364,16 +1401,6 @@
             // are intentionally disabled until the shared-table workflow is
             // redesigned and tested separately.
             const table = floorTables.find(item => item.id === tableId);
-            if (table?.current_order_id) {
-                try {
-                    const response = await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(table.current_order_id)}`);
-                    loadParkedTableOrder(response);
-                    goToSelling();
-                    return;
-                } catch (err) {
-                    showPosToast(err.message || 'The table order could not be opened.', 'error');
-                }
-            }
             activeOrderId = null;
             activeOrderSentAt = '';
             activePaymentReference = '';
@@ -1384,6 +1411,19 @@
             setKitchenSendState('ready');
             renderCart();
             goToSelling();
+            if (table?.current_order_id) {
+                const orderId = table.current_order_id;
+                const cached = allOrders.find(order => String(order.id) === String(orderId));
+                if (cached) loadParkedTableOrder(cached);
+                void GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(orderId)}`)
+                    .then(order => {
+                        if (openRequest === tableOpenSequence && selector?.value === tableId) loadParkedTableOrder(order);
+                    })
+                    .catch(err => {
+                        if (openRequest === tableOpenSequence) showPosToast(err.message || 'The table order could not be opened.', 'error');
+                    });
+                return;
+            }
         }
 
         function loadParkedTableOrder(order) {
@@ -1437,10 +1477,12 @@
         }
 
         async function loadTables() {
+            const requestId = ++tableRefreshSequence;
             try {
                 const response = await fetch(`${API_BASE}/api/tables/${TENANT_ID}`);
                 if (!response.ok) return;
                 const payload = await response.json();
+                if (requestId !== tableRefreshSequence) return;
                 floorTables = payload.tables || [];
                 renderTableOptions(floorTables);
                 renderPosFloorPlan();
@@ -3077,6 +3119,18 @@
             addProductImmediately(product);
         }
 
+        function markSelectedTableOccupiedLocally() {
+            const tableId = document.getElementById('table-selector')?.value;
+            if (!tableId || tableId === 'Walk-in' || !registerSession?.isOpen) return;
+            floorTables = floorTables.map(table => String(table.id) === String(tableId) ? {
+                ...table,
+                status: 'occupied',
+                draft_order: true,
+                guest_count: getGuestCount()
+            } : table);
+            renderPosFloorPlan();
+        }
+
         function addProductImmediately(product) {
             markTicketChanged();
             const existingIndex = cart.findIndex(item => item.name === product.name);
@@ -3106,6 +3160,9 @@
                 });
                 selectedIndex = cart.length - 1; 
             }
+            // Occupy the table before draft persistence completes. This keeps
+            // the floor plan responsive while the server save runs in parallel.
+            markSelectedTableOccupiedLocally();
             renderCart();
         }
 
@@ -3198,6 +3255,7 @@
         async function saveDraftOrder() {
             const tableId = document.getElementById('table-selector')?.value;
             if (!registerSession?.isOpen || !tableId || tableId === 'Walk-in' || !cart.length || (activeOrderId && activeKitchenStatus !== 'draft')) return false;
+            const operationTableId = tableId;
             const user = GezhiAuth.readSession()?.user || {};
             const waiterName = document.getElementById('waiter-name-input')?.value.trim() || firstName(user.employee_name || user.username || 'Unassigned');
             const payload = {
@@ -3211,10 +3269,16 @@
                 const result = activeOrderId
                     ? await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(activeOrderId)}/draft`, { method: 'PUT', body: JSON.stringify(payload) })
                     : await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/drafts`, { method: 'POST', body: JSON.stringify(payload) });
-                activeOrderId = result.order.id;
-                activeKitchenStatus = 'draft';
-                activeOrderSentAt = '';
-                floorTables = floorTables.map(table => table.id === tableId ? { ...table, status: 'occupied', current_order_id: activeOrderId, guest_count: payload.guest_count } : table);
+                // A table switch may have happened while the request was in
+                // flight. In that case persist the old table but do not put its
+                // ticket back into the newly selected cart.
+                const stillOnOperationTable = document.getElementById('table-selector')?.value === operationTableId;
+                if (stillOnOperationTable) {
+                    activeOrderId = result.order.id;
+                    activeKitchenStatus = 'draft';
+                    activeOrderSentAt = '';
+                }
+                floorTables = floorTables.map(table => table.id === tableId ? { ...table, status: 'occupied', current_order_id: result.order.id, guest_count: payload.guest_count } : table);
                 renderPosFloorPlan();
                 return true;
             } catch (error) {
@@ -3480,6 +3544,7 @@
                 return;
             }
             const tableSelectValue = document.getElementById('table-selector').value;
+            const operationTableId = tableSelectValue;
             const waiterName = document.getElementById('waiter-name-input').value.trim() || "Unassigned";
             if (waiterName === 'Unassigned') {
                 showPosToast('Choose the waiter responsible for this order before sending it to the kitchen.', 'warning');
@@ -3515,6 +3580,8 @@
                 const result = activeOrderId
                     ? await updateOrder(activeOrderId, orderPayload)
                     : await postOrder(orderPayload);
+                const stillOnOperationTable = document.getElementById('table-selector')?.value === operationTableId;
+                if (!stillOnOperationTable) return true;
                 activeOrderId = result.order.id;
                 activeOrderSentAt = result.order.metadata?.kitchen_sent_at || result.order.created_at || new Date().toISOString();
                 setKitchenStatus(result.order.status || 'queued');
