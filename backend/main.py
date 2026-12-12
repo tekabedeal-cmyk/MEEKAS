@@ -244,6 +244,8 @@ class OrderCreate(BaseModel):
     notes: str = ""
     tab_label: str = ""
     payments: list[dict[str, Any]] = Field(default_factory=list)
+    parent_order_id: int | None = None
+    ticket_type: str = "original"
 
 
 class OrderUpdate(BaseModel):
@@ -6814,6 +6816,8 @@ def kitchen_order_payload(order: dict, tenant_id: str = "") -> dict:
         "waiter_name": first_name(order.get("waiter_name", "")),
         "guest_count": order.get("guest_count", 0),
         "status": order.get("status", "queued"),
+        "ticket_type": order.get("metadata", {}).get("ticket_type", "original"),
+        "parent_order_id": order.get("metadata", {}).get("parent_order_id"),
         "notes": order.get("notes", ""),
         "kitchen_station": order.get("kitchen_station", "Main Kitchen"),
         "created_at": order.get("created_at", ""),
@@ -7916,6 +7920,9 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
         order_record["created_by_role"] = "PUBLIC"
     metadata = dict(order_record.get("metadata", {}))
     metadata["tab_label"] = str(order_record.get("tab_label") or "").strip()[:80]
+    metadata["ticket_type"] = str(order.ticket_type or "original")
+    if order.parent_order_id is not None:
+        metadata["parent_order_id"] = int(order.parent_order_id)
     metadata["kitchen_sent_at"] = datetime.now(timezone.utc).isoformat()
     order_record["metadata"] = metadata
     if not order_record.get("session_ticket_number"):
@@ -8092,10 +8099,46 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
         raise HTTPException(status_code=404, detail="Order not found")
     if is_waiter_only_user(current_user) and str(order_record.get("waiter_name") or "") not in service_worker_order_names(current_user):
         raise HTTPException(status_code=403, detail="Waiters can only take payment for their own orders")
-    payment_record = add_order_payment(tenant_id, order_id, payment, current_user)
-    payment_summary = get_order_payment_summary(tenant_id, order_id)
-    response = {"status": "success", "payment": payment_record, **payment_summary}
-    if payment_summary["paid_total"] >= calculate_order_total(order_record):
+    # Addition tickets are separate kitchen cards but remain one customer bill.
+    # Allocate one cashier payment across the parent and its linked additions.
+    group_orders = [order_record]
+    root_id = (order_record.get("metadata") or {}).get("parent_order_id")
+    if root_id is not None:
+        root = get_stored_order(tenant_id, int(root_id))
+        if root is not None:
+            group_orders.insert(0, root)
+    for candidate in list_stored_orders(tenant_id):
+        if candidate.get("id") in {item.get("id") for item in group_orders}:
+            continue
+        if (candidate.get("metadata") or {}).get("parent_order_id") in {item.get("id") for item in group_orders}:
+            group_orders.append(candidate)
+    remaining_amount = float(payment.amount)
+    payment_records = []
+    for index, candidate in enumerate(group_orders):
+        paid_total = get_order_payment_summary(tenant_id, int(candidate["id"]))["paid_total"]
+        outstanding = max(0.0, round(calculate_order_total(candidate) - paid_total, 2))
+        allocation = min(remaining_amount, outstanding)
+        if allocation <= 0:
+            continue
+        reference = payment.reference
+        if len(group_orders) > 1 and reference:
+            reference = f"{reference}-{index}"
+        payment_records.append(add_order_payment(
+            tenant_id,
+            int(candidate["id"]),
+            OrderPaymentCreate(method=payment.method, amount=allocation, reference=reference, metadata=payment.metadata),
+            current_user,
+        ))
+        remaining_amount = round(remaining_amount - allocation, 2)
+        if remaining_amount <= 0:
+            break
+    if not payment_records:
+        raise HTTPException(status_code=409, detail="This order group is already fully paid")
+    group_paid = sum(get_order_payment_summary(tenant_id, int(candidate["id"]))["paid_total"] for candidate in group_orders)
+    group_total = sum(calculate_order_total(candidate) for candidate in group_orders)
+    payment_summary = {"payments": payment_records, "paid_total": round(group_paid, 2), "group_total": round(group_total, 2), "balance_due": round(max(0.0, group_total - group_paid), 2)}
+    response = {"status": "success", "payment": payment_records[-1], "group_order_ids": [item["id"] for item in group_orders], **payment_summary}
+    if payment_summary["paid_total"] >= payment_summary["group_total"]:
         table_id = str(order_record.get("table_number") or "")
         if table_id and table_id != "Walk-in":
             table = next((item for item in list_restaurant_tables(tenant_id) if str(item.get("id")) == table_id), None)

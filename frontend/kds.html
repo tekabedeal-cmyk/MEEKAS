@@ -481,7 +481,7 @@
                     <div class="flex justify-between items-start mb-1 pr-5">
                         <div>
                             <span class="font-bold text-base text-gray-800">${escapeHtml(labelStr)}</span>
-                            <p class="text-xs text-gray-400 mt-0.5">${escapeHtml(ticketLabel(orderData))}</p>
+                            <p class="text-xs text-gray-400 mt-0.5">${escapeHtml(ticketLabel(orderData))}${orderData.ticket_type === 'addition' ? ' · ADDITION' : ''}</p>
                             <p data-waiter-label class="text-xs font-black text-geziTeal mt-1">Waiter: ${escapeHtml(firstName(orderData.waiter_name))}</p>
                         </div>
                     <span data-ticket-age class="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-1 rounded font-black">0m 00s</span>

@@ -779,6 +779,9 @@
         let activePaymentReference = '';
         let activeTabLabel = '';
         let activeKitchenStatus = '';
+        let activeOriginalItems = [];
+        let activeParentOrderId = null;
+        let activeParentOrderDetails = null;
         let posStatusSocket = null;
         let posStatusReconnectTimer = null;
         let serviceEmployees = [];
@@ -1421,6 +1424,9 @@
             activePaymentReference = '';
             activeTabLabel = '';
             activeKitchenStatus = '';
+            activeOriginalItems = [];
+            activeParentOrderId = null;
+            activeParentOrderDetails = null;
             cart = [];
             selectedIndex = null;
             setKitchenSendState('ready');
@@ -1447,6 +1453,14 @@
             activePaymentReference = '';
             activeTabLabel = '';
             cart = (order.items || []).map(item => ({ ...item }));
+            activeOriginalItems = (order.items || []).map(item => ({ ...item }));
+            activeParentOrderId = order.metadata?.parent_order_id || null;
+            activeParentOrderDetails = activeParentOrderId ? null : (order.status === 'completed' ? order : null);
+            if (activeParentOrderId) {
+                void GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(activeParentOrderId)}`)
+                    .then(parent => { if (activeOrderId === order.id) { activeParentOrderDetails = parent; renderCart(); } })
+                    .catch(() => {});
+            }
             selectedIndex = null;
             document.getElementById('table-selector').value = order.table_number || 'Walk-in';
             document.getElementById('guest-count-input').value = String(order.guest_count || 1);
@@ -3247,6 +3261,9 @@
             cart = [];
             selectedIndex = null;
             activePaymentReference = '';
+            activeParentOrderDetails = null;
+            activeParentOrderId = null;
+            activeOriginalItems = [];
             markTicketChanged();
             renderCart();
         }
@@ -3333,12 +3350,21 @@
         }
 
         function getCartTotal() {
-            const itemTotal = cart.reduce((sum, item) => {
-                let discountedPrice = item.price * (1 - (item.discount / 100));
-                return sum + (discountedPrice * item.qty);
-            }, 0);
-            const discountedTotal = itemTotal * (1 - getOrderDiscountRate() / 100);
-            return discountedTotal * (1 + getServiceChargeRate() / 100);
+            const totalForItems = (items, discountRate = getOrderDiscountRate(), serviceRate = getServiceChargeRate()) => {
+                const itemTotal = items.reduce((sum, item) => {
+                    let discountedPrice = item.price * (1 - (item.discount / 100));
+                    return sum + (discountedPrice * item.qty);
+                }, 0);
+                const discountedTotal = itemTotal * (1 - discountRate / 100);
+                return discountedTotal * (1 + serviceRate / 100);
+            };
+            const itemTotal = totalForItems(cart, getOrderDiscountRate(), getServiceChargeRate());
+            const parentTotal = activeParentOrderDetails ? totalForItems(
+                activeParentOrderDetails.items || [],
+                Number(activeParentOrderDetails.order_discount || 0),
+                Number(activeParentOrderDetails.service_charge_rate || 0),
+            ) : 0;
+            return itemTotal + parentTotal;
         }
 
         function renderCart() {
@@ -3405,7 +3431,7 @@
 
         function markTicketChanged() {
             if (kitchenSendState === 'sent') {
-                kitchenSendState = activeOrderId ? 'update' : 'ready';
+                kitchenSendState = activeKitchenStatus === 'completed' ? 'addition' : (activeOrderId ? 'update' : 'ready');
                 updateKitchenSendButton();
             }
         }
@@ -3424,6 +3450,7 @@
             const isSent = kitchenSendState === 'sent';
             const isSending = kitchenSendState === 'sending';
             const needsKitchenUpdate = kitchenSendState === 'update';
+            const isAddition = kitchenSendState === 'addition';
             button.disabled = isEmpty || isSent || isSending;
 
             if (isSent) {
@@ -3434,9 +3461,9 @@
                 button.className = "bg-slate-500 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs cursor-wait opacity-80";
                 if (label) label.innerText = "Sending...";
                 if (icon) icon.setAttribute('data-lucide', 'loader-circle');
-            } else if (needsKitchenUpdate) {
+            } else if (needsKitchenUpdate || isAddition) {
                 button.className = "bg-amber-500 hover:bg-amber-600 text-white font-black py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-md animate-pulse";
-                if (label) label.innerText = "Update Kitchen";
+                if (label) label.innerText = isAddition ? "Order Addition" : "Update Kitchen";
                 if (icon) icon.setAttribute('data-lucide', 'refresh-cw');
             } else {
                 button.className = `bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs ${isEmpty ? 'opacity-50 cursor-not-allowed' : ''}`;
@@ -3590,12 +3617,30 @@
             if (draftSaveInFlight && draftSaveInFlightTableId === tableSelectValue) {
                 await draftSaveInFlight;
             }
-            const isNewOrder = !activeOrderId;
+            const isAddition = Boolean(activeOrderId && activeKitchenStatus === 'completed' && kitchenSendState === 'addition');
+            const isNewOrder = !activeOrderId || isAddition;
             const generatedOrderId = activeOrderId || Date.now();
             const clientOrderUid = makeClientUid();
 
+            let kitchenItems = cart.map(item => ({ ...item }));
+            let parentOrderId = null;
+            if (isAddition) {
+                parentOrderId = activeOrderId;
+                const originalByProduct = new Map(activeOriginalItems.map(item => [String(item.product_id || item.id || item.name), Number(item.qty || 0)]));
+                kitchenItems = cart.map(item => {
+                    const key = String(item.product_id || item.id || item.name);
+                    const addedQty = Number(item.qty || 0) - Number(originalByProduct.get(key) || 0);
+                    return addedQty > 0 ? { ...item, qty: addedQty } : null;
+                }).filter(Boolean);
+                if (!kitchenItems.length) {
+                    showPosToast('Add a new item before ordering an addition.', 'warning');
+                    setKitchenSendState('addition');
+                    return false;
+                }
+            }
+
             const orderPayload = {
-                id: generatedOrderId,
+                id: isAddition ? Date.now() : generatedOrderId,
                 session_id: registerSession.id,
                 client_order_uid: clientOrderUid,
                 order_ref: `${registerSession.id}-${generatedOrderId}`,
@@ -3612,16 +3657,27 @@
                 fulfillment_type: 'dine_in',
                 tab_label: '',
                 payments: [],
-                items: cart.map(item => ({ ...item }))
+                items: kitchenItems,
+                ...(isAddition ? { parent_order_id: parentOrderId, ticket_type: 'addition' } : {})
             };
 
             setKitchenSendState('sending');
             try {
-                const result = activeOrderId
+                const result = isAddition
+                    ? await postOrder(orderPayload)
+                    : activeOrderId
                     ? await updateOrder(activeOrderId, orderPayload)
                     : await postOrder(orderPayload);
                 const stillOnOperationTable = document.getElementById('table-selector')?.value === operationTableId;
                 if (!stillOnOperationTable) return true;
+                if (isAddition) {
+                    activeParentOrderDetails = activeParentOrderDetails || { items: activeOriginalItems, order_discount: getOrderDiscountRate(), service_charge_rate: getServiceChargeRate() };
+                    cart = kitchenItems.map(item => ({ ...item }));
+                    activeOriginalItems = kitchenItems.map(item => ({ ...item }));
+                    activeParentOrderId = parentOrderId;
+                    selectedIndex = null;
+                    renderCart();
+                }
                 activeOrderId = result.order.id;
                 activeOrderSentAt = result.order.metadata?.kitchen_sent_at || result.order.created_at || new Date().toISOString();
                 setKitchenStatus(result.order.status || 'queued');
