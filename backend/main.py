@@ -8103,15 +8103,24 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
     # Allocate one cashier payment across the parent and its linked additions.
     group_orders = [order_record]
     root_id = (order_record.get("metadata") or {}).get("parent_order_id")
-    if root_id is not None:
+    seen_roots = {int(order_id)}
+    while root_id is not None and int(root_id) not in seen_roots:
         root = get_stored_order(tenant_id, int(root_id))
-        if root is not None:
-            group_orders.insert(0, root)
-    for candidate in list_stored_orders(tenant_id):
-        if candidate.get("id") in {item.get("id") for item in group_orders}:
-            continue
-        if (candidate.get("metadata") or {}).get("parent_order_id") in {item.get("id") for item in group_orders}:
-            group_orders.append(candidate)
+        if root is None:
+            break
+        group_orders.insert(0, root)
+        seen_roots.add(int(root["id"]))
+        root_id = (root.get("metadata") or {}).get("parent_order_id")
+    candidates = list_stored_orders(tenant_id)
+    changed = True
+    while changed:
+        changed = False
+        known_ids = {int(item["id"]) for item in group_orders}
+        for candidate in candidates:
+            parent_id = (candidate.get("metadata") or {}).get("parent_order_id")
+            if candidate.get("id") not in known_ids and parent_id is not None and int(parent_id) in known_ids:
+                group_orders.append(candidate)
+                changed = True
     remaining_amount = float(payment.amount)
     payment_records = []
     for index, candidate in enumerate(group_orders):
