@@ -166,6 +166,7 @@
         let reconnectDelay = 2000;
         let ageTimer = null;
         let wakeLock = null;
+        let kdsSessionGeneration = 0;
 
         let currentActiveView = 'queued';
 
@@ -237,13 +238,14 @@
                     } else if (payload && payload.event === "REGISTER_CLOSED") {
                         // Register closure resets only the operational display;
                         // the backend keeps all historical orders and reports.
+                        kdsSessionGeneration += 1;
                         document.querySelectorAll('[data-order-card]').forEach(card => card.remove());
                         updateColumnCounters();
                         renderKitchenReport();
                     } else if (payload && ["ORDER_STATUS_UPDATED", "ORDER_UPDATED"].includes(payload.event)) {
                         const screenState = mapBackendStatusToKdsState(payload.data.status);
                         if (!document.getElementById(`order-${payload.data.id}`)) {
-                            loadSavedOrders();
+                            loadSavedOrders(kdsSessionGeneration);
                             return;
                         }
                         const existingCard = document.getElementById(`order-${payload.data.id}`);
@@ -303,11 +305,12 @@
             return stateMap[status] || "queued";
         }
 
-        async function loadSavedOrders() {
+        async function loadSavedOrders(expectedGeneration = kdsSessionGeneration) {
             try {
                 const payload = await GezhiAuth.authFetch(`/api/kds/${TENANT_ID}/orders`);
+                if (expectedGeneration !== kdsSessionGeneration) return;
                 payload.orders
-                    .filter(order => !["archived", "cancelled", "refunded"].includes(order.status))
+                    .filter(order => !["draft", "archived", "cancelled", "refunded"].includes(order.status))
                     .forEach(order => renderOrderCard(order, mapBackendStatusToKdsState(order.status)));
                 updateColumnCounters();
                 renderKitchenReport();
@@ -639,13 +642,16 @@
         // Script engine logic hook to append logs to side panel dynamically
         function logCompletedOrderMetric(orderId) {
             const container = document.getElementById('report-log-container');
-            const randomMinutes = Math.floor(Math.random() * 8) + 4;
-            const randomSeconds = Math.floor(Math.random() * 59);
+            const card = document.getElementById(`order-${orderId}`);
+            const createdAt = card?.dataset.createdAt ? new Date(card.dataset.createdAt) : new Date();
+            const elapsedSeconds = Math.max(0, Math.floor((Date.now() - createdAt.getTime()) / 1000));
+            const elapsedMinutes = Math.floor(elapsedSeconds / 60);
+            const elapsedRemainder = elapsedSeconds % 60;
 
             const logHtml = `
                 <div class="p-2 bg-white rounded border border-gray-100 flex justify-between items-center shadow-2xs">
                     <span class="font-bold text-gray-700">Order #${orderId}</span>
-                    <span class="font-mono text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">${randomMinutes}m ${randomSeconds}s</span>
+                    <span class="font-mono text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">${elapsedMinutes}m ${String(elapsedRemainder).padStart(2, '0')}s</span>
                 </div>
             `;
             container.insertAdjacentHTML('afterbegin', logHtml);

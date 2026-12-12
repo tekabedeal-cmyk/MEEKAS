@@ -1007,6 +1007,7 @@
         function renderTableOptions(tables = []) {
             const tableSelector = document.getElementById('table-selector');
             if (!tableSelector) return;
+            const previousValue = tableSelector.value;
             const fallbackTables = [
                 ...Array.from({ length: 30 }, (_, index) => ({ id: `I-${index + 1}`, name: `I-${index + 1}`, zone: 'Inside', status: 'available' })),
                 ...Array.from({ length: 10 }, (_, index) => ({ id: `V-${index + 1}`, name: `V-${index + 1}`, zone: 'Varanda', status: 'available' })),
@@ -1018,8 +1019,11 @@
                 return zoneTables.length ? `<optgroup label="${zone}">${zoneTables.map(table => `<option value="${escapeHtml(table.id)}">${escapeHtml(table.name || table.id)}${table.status && table.status !== 'available' ? ` • ${escapeHtml(table.status)}` : ''}</option>`).join('')}</optgroup>` : '';
             }).join('');
             const requestedTable = new URLSearchParams(window.location.search).get('table');
-            if (requestedTable && Array.from(tableSelector.options).some(option => option.value === requestedTable)) {
-                tableSelector.value = requestedTable;
+            const preferredValue = requestedTable && Array.from(tableSelector.options).some(option => option.value === requestedTable)
+                ? requestedTable
+                : previousValue;
+            if (preferredValue && Array.from(tableSelector.options).some(option => option.value === preferredValue)) {
+                tableSelector.value = preferredValue;
             }
             updateReleaseTableButton();
         }
@@ -1039,7 +1043,7 @@
             floorTables = floorTables.map(table => String(table.id) === tableId ? {
                 ...table,
                 status,
-                current_order_id: event.current_order_id ?? event.id ?? table.current_order_id ?? null,
+                current_order_id: status === 'available' ? null : (event.current_order_id ?? event.id ?? table.current_order_id ?? null),
                 guest_count: event.guest_count ?? table.guest_count ?? 0,
                 draft_order: event.order_status === 'draft' || event.draft_order === true
             } : table);

@@ -3503,13 +3503,51 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
         if order_ids:
             placeholders = ",".join("?" for _ in order_ids)
             order_statuses = {int(item["id"]): item["status"] for item in connection.execute(f"SELECT id, status FROM orders WHERE tenant_id = ? AND id IN ({placeholders})", [tenant_id, *order_ids]).fetchall()}
+        now = datetime.now(timezone.utc).isoformat()
+        # Repair the opposite form of drift as well: an active order may exist
+        # while a table pointer was lost by an older client or interrupted
+        # write. Only the current active service orders are considered; this
+        # does not alter historical orders or reports.
+        active_statuses = {
+            OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value,
+            OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value,
+        }
+        active_rows = connection.execute(
+            "SELECT id, table_number, status, guest_count, updated_at, created_at, metadata_json FROM orders WHERE tenant_id = ? AND status IN (?, ?, ?, ?, ?, ?)",
+            [tenant_id, *sorted(active_statuses)],
+        ).fetchall()
+        active_by_table = {}
+        for item in active_rows:
+            table_key = str(item["table_number"] or "")
+            if not table_key or table_key == "Walk-in":
+                continue
+            if item["status"] == OrderStatus.completed.value:
+                try:
+                    if json.loads(item["metadata_json"] or "{}").get("payment_state") == "paid":
+                        continue
+                except (TypeError, ValueError):
+                    pass
+            previous = active_by_table.get(table_key)
+            if previous is None or (str(item["updated_at"] or item["created_at"] or ""), int(item["id"])) > (str(previous["updated_at"] or previous["created_at"] or ""), int(previous["id"])):
+                active_by_table[table_key] = item
+        repaired_order_ids = {}
+        for row in rows:
+            if row["current_order_id"] is not None or row["status"] != "available":
+                continue
+            candidate = active_by_table.get(str(row["id"]))
+            if candidate is None:
+                continue
+            repaired_order_ids[str(row["id"])] = int(candidate["id"])
+            connection.execute(
+                "UPDATE restaurant_tables SET status = 'occupied', guest_count = ?, current_order_id = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND current_order_id IS NULL",
+                (int(candidate["guest_count"] or 1), int(candidate["id"]), now, tenant_id, str(row["id"])),
+            )
         # Older versions could leave a table marked occupied while its
         # current_order_id pointed to a completed/cancelled order.  That stale
         # pointer makes the next draft look like a conflicting order. Reconcile
         # it whenever the floor plan is read so every terminal sees the same
         # usable table state immediately.
         releasable = {OrderStatus.completed.value, OrderStatus.cancelled.value, OrderStatus.archived.value, ""}
-        now = datetime.now(timezone.utc).isoformat()
         for row in rows:
             current_id = row["current_order_id"]
             current_status = order_statuses.get(int(current_id)) if current_id is not None else None
@@ -3525,7 +3563,12 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
     tables = []
     for row in rows:
         table = row_to_restaurant_table(row)
-        status = order_statuses.get(int(row["current_order_id"])) if row["current_order_id"] is not None else None
+        repaired_id = repaired_order_ids.get(str(row["id"]))
+        if repaired_id is not None:
+            table["status"] = "occupied"
+            table["guest_count"] = int(active_by_table[str(row["id"])] ["guest_count"] or 1)
+            table["current_order_id"] = repaired_id
+        status = order_statuses.get(int(row["current_order_id"])) if row["current_order_id"] is not None else (active_by_table[str(row["id"])] ["status"] if repaired_id is not None else None)
         if row["current_order_id"] is not None and status in releasable:
             table["status"] = "available"
             table["guest_count"] = 0
@@ -6749,6 +6792,9 @@ async def kitchen_orders(tenant_id: str, authorization: str = Header(default="")
     orders = list_stored_orders(tenant_id) if active_session else []
     if active_session:
         orders = [order for order in orders if str(order.get("session_id")) == str(active_session["id"])]
+    # Drafts reserve a table but have not been sent to the kitchen. They must
+    # never appear as queued tickets on the operational display.
+    orders = [order for order in orders if order.get("status") != OrderStatus.draft.value]
     return {"orders": [kitchen_order_payload(order) for order in orders]}
 
 
@@ -7773,6 +7819,22 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
     session = get_pos_session(tenant_id, order.session_id)
     if session is None or session["status"] != PosSessionStatus.active.value:
         raise HTTPException(status_code=409, detail="POS session is not active")
+
+    # A POS ticket is the single active ticket for a table. Concurrent staff
+    # requests must reopen/update that ticket instead of creating a second
+    # orphaned order that the floor plan cannot represent.
+    if order.source == "pos" and str(order.table_number or "") not in {"", "Walk-in"}:
+        canonical_table_id = resolve_restaurant_table_id(tenant_id, order.table_number)
+        if not canonical_table_id:
+            raise HTTPException(status_code=404, detail="Table not found")
+        order.table_number = canonical_table_id
+        table = next((item for item in list_restaurant_tables(tenant_id) if str(item.get("id")) == canonical_table_id), None)
+        occupying_id = table.get("current_order_id") if table else None
+        if occupying_id not in {None, "", order.id, int(order.id)}:
+            occupying = get_stored_order(tenant_id, int(occupying_id))
+            active_table_statuses = {OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value}
+            if occupying and occupying.get("status") in active_table_statuses:
+                raise HTTPException(status_code=409, detail="This table already has an active order. Reopen it before adding items.")
 
     existing_by_uid = get_order_by_client_uid(tenant_id, order.client_order_uid)
     if existing_by_uid is not None:
