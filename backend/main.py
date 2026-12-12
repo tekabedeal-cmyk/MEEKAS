@@ -166,6 +166,11 @@ async def broadcast_order_event(tenant_id: str, payload: dict):
     await pos_hub.broadcast_order(tenant_id, payload)
 
 
+async def broadcast_kds_event(tenant_id: str, payload: dict):
+    """Send display-only lifecycle events to kitchen screens."""
+    await kds_hub.broadcast_order(tenant_id, payload)
+
+
 class OrderStatus(str, Enum):
     queued = "queued"
     preparing = "preparing"
@@ -6737,7 +6742,14 @@ def kitchen_order_payload(order: dict) -> dict:
 @app.get("/api/kds/{tenant_id}/orders")
 async def kitchen_orders(tenant_id: str, authorization: str = Header(default="")):
     require_kitchen_user(tenant_id, authorization)
-    return {"orders": [kitchen_order_payload(order) for order in list_stored_orders(tenant_id)]}
+    active_session = get_active_pos_session(tenant_id)
+    # KDS is an operational view of the current register only. Historical
+    # tickets remain untouched in orders/reports and are deliberately excluded
+    # when the register is closed or a new session starts.
+    orders = list_stored_orders(tenant_id) if active_session else []
+    if active_session:
+        orders = [order for order in orders if str(order.get("session_id")) == str(active_session["id"])]
+    return {"orders": [kitchen_order_payload(order) for order in orders]}
 
 
 @app.patch("/api/kds/{tenant_id}/orders/{order_id}/status")
@@ -7130,6 +7142,12 @@ async def close_pos_session_endpoint(tenant_id: str, session_id: str, payload: P
     session = close_pos_session(tenant_id, session_id, payload, user["id"])
     if session is None:
         raise HTTPException(status_code=404, detail="POS session not found")
+    # Clear only the live kitchen display. Orders, payments, audit records, and
+    # reports remain permanently available in the database.
+    await broadcast_kds_event(tenant_id, {
+        "event": "REGISTER_CLOSED",
+        "data": {"session_id": session_id, "closed_at": session.get("closed_at", "")},
+    })
     return {"status": "success", "session": session}
 
 

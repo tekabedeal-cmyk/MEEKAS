@@ -234,6 +234,12 @@
                     const payload = JSON.parse(event.data);
                     if (payload && payload.event === "NEW_ORDER") {
                         renderNewOrderCard(payload.data);
+                    } else if (payload && payload.event === "REGISTER_CLOSED") {
+                        // Register closure resets only the operational display;
+                        // the backend keeps all historical orders and reports.
+                        document.querySelectorAll('[data-order-card]').forEach(card => card.remove());
+                        updateColumnCounters();
+                        renderKitchenReport();
                     } else if (payload && ["ORDER_STATUS_UPDATED", "ORDER_UPDATED"].includes(payload.event)) {
                         const screenState = mapBackendStatusToKdsState(payload.data.status);
                         if (!document.getElementById(`order-${payload.data.id}`)) {
