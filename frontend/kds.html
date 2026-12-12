@@ -472,7 +472,7 @@
                 return;
             }
 
-            const tableLabel = (orderData.table_number === 99 || orderData.table_number === "Walk-in") ? "Walk-in Customer" : `Table #${orderData.table_number}`;
+            const tableLabel = orderData.table_name || ((orderData.table_number === 99 || orderData.table_number === "Walk-in") ? "Walk-in Customer" : `Table #${orderData.table_number}`);
             const labelStr = tableLabel;
             const orderItems = renderOrderItems(orderData);
             const createdAt = orderData.created_at || new Date().toISOString();

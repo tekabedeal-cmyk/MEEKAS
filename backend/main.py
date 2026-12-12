@@ -6760,12 +6760,18 @@ async def pos_websocket_endpoint(websocket: WebSocket, tenant_id: str, access_to
         pos_hub.disconnect(tenant_id, websocket)
 
 
-def kitchen_order_payload(order: dict) -> dict:
+def kitchen_order_payload(order: dict, tenant_id: str = "") -> dict:
     """Return the preparation data required by an authenticated kitchen display."""
+    table_number = order.get("table_number", "")
+    table_name = "Walk-in Customer" if str(table_number) in {"", "Walk-in", "99"} else str(table_number)
+    if tenant_id and table_name != "Walk-in Customer":
+        table = next((item for item in list_restaurant_tables(tenant_id) if str(item.get("id")) == str(table_number)), None)
+        table_name = str((table or {}).get("name") or table_number)
     return {
         "id": order["id"],
         "session_ticket_number": order.get("session_ticket_number", 0),
-        "table_number": order.get("table_number", ""),
+        "table_number": table_number,
+        "table_name": table_name,
         "tab_label": order.get("tab_label") or order.get("metadata", {}).get("tab_label", ""),
         "waiter_name": first_name(order.get("waiter_name", "")),
         "guest_count": order.get("guest_count", 0),
@@ -6799,7 +6805,7 @@ async def kitchen_orders(tenant_id: str, authorization: str = Header(default="")
     # Drafts reserve a table but have not been sent to the kitchen. They must
     # never appear as queued tickets on the operational display.
     orders = [order for order in orders if order.get("status") != OrderStatus.draft.value]
-    return {"orders": [kitchen_order_payload(order) for order in orders]}
+    return {"orders": [kitchen_order_payload(order, tenant_id) for order in orders]}
 
 
 @app.patch("/api/kds/{tenant_id}/orders/{order_id}/status")
@@ -6817,7 +6823,7 @@ async def kitchen_order_status(tenant_id: str, order_id: int, status_update: Ord
             connection, tenant_id, user["id"], "Kitchen Status Update", "orders", str(order_id),
             {"status": before.get("status", "") if before else ""}, {"status": order_record["status"]},
         )
-    payload = kitchen_order_payload(order_record)
+    payload = kitchen_order_payload(order_record, tenant_id)
     await broadcast_order_event(tenant_id, {"event": "ORDER_STATUS_UPDATED", "data": payload})
     return {"status": "success", "order": payload}
 
@@ -7688,7 +7694,7 @@ async def cashier_cancel_order(tenant_id: str, order_id: int, payload: Cancellat
         remaining = next((candidate for candidate in list_stored_orders(tenant_id) if candidate.get("id") != order_id and str(candidate.get("table_number")) == str(order.get("table_number")) and candidate.get("status") in active_statuses), None)
         with get_db_connection() as connection:
             set_restaurant_table_state(connection, tenant_id, str(order["table_number"]), "occupied" if remaining else "available", remaining.get("guest_count", 1) if remaining else 0, remaining.get("id") if remaining else None)
-    await broadcast_order_event(tenant_id, {"event": "ORDER_CANCELLED", "data": kitchen_order_payload(updated)})
+    await broadcast_order_event(tenant_id, {"event": "ORDER_CANCELLED", "data": kitchen_order_payload(updated, tenant_id)})
     return {"status": "success", "order": updated}
 
 
@@ -7719,7 +7725,7 @@ async def decide_cancellation_request(tenant_id: str, order_id: int, payload: Ca
         remaining = next((candidate for candidate in list_stored_orders(tenant_id) if candidate.get("id") != order_id and str(candidate.get("table_number")) == str(order.get("table_number")) and candidate.get("status") in active_statuses), None)
         with get_db_connection() as connection:
             set_restaurant_table_state(connection, tenant_id, str(order["table_number"]), "occupied" if remaining else "available", remaining.get("guest_count", 1) if remaining else 0, remaining.get("id") if remaining else None)
-    await broadcast_order_event(tenant_id, {"event": "CANCELLATION_DECIDED", "data": kitchen_order_payload(updated)})
+    await broadcast_order_event(tenant_id, {"event": "CANCELLATION_DECIDED", "data": kitchen_order_payload(updated, tenant_id)})
     return {"status": "success", "order": updated, "request": request}
 
 
@@ -7917,7 +7923,7 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
     print(f"New Order Received at POS: {order_record}")
     await broadcast_order_event(tenant_id, {
         "event": "NEW_ORDER",
-        "data": kitchen_order_payload(order_record)
+        "data": kitchen_order_payload(order_record, tenant_id)
     })
     return {"status": "success", "order": order_record}
 
@@ -8005,7 +8011,7 @@ async def update_order(
             set_restaurant_table_state(connection, tenant_id, str(updated["table_number"]), "occupied", updated.get("guest_count", 1), order_id)
     enqueue_kitchen_print_jobs(tenant_id, updated)
     record_pos_sync_event(tenant_id, f"update-{order_id}-{updated['updated_at']}", "orders", updated, SyncStatus.synced, str(order_id))
-    await broadcast_order_event(tenant_id, {"event": "ORDER_UPDATED", "data": kitchen_order_payload(updated)})
+    await broadcast_order_event(tenant_id, {"event": "ORDER_UPDATED", "data": kitchen_order_payload(updated, tenant_id)})
     return {"status": "success", "order": updated}
 
 
@@ -8034,7 +8040,7 @@ async def update_order_item_status(
 
     await broadcast_order_event(tenant_id, {
         "event": "ORDER_ITEM_STATUS_UPDATED",
-        "data": kitchen_order_payload(order_record)
+        "data": kitchen_order_payload(order_record, tenant_id)
     })
     return {"status": "success", "order": order_record}
 
