@@ -7982,7 +7982,22 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
         raise HTTPException(status_code=404, detail="Order not found")
     if is_waiter_only_user(current_user) and str(order_record.get("waiter_name") or "") not in service_worker_order_names(current_user):
         raise HTTPException(status_code=403, detail="Waiters can only take payment for their own orders")
-    return {"status": "success", "payment": add_order_payment(tenant_id, order_id, payment, current_user), **get_order_payment_summary(tenant_id, order_id)}
+    payment_record = add_order_payment(tenant_id, order_id, payment, current_user)
+    payment_summary = get_order_payment_summary(tenant_id, order_id)
+    response = {"status": "success", "payment": payment_record, **payment_summary}
+    if payment_summary["paid_total"] >= calculate_order_total(order_record):
+        table_id = str(order_record.get("table_number") or "")
+        if table_id and table_id != "Walk-in":
+            table = next((item for item in list_restaurant_tables(tenant_id) if str(item.get("id")) == table_id), None)
+            if table:
+                response["table"] = table
+                await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {
+                    "table_id": table_id,
+                    "status": table.get("status", "available"),
+                    "current_order_id": table.get("current_order_id"),
+                    "guest_count": table.get("guest_count", 0),
+                }})
+    return response
 
 
 @app.get("/api/orders/{tenant_id}/{order_id}/payments")

@@ -3525,7 +3525,9 @@
                     body: JSON.stringify({ method: selectedPaymentMethod, amount: due, reference: activePaymentReference })
                 });
                 if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Payment failed.');
+                const paymentResult = await response.json().catch(() => ({}));
                 showPosToast(`Payment accepted via ${selectedPaymentMethod}. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`, 'success', 5000);
+                if (paymentResult.table) applyTableEvent(paymentResult.table);
                 clearCart();
                 activeOrderId = null;
                 activeTabLabel = '';
