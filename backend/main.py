@@ -3521,12 +3521,14 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             table_key = str(item["table_number"] or "")
             if not table_key or table_key == "Walk-in":
                 continue
-            if item["status"] == OrderStatus.completed.value:
-                try:
-                    if json.loads(item["metadata_json"] or "{}").get("payment_state") == "paid":
-                        continue
-                except (TypeError, ValueError):
-                    pass
+            # A paid ticket may still be queued/preparing on the kitchen
+            # display. It must not re-occupy the table after payment has
+            # already released it.
+            try:
+                if json.loads(item["metadata_json"] or "{}").get("payment_state") == "paid":
+                    continue
+            except (TypeError, ValueError):
+                pass
             previous = active_by_table.get(table_key)
             if previous is None or (str(item["updated_at"] or item["created_at"] or ""), int(item["id"])) > (str(previous["updated_at"] or previous["created_at"] or ""), int(previous["id"])):
                 active_by_table[table_key] = item

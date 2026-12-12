@@ -20,6 +20,11 @@
     }
 
     function mountThemeControl() {
+        // Theme choice is an Apps/workspace preference. Keep the selector out
+        // of POS, KDS, reports, and every other operational screen while the
+        // selected token continues to style the whole system.
+        const pageName = (window.location.pathname.split('/').pop() || 'index.html').toLowerCase();
+        if (pageName !== 'apps.html') return;
         if (document.querySelector('[data-theme-control]')) return;
         const control = document.createElement('label');
         control.dataset.themeControl = 'true';
