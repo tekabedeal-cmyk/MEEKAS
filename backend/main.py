@@ -3521,9 +3521,20 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
         ).fetchall()
         order_ids = [int(row["current_order_id"]) for row in rows if row["current_order_id"] is not None]
         order_statuses = {}
+        paid_order_ids = set()
         if order_ids:
             placeholders = ",".join("?" for _ in order_ids)
-            order_statuses = {int(item["id"]): item["status"] for item in connection.execute(f"SELECT id, status FROM orders WHERE tenant_id = ? AND id IN ({placeholders})", [tenant_id, *order_ids]).fetchall()}
+            linked_orders = connection.execute(
+                f"SELECT id, status, metadata_json FROM orders WHERE tenant_id = ? AND id IN ({placeholders})",
+                [tenant_id, *order_ids],
+            ).fetchall()
+            order_statuses = {int(item["id"]): item["status"] for item in linked_orders}
+            for item in linked_orders:
+                try:
+                    if json.loads(item["metadata_json"] or "{}").get("payment_state") == "paid":
+                        paid_order_ids.add(int(item["id"]))
+                except (TypeError, ValueError):
+                    pass
         now = datetime.now(timezone.utc).isoformat()
         # Repair the opposite form of drift as well: an active order may exist
         # while a table pointer was lost by an older client or interrupted
@@ -3570,11 +3581,16 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
         # pointer makes the next draft look like a conflicting order. Reconcile
         # it whenever the floor plan is read so every terminal sees the same
         # usable table state immediately.
-        releasable = {OrderStatus.completed.value, OrderStatus.cancelled.value, OrderStatus.archived.value, ""}
+        # Kitchen completion is not payment.  A completed ticket must keep
+        # the table occupied until it is paid or explicitly cancelled.
+        releasable = {OrderStatus.cancelled.value, OrderStatus.archived.value, ""}
         for row in rows:
             current_id = row["current_order_id"]
             current_status = order_statuses.get(int(current_id)) if current_id is not None else None
-            if current_id is not None and current_status in releasable:
+            if current_id is not None and (
+                current_status in releasable
+                or (current_status == OrderStatus.completed.value and int(current_id) in paid_order_ids)
+            ):
                 connection.execute(
                     """
                     UPDATE restaurant_tables
@@ -3592,7 +3608,10 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             table["guest_count"] = int(active_by_table[str(row["id"])] ["guest_count"] or 1)
             table["current_order_id"] = repaired_id
         status = order_statuses.get(int(row["current_order_id"])) if row["current_order_id"] is not None else (active_by_table[str(row["id"])] ["status"] if repaired_id is not None else None)
-        if row["current_order_id"] is not None and status in releasable:
+        if row["current_order_id"] is not None and (
+            status in releasable
+            or (status == OrderStatus.completed.value and int(row["current_order_id"]) in paid_order_ids)
+        ):
             table["status"] = "available"
             table["guest_count"] = 0
             table["current_order_id"] = None
@@ -8170,9 +8189,12 @@ async def release_table(tenant_id: str, table_id: str, authorization: str = Head
     if not canonical_table_id:
         raise HTTPException(status_code=404, detail="Table not found")
     table_id = canonical_table_id
-    # A completed or cancelled ticket no longer occupies the table. Draft, queued
-    # and ready tickets still represent service that must be settled or cancelled.
-    active_statuses = {OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value}
+    # A completed kitchen ticket may still be unpaid, so it continues to occupy
+    # the table until payment or explicit cancellation.
+    active_statuses = {
+        OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value,
+        OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value,
+    }
     active_orders = [
         order for order in list_stored_orders(tenant_id)
         if str(order.get("table_number")) == table_id and order.get("status") in active_statuses
