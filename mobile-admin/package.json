@@ -9,6 +9,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.0.2",
     "expo": "^58.0.0",
     "expo-asset": "~58.0.21",
     "expo-build-properties": "~58.0.12",
