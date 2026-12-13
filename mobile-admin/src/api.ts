@@ -18,6 +18,12 @@ export async function loadAdminSnapshot({ baseUrl, tenantId, token }: AdminApiCo
   const sessions = await sessionsResponse.json().catch(() => ({}));
   const notifications = await notificationsResponse.json().catch(() => ({}));
   const cancellations = await cancellationsResponse.json().catch(() => ({}));
+  let sessionReport: any = null;
+  if (session.session?.id) {
+    const sessionReportResponse = await fetch(`${baseUrl}/api/pos/${tenantId}/sessions/${encodeURIComponent(session.session.id)}/report`, { headers });
+    sessionReport = await sessionReportResponse.json().catch(() => ({}));
+    if (!sessionReportResponse.ok) throw new Error(sessionReport.detail || 'Live session orders could not be loaded.');
+  }
   if (!reportResponse.ok) throw new Error(report.detail || 'Report could not be loaded.');
   if (!sessionResponse.ok) throw new Error(session.detail || 'Register session could not be loaded.');
   if (!sessionsResponse.ok) throw new Error(sessions.detail || 'Session history could not be loaded.');
@@ -26,6 +32,7 @@ export async function loadAdminSnapshot({ baseUrl, tenantId, token }: AdminApiCo
   return {
     report,
     session: session.session || null,
+    sessionReport,
     sessions: sessions.sessions || [],
     notifications: notifications.notifications || [],
     cancellations: cancellations.requests || [],
