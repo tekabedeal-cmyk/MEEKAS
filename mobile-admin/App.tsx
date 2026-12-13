@@ -115,10 +115,6 @@ export default function App() {
       {splashIcons.map((item, index) => <Animated.Text key={`${item.symbol}-${index}`} style={[styles.splashIcon, { left: item.left, top: item.top, color: palette.gold, opacity: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.24, 0.72] }), transform: [{ scale: logoScale }] }]}>{item.symbol}</Animated.Text>)}
       <Animated.View style={[styles.splashGlow, { backgroundColor: palette.gold, opacity: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.04, 0.14] }), transform: [{ scale: logoScale }] }]} />
       <Animated.Image source={require('./assets/icon-main.png')} style={[styles.splashLogo, { opacity: logoOpacity, transform: [{ scale: logoScale }] }]} resizeMode="contain" />
-      <Text style={[styles.splashBrand, { color: palette.text }]}>MEEKA</Text>
-      <Text style={[styles.splashSubtitle, { color: palette.muted }]}>Admin workspace</Text>
-      <ActivityIndicator color={palette.gold} style={styles.splashLoader} />
-      <Text style={[styles.splashStatus, { color: palette.muted }]}>Preparing your workspace</Text>
     </SafeAreaView>;
   }
 
@@ -199,11 +195,7 @@ const styles = StyleSheet.create({
   traceTop: { top: '29%', left: '7%', transform: [{ rotate: '-28deg' }] },
   traceBottom: { bottom: '29%', right: '7%', transform: [{ rotate: '-28deg' }] },
   splashIcon: { position: 'absolute', fontSize: 25, fontWeight: '700' },
-  splashLogo: { width: 190, height: 190 },
-  splashBrand: { fontSize: 34, fontWeight: '900', letterSpacing: 8, marginTop: 24 },
-  splashSubtitle: { fontSize: 14, fontWeight: '700', letterSpacing: 2, marginTop: 8 },
-  splashLoader: { marginTop: 42 },
-  splashStatus: { fontSize: 12, marginTop: 12 },
+  splashLogo: { width: 235, height: 235 },
   container: { flex: 1, padding: 28, justifyContent: 'center' },
   dashboardContainer: { justifyContent: 'flex-start', paddingBottom: 40 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
