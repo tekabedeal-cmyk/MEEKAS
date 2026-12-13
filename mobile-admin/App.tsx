@@ -19,7 +19,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loadingReport, setLoadingReport] = useState(false);
   const [booting, setBooting] = useState(true);
-  const [screen, setScreen] = useState<'home' | 'reports' | 'sessions' | 'alerts'>('home');
+  const [screen, setScreen] = useState<'home' | 'orders' | 'reports' | 'sessions' | 'alerts'>('home');
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
@@ -128,7 +128,8 @@ export default function App() {
         <View style={[styles.statusBanner, { backgroundColor: palette.surface, borderColor: palette.border }]}><View><Text style={[styles.statusTitle, { color: palette.text }]}>{session ? 'Register is open' : 'Register is closed'}</Text><Text style={[styles.statusMeta, { color: palette.muted }]}>{lastUpdated ? `Updated at ${lastUpdated}` : 'Loading the latest ERP snapshot'}</Text></View><View style={[styles.statusDot, { backgroundColor: session ? '#18b981' : '#9b8f78' }]} /></View>
         {loadingReport && <ActivityIndicator color={palette.gold} style={styles.loader} />}
         {!!error && <Text style={styles.error}>{error}</Text>}
-        <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'alerts'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>
+        {screen !== 'orders' && <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'alerts'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
+        {screen === 'orders' && <Pressable style={styles.backButton} onPress={() => setScreen('home')}><Text style={styles.backText}>‹ Back to Home</Text></Pressable>}
         {(screen === 'home' || screen === 'reports') && <View style={styles.metrics}>
           <Metric label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} />
           <Metric label="Tickets" value={String(report?.summary?.total_tickets || 0)} />
@@ -136,8 +137,9 @@ export default function App() {
           <Metric label="Session" value={session ? 'Open' : 'Closed'} />
         </View>}
         {screen === 'home' && <>
-          <View style={styles.card}><Text style={styles.cardTitle}>Recent orders</Text>{(report?.recent_orders || []).slice(0, 8).map((order: any) => <Pressable key={String(order.id)} style={styles.orderRow} onPress={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status} · Tap for details</Text>{selectedOrder?.id === order.id && <Text style={styles.detailText}>Waiter: {order.waiter_name || 'Not recorded'}{order.created_at ? `\nCreated: ${order.created_at}` : ''}{order.payment_method ? `\nPayment: ${order.payment_method}` : ''}</Text>}</Pressable>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>
+          <Pressable style={styles.card} onPress={() => setScreen('orders')}><Text style={styles.cardTitle}>Recent orders</Text><Text style={styles.cardText}>Review orders, tables, waiters, statuses, and payment details.</Text><Text style={styles.openLink}>Open orders ›</Text></Pressable>
         </>}
+        {screen === 'orders' && <View style={styles.card}><Text style={styles.cardTitle}>Orders</Text>{(report?.recent_orders || []).map((order: any) => <Pressable key={String(order.id)} style={styles.orderRow} onPress={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status} · Tap for details</Text>{selectedOrder?.id === order.id && <Text style={styles.detailText}>Waiter: {order.waiter_name || 'Not recorded'}{order.created_at ? `\nCreated: ${order.created_at}` : ''}{order.payment_method ? `\nPayment: ${order.payment_method}` : ''}{order.total ? `\nTotal: ${Number(order.total).toFixed(2)} Br` : ''}</Text>}</Pressable>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>}
         {screen === 'reports' && <>
           <View style={styles.card}><Text style={styles.cardTitle}>Top items</Text>{(report?.top_items || []).slice(0, 5).map((item: any) => <Pressable key={item.name} style={[styles.orderRow, selectedItem?.name === item.name && styles.selectedRow]} onPress={() => setSelectedItem(selectedItem?.name === item.name ? null : item)}><Text style={styles.orderName}>{item.name}</Text><Text style={styles.orderMeta}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br · Tap to highlight</Text></Pressable>)}{!report?.top_items?.length && <Text style={styles.cardText}>No item sales yet.</Text>}</View>
           <View style={styles.card}><Text style={styles.cardTitle}>Waiter totals</Text>{(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => <View key={waiter.name} style={styles.orderRow}><Text style={styles.orderName}>{waiter.name}</Text><Text style={styles.orderMeta}>{waiter.orders} orders · {Number(waiter.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.waiter_totals?.length && <Text style={styles.cardText}>No waiter sales yet.</Text>}</View>
@@ -178,6 +180,9 @@ const styles = StyleSheet.create({
   error: { color: '#fca5a5', fontSize: 13, fontWeight: '700', marginTop: 12 },
   logout: { color: '#d8a928', fontSize: 13, fontWeight: '800', marginTop: 8 },
   themeToggle: { fontSize: 13, fontWeight: '900' },
+  backButton: { alignSelf: 'flex-start', marginTop: 24, paddingVertical: 8 },
+  backText: { color: '#d8a928', fontSize: 14, fontWeight: '900' },
+  openLink: { color: '#d8a928', fontSize: 13, fontWeight: '900', marginTop: 16 },
   loader: { marginTop: 22 },
   tabs: { flexDirection: 'row', gap: 8, marginTop: 24 },
   tab: { borderColor: '#5b4515', borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9 },
