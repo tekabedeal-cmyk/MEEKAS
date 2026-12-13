@@ -3233,6 +3233,19 @@
             renderCart();
         }
 
+        function discardEmptyDraftIfNeeded() {
+            if (cart.length || !activeOrderId || activeKitchenStatus !== 'draft') return;
+            const draftId = activeOrderId;
+            activeOrderId = null;
+            activeKitchenStatus = '';
+            activeOrderSentAt = '';
+            activePaymentReference = '';
+            setKitchenSendState('ready');
+            void GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(draftId)}/draft`, { method: 'DELETE' })
+                .then(() => loadTables())
+                .catch(error => console.warn('Empty draft could not be discarded:', error));
+        }
+
         function editSelectedItemNote() {
             if (selectedIndex === null || !cart[selectedIndex]) {
                 alert('Select a menu item first.');
@@ -3345,6 +3358,7 @@
             updateCashierCancelButton();
             
             if (cart.length === 0) {
+                discardEmptyDraftIfNeeded();
                 container.innerHTML = `<div class="flex min-h-full flex-col items-center justify-center gap-4 px-6 py-12 text-center"><p id="empty-cart-msg" class="text-sm font-semibold text-gray-400">Ticket is currently empty.</p><button id="release-table-btn" type="button" onclick="releaseSelectedTable()" class="hidden rounded-xl border border-[#d9bf7b] bg-[#fff8e6] px-5 py-3 text-sm font-black text-[#76500a] hover:bg-[#f9edca]">Release table</button></div>`;
                 document.getElementById('cart-subtotal').innerText = '0.00 Br';
                 document.getElementById('cart-item-count').innerText = '(0 items)';
@@ -3545,6 +3559,10 @@
                 setKitchenStatus('');
                 setKitchenSendState('ready');
                 switchScreen('cart');
+                // A paid ticket releases its table on the server. Return to
+                // the live floor plan immediately so the cashier sees the
+                // available table without an extra navigation step.
+                showPosSection('tables');
                 await loadTables();
             } catch (err) { showPosToast(err.message || 'Payment could not be validated.', 'error', 5000); }
             finally {
