@@ -974,6 +974,11 @@
         }
 
         function setKitchenStatus(status = '') {
+            // A delayed websocket event must never downgrade a ticket that the
+            // kitchen has already completed.  Doing so incorrectly routed a
+            // later addition through the immutable regular-update endpoint.
+            const completed = activeKitchenStatus === 'completed';
+            if (completed && ['draft', 'queued', 'preparing', 'ready'].includes(status)) return;
             activeKitchenStatus = status;
             const indicator = document.getElementById('kitchen-status-indicator');
             if (!indicator) return;
@@ -3639,7 +3644,10 @@
             if (draftSaveInFlight && draftSaveInFlightTableId === tableSelectValue) {
                 await draftSaveInFlight;
             }
-            const isAddition = Boolean(activeOrderId && activeKitchenStatus === 'completed' && kitchenSendState === 'addition');
+            // Completed tickets are immutable.  If a stale status event left
+            // the button in the generic update state, still route the change
+            // to the separate addition-ticket flow.
+            const isAddition = Boolean(activeOrderId && activeKitchenStatus === 'completed' && !['sent', 'sending'].includes(kitchenSendState));
             const isNewOrder = !activeOrderId || isAddition;
             const generatedOrderId = activeOrderId || Date.now();
             const clientOrderUid = makeClientUid();
