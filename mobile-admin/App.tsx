@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useEffect } from 'react';
+import * as SecureStore from 'expo-secure-store';
 
 const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || '').replace(/\/$/, '');
 const TENANT_ID = process.env.EXPO_PUBLIC_TENANT_ID || 'tenant_001';
@@ -14,6 +15,7 @@ export default function App() {
   const [report, setReport] = useState<any>(null);
   const [session, setSession] = useState<any>(null);
   const [loadingReport, setLoadingReport] = useState(false);
+  const [booting, setBooting] = useState(true);
 
   async function signIn() {
     if (!/^\d{4}$/.test(pin)) {
@@ -35,6 +37,7 @@ export default function App() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || 'PIN sign-in failed.');
       setToken(payload.access_token || null);
+      if (payload.access_token) await SecureStore.setItemAsync('meekas-admin-access-token', payload.access_token);
       setPin('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'PIN sign-in failed.');
@@ -66,6 +69,16 @@ export default function App() {
   }
 
   useEffect(() => { void loadDashboard(); }, [token]);
+
+  useEffect(() => {
+    void SecureStore.getItemAsync('meekas-admin-access-token').then(savedToken => {
+      if (savedToken) setToken(savedToken);
+    }).finally(() => setBooting(false));
+  }, []);
+
+  if (booting) {
+    return <SafeAreaView style={styles.safe}><ActivityIndicator color="#d8a928" style={styles.bootLoader} /></SafeAreaView>;
+  }
 
   if (!token) {
     return (
@@ -99,7 +112,7 @@ export default function App() {
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
       <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.headerRow}><View><Text style={styles.eyebrow}>MEEKA'S ERP</Text><Text style={styles.title}>Admin mobile</Text></View><Pressable onPress={() => { setToken(null); setReport(null); }}><Text style={styles.logout}>Sign out</Text></Pressable></View>
+        <View style={styles.headerRow}><View><Text style={styles.eyebrow}>MEEKA'S ERP</Text><Text style={styles.title}>Admin mobile</Text></View><Pressable onPress={() => { void SecureStore.deleteItemAsync('meekas-admin-access-token'); setToken(null); setReport(null); }}><Text style={styles.logout}>Sign out</Text></Pressable></View>
         <Text style={styles.subtitle}>Read-only business overview. Operational work stays in the web ERP.</Text>
         {loadingReport && <ActivityIndicator color="#d8a928" style={styles.loader} />}
         {!!error && <Text style={styles.error}>{error}</Text>}
@@ -110,6 +123,8 @@ export default function App() {
           <Metric label="Session" value={session ? 'Open' : 'Closed'} />
         </View>
         <View style={styles.card}><Text style={styles.cardTitle}>Recent orders</Text>{(report?.recent_orders || []).slice(0, 8).map((order: any) => <View key={String(order.id)} style={styles.orderRow}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status}</Text></View>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>
+        <View style={styles.card}><Text style={styles.cardTitle}>Top items</Text>{(report?.top_items || []).slice(0, 5).map((item: any) => <View key={item.name} style={styles.orderRow}><Text style={styles.orderName}>{item.name}</Text><Text style={styles.orderMeta}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.top_items?.length && <Text style={styles.cardText}>No item sales yet.</Text>}</View>
+        <View style={styles.card}><Text style={styles.cardTitle}>Waiter totals</Text>{(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => <View key={waiter.name} style={styles.orderRow}><Text style={styles.orderName}>{waiter.name}</Text><Text style={styles.orderMeta}>{waiter.orders} orders · {Number(waiter.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.waiter_totals?.length && <Text style={styles.cardText}>No waiter sales yet.</Text>}</View>
         <Pressable style={styles.button} onPress={() => void loadDashboard()}><Text style={styles.buttonText}>Refresh report</Text></Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -122,6 +137,7 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#17130b' },
+  bootLoader: { flex: 1 },
   container: { flex: 1, padding: 28, justifyContent: 'center' },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   eyebrow: { color: '#d8a928', fontSize: 12, fontWeight: '800', letterSpacing: 3 },
