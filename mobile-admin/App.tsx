@@ -167,7 +167,7 @@ export default function App() {
         {screen !== 'orders' && screen !== 'reports' && screen !== 'waiters' && <View style={styles.tabs}>{(['home', 'waiters', 'sessions', 'cancellations'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
         {screen === 'reports' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Reports</Text></View>}
         {screen === 'waiters' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Waiters</Text></View>}
-        {screen === 'orders' && <View style={[styles.ordersHeader, { backgroundColor: palette.surface, borderColor: palette.border }]}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.ordersHeaderTitle, { color: palette.gold }]}>Live orders</Text></View>}
+        {screen === 'orders' && <View style={[styles.ordersHeader, { backgroundColor: themeMode === 'dark' ? '#3a2b0d' : '#fff1c7', borderColor: palette.gold }]}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.ordersHeaderTitle, { color: palette.text }]}>Live orders</Text></View>}
         {screen === 'home' && <View style={styles.metrics}>
           <Metric size="wide" icon="cash-outline" label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} pulse={bootPulse} palette={palette} />
           <Metric size="top" icon="receipt-outline" label="Tickets" value={String(report?.summary?.total_tickets || 0)} pulse={bootPulse} palette={palette} />
@@ -193,8 +193,8 @@ export default function App() {
         {screen === 'waiters' && session && <View style={[styles.card, styles.reportCard]}><Text style={styles.cardTitle}>Waiter performance</Text><View style={styles.sortButtons}><Pressable style={[styles.sortButton, waiterSort === 'orders' && styles.sortButtonActive]} onPress={() => setWaiterSort('orders')}><Text style={[styles.sortText, waiterSort === 'orders' && styles.sortTextActive]}>Orders served</Text></Pressable><Pressable style={[styles.sortButton, waiterSort === 'revenue' && styles.sortButtonActive]} onPress={() => setWaiterSort('revenue')}><Text style={[styles.sortText, waiterSort === 'revenue' && styles.sortTextActive]}>Revenue</Text></Pressable></View>{rankedWaiters.map((waiter: any, index: number) => <View key={waiter.name} style={styles.rankRow}><Ionicons name={index < 3 ? 'medal-outline' : 'person-outline'} size={25} color={index === 0 ? '#e1b23a' : index === 1 ? '#b9c2cf' : index === 2 ? '#bd7d4a' : palette.gold} /><View style={styles.rankCopy}><Text style={[styles.rankNumber, { color: palette.gold }]}>#{index + 1}</Text><Text style={[styles.orderName, { color: palette.text }]}>{waiter.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{waiter.orders || 0} orders · {Number(waiter.revenue || 0).toFixed(2)} Br served</Text></View></View>)}{!rankedWaiters.length && <Text style={styles.cardText}>No waiter performance data is available.</Text>}</View>}
         {screen === 'sessions' && <View style={styles.card}><Text style={styles.cardTitle}>Register sessions</Text>{sessions.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.status} · {item.cashier_name || 'Cashier'}</Text><Text style={styles.orderMeta}>{item.opened_at || 'Unknown start'}{item.closed_at ? ` · closed ${item.closed_at}` : ''}</Text></View>)}{!sessions.length && <Text style={styles.cardText}>No register sessions available.</Text>}</View>}
         {screen === 'cancellations' && <View style={styles.card}><Text style={styles.cardTitle}>Cancellation requests</Text><Text style={styles.cardText}>Waiter requests awaiting administrator review.</Text>{cancellations.slice(0, 20).map((entry: any) => { const order = entry.order || {}; const request = entry.request || {}; return <View key={String(order.id)} style={styles.orderRow}><View style={styles.requestHeader}><Ionicons name="close-circle-outline" size={20} color="#d34a4a" /><Text style={styles.orderName}>Ticket #{order.session_ticket_number || order.id}</Text></View><Text style={styles.orderMeta}>Table {order.table_number || 'Walk-in'} · {order.waiter_name || 'Waiter'}</Text><Text style={styles.requestReason}>{request.reason || 'No reason supplied'}</Text><Text style={styles.orderMeta}>{request.requested_at || 'Request time unavailable'} · Awaiting review</Text></View>; })}{!cancellations.length && <Text style={styles.cardText}>No pending cancellation requests.</Text>}</View>}
-        <Pressable style={styles.button} onPress={() => void loadDashboard()}><Text style={styles.buttonText}>Refresh report</Text></Pressable>
       </ScrollView>
+      <Pressable style={[styles.button, screen === 'orders' && styles.fixedRefresh]} onPress={() => void loadDashboard()}><Text style={styles.buttonText}>Refresh report</Text></Pressable>
     </SafeAreaView>
   );
 }
@@ -213,7 +213,7 @@ const styles = StyleSheet.create({
   splashIcon: { position: 'absolute', fontSize: 25, fontWeight: '700' },
   splashLogo: { width: 235, height: 235 },
   container: { flex: 1, padding: 28, justifyContent: 'center' },
-  dashboardContainer: { justifyContent: 'flex-start', paddingTop: 52, paddingBottom: 40 },
+  dashboardContainer: { justifyContent: 'flex-start', paddingTop: 52, paddingBottom: 100 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   brandRow: { flexDirection: 'row', alignItems: 'center' },
   headerLogo: { width: 48, height: 48, marginRight: 12 },
@@ -245,9 +245,10 @@ const styles = StyleSheet.create({
   reportBack: { paddingVertical: 4, marginBottom: 2 },
   pageTitle: { fontSize: 25, fontWeight: '900', marginLeft: 8 },
   reportCard: { marginTop: 10 },
-  ordersHeader: { marginTop: 5, marginBottom: 12, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center' },
+  ordersHeader: { marginTop: 14, marginBottom: 12, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center' },
   ordersHeaderTitle: { fontSize: 25, fontWeight: '900', marginLeft: 8 },
   ordersList: { maxHeight: 560 },
+  fixedRefresh: { position: 'absolute', left: 28, right: 28, bottom: 18, zIndex: 10 },
   sortButtons: { flexDirection: 'row', gap: 8, marginTop: 16 },
   sortButton: { borderColor: '#5b4515', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
   sortButtonActive: { backgroundColor: '#d8a928' },
