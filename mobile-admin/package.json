@@ -15,6 +15,7 @@
     "expo-asset": "~58.0.21",
     "expo-build-properties": "~58.0.12",
     "expo-dev-client": "~58.0.23",
+    "expo-linear-gradient": "~12.7.0",
     "expo-secure-store": "~58.0.4",
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
