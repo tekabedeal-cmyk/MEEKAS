@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { loadAdminSnapshot } from './src/api';
 
-const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || '').replace(/\/$/, '');
+const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || 'http://77.216.217.129').replace(/\/$/, '');
 const TENANT_ID = process.env.EXPO_PUBLIC_TENANT_ID || 'tenant_001';
 
 export default function App() {
