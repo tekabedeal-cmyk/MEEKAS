@@ -49,3 +49,11 @@ export async function loadPeriodReport({ baseUrl, tenantId, token, period }: Adm
   if (!response.ok) throw new Error(payload.detail || 'Waiter report could not be loaded.');
   return payload;
 }
+
+export async function loadSalesDetails({ baseUrl, tenantId, token, fromDate, toDate }: AdminApiConfig & { fromDate: string; toDate: string }) {
+  const query = `from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
+  const response = await fetch(`${baseUrl}/api/reports/pos/${tenantId}?${query}`, { headers: { Authorization: `Bearer ${token}` } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.detail || 'Sales details could not be loaded.');
+  return payload;
+}

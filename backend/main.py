@@ -6679,9 +6679,12 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
     }
 
 
-def build_pos_report(tenant_id: str, business_date: str = "", period: str = "") -> dict:
+def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", from_date: str = "", to_date: str = "") -> dict:
     orders = list_stored_orders(tenant_id)
-    if period or business_date:
+    if from_date or to_date:
+        start_date = datetime.fromisoformat(from_date or to_date).date()
+        end_date = datetime.fromisoformat(to_date or from_date).date()
+    elif period or business_date:
         current_date = attendance_now().date()
         if period == "weekly":
             start_date, end_date = current_date - timedelta(days=current_date.weekday()), current_date
@@ -6780,7 +6783,7 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "") 
         "recent_orders": list(reversed(orders[-10:])),
         "orders": orders,
         "business_date": business_date or "all",
-        "business_period": period or ("daily" if business_date else "all"),
+        "business_period": period or ("range" if from_date or to_date else ("daily" if business_date else "all")),
         "payment_totals": payment_totals,
         "payment_method_totals": payment_method_totals,
         "unpaid_total": unpaid_total,
@@ -7188,9 +7191,9 @@ async def delete_product(tenant_id: str, product_id: str, authorization: str = H
 
 
 @app.get("/api/reports/pos/{tenant_id}")
-async def get_pos_report(tenant_id: str, business_date: str = Query(default=""), period: str = Query(default=""), authorization: str = Header(default="")):
+async def get_pos_report(tenant_id: str, business_date: str = Query(default=""), period: str = Query(default=""), from_date: str = Query(default=""), to_date: str = Query(default=""), authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)
-    return build_pos_report(tenant_id, business_date, period)
+    return build_pos_report(tenant_id, business_date, period, from_date, to_date)
 
 
 @app.get("/api/reports/transactions/{tenant_id}")
