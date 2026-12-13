@@ -7,6 +7,12 @@ import { loadAdminSnapshot } from './src/api';
 
 const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || 'http://77.216.217.129').replace(/\/$/, '');
 const TENANT_ID = process.env.EXPO_PUBLIC_TENANT_ID || 'tenant_001';
+const splashIcons = [
+  { symbol: '☕', left: '10%', top: '19%' }, { symbol: '🍽', left: '78%', top: '24%' },
+  { symbol: '🥐', left: '13%', top: '67%' }, { symbol: '🍹', left: '77%', top: '70%' },
+  { symbol: '☕', left: '46%', top: '10%' }, { symbol: '✦', left: '88%', top: '47%' },
+  { symbol: '✧', left: '7%', top: '46%' },
+];
 
 export default function App() {
   const [pin, setPin] = useState('');
@@ -79,9 +85,11 @@ export default function App() {
   useEffect(() => { void loadDashboard(); }, [token]);
 
   useEffect(() => {
+    const minimumSplash = new Promise<void>(resolve => setTimeout(resolve, 5000));
     void Promise.all([
       SecureStore.getItemAsync('meekas-admin-access-token'),
       SecureStore.getItemAsync('meekas-admin-theme'),
+      minimumSplash,
     ]).then(([savedToken, savedTheme]) => {
       if (savedToken) setToken(savedToken);
       if (savedTheme === 'light' || savedTheme === 'dark') setThemeMode(savedTheme);
@@ -98,7 +106,13 @@ export default function App() {
   if (booting) {
     const logoScale = bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1.04] });
     const logoOpacity = bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] });
+    const orbitRotation = bootPulse.interpolate({ inputRange: [0, 1], outputRange: ['-4deg', '4deg'] });
     return <SafeAreaView style={[styles.safe, styles.splash, { backgroundColor: palette.bg }]}>
+      <Animated.View style={[styles.splashOrbit, styles.splashOrbitOuter, { borderColor: palette.gold, opacity: 0.2, transform: [{ rotate: orbitRotation }] }]} />
+      <Animated.View style={[styles.splashOrbit, styles.splashOrbitInner, { borderColor: palette.gold, opacity: 0.32, transform: [{ rotate: orbitRotation }] }]} />
+      <View style={[styles.splashTrace, styles.traceTop, { backgroundColor: palette.gold }]} />
+      <View style={[styles.splashTrace, styles.traceBottom, { backgroundColor: palette.gold }]} />
+      {splashIcons.map((item, index) => <Animated.Text key={`${item.symbol}-${index}`} style={[styles.splashIcon, { left: item.left, top: item.top, color: palette.gold, opacity: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.24, 0.72] }), transform: [{ scale: logoScale }] }]}>{item.symbol}</Animated.Text>)}
       <Animated.View style={[styles.splashGlow, { backgroundColor: palette.gold, opacity: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.04, 0.14] }), transform: [{ scale: logoScale }] }]} />
       <Animated.Image source={require('./assets/icon-main.png')} style={[styles.splashLogo, { opacity: logoOpacity, transform: [{ scale: logoScale }] }]} resizeMode="contain" />
       <Text style={[styles.splashBrand, { color: palette.text }]}>MEEKA</Text>
@@ -178,6 +192,13 @@ const styles = StyleSheet.create({
   bootLoader: { flex: 1 },
   splash: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   splashGlow: { position: 'absolute', width: 260, height: 260, borderRadius: 130 },
+  splashOrbit: { position: 'absolute', borderWidth: 1, borderRadius: 999 },
+  splashOrbitOuter: { width: 330, height: 330 },
+  splashOrbitInner: { width: 270, height: 270 },
+  splashTrace: { position: 'absolute', height: 1, width: 110, opacity: 0.22 },
+  traceTop: { top: '29%', left: '7%', transform: [{ rotate: '-28deg' }] },
+  traceBottom: { bottom: '29%', right: '7%', transform: [{ rotate: '-28deg' }] },
+  splashIcon: { position: 'absolute', fontSize: 25, fontWeight: '700' },
   splashLogo: { width: 190, height: 190 },
   splashBrand: { fontSize: 34, fontWeight: '900', letterSpacing: 8, marginTop: 24 },
   splashSubtitle: { fontSize: 14, fontWeight: '700', letterSpacing: 2, marginTop: 8 },
