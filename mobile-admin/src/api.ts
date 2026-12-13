@@ -6,14 +6,16 @@ export type AdminApiConfig = {
 
 export async function loadAdminSnapshot({ baseUrl, tenantId, token }: AdminApiConfig) {
   const headers = { Authorization: `Bearer ${token}` };
-  const [reportResponse, sessionResponse, sessionsResponse, notificationsResponse, cancellationsResponse] = await Promise.all([
-    fetch(`${baseUrl}/api/reports/pos/${tenantId}?business_date=today`, { headers }),
+  const [reportResponse, waiterReportResponse, sessionResponse, sessionsResponse, notificationsResponse, cancellationsResponse] = await Promise.all([
+    fetch(`${baseUrl}/api/reports/pos/${tenantId}`, { headers }),
+    fetch(`${baseUrl}/api/reports/pos/${tenantId}?period=daily`, { headers }),
     fetch(`${baseUrl}/api/pos/${tenantId}/sessions/active`, { headers }),
     fetch(`${baseUrl}/api/pos/${tenantId}/sessions`, { headers }),
     fetch(`${baseUrl}/api/notifications/${tenantId}?unread_only=true`, { headers }),
     fetch(`${baseUrl}/api/cancellation-requests/${tenantId}`, { headers }),
   ]);
   const report = await reportResponse.json().catch(() => ({}));
+  const waiterReport = await waiterReportResponse.json().catch(() => ({}));
   const session = await sessionResponse.json().catch(() => ({}));
   const sessions = await sessionsResponse.json().catch(() => ({}));
   const notifications = await notificationsResponse.json().catch(() => ({}));
@@ -25,16 +27,25 @@ export async function loadAdminSnapshot({ baseUrl, tenantId, token }: AdminApiCo
     if (!sessionReportResponse.ok) throw new Error(sessionReport.detail || 'Live session orders could not be loaded.');
   }
   if (!reportResponse.ok) throw new Error(report.detail || 'Report could not be loaded.');
+  if (!waiterReportResponse.ok) throw new Error(waiterReport.detail || 'Waiter report could not be loaded.');
   if (!sessionResponse.ok) throw new Error(session.detail || 'Register session could not be loaded.');
   if (!sessionsResponse.ok) throw new Error(sessions.detail || 'Session history could not be loaded.');
   if (!notificationsResponse.ok) throw new Error(notifications.detail || 'Alerts could not be loaded.');
   if (!cancellationsResponse.ok) throw new Error(cancellations.detail || 'Cancellation requests could not be loaded.');
   return {
     report,
+    waiterReport,
     session: session.session || null,
     sessionReport,
     sessions: sessions.sessions || [],
     notifications: notifications.notifications || [],
     cancellations: cancellations.requests || [],
   };
+}
+
+export async function loadWaiterReport({ baseUrl, tenantId, token, period }: AdminApiConfig & { period: 'daily' | 'weekly' | 'monthly' }) {
+  const response = await fetch(`${baseUrl}/api/reports/pos/${tenantId}?period=${period}`, { headers: { Authorization: `Bearer ${token}` } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.detail || 'Waiter report could not be loaded.');
+  return payload;
 }

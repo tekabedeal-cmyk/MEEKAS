@@ -6679,17 +6679,24 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
     }
 
 
-def build_pos_report(tenant_id: str, business_date: str = "") -> dict:
+def build_pos_report(tenant_id: str, business_date: str = "", period: str = "") -> dict:
     orders = list_stored_orders(tenant_id)
-    if business_date:
-        target_date = attendance_now().date().isoformat() if business_date == "today" else business_date
+    if period or business_date:
+        current_date = attendance_now().date()
+        if period == "weekly":
+            start_date, end_date = current_date - timedelta(days=current_date.weekday()), current_date
+        elif period == "monthly":
+            start_date, end_date = current_date.replace(day=1), current_date
+        else:
+            target_date = current_date.isoformat() if business_date in {"", "today"} or period == "daily" else business_date
+            start_date = end_date = datetime.fromisoformat(target_date).date()
         filtered_orders = []
         for order in orders:
             try:
-                order_date = datetime.fromisoformat(str(order["created_at"]).replace("Z", "+00:00")).astimezone(BUSINESS_TIMEZONE).date().isoformat()
+                order_date = datetime.fromisoformat(str(order["created_at"]).replace("Z", "+00:00")).astimezone(BUSINESS_TIMEZONE).date()
             except (KeyError, TypeError, ValueError):
                 continue
-            if order_date == target_date:
+            if start_date <= order_date <= end_date:
                 filtered_orders.append(order)
         orders = filtered_orders
     active_orders = [order for order in orders if order["status"] != OrderStatus.archived.value]
@@ -6759,6 +6766,7 @@ def build_pos_report(tenant_id: str, business_date: str = "") -> dict:
         "recent_orders": list(reversed(orders[-10:])),
         "orders": orders,
         "business_date": business_date or "all",
+        "business_period": period or ("daily" if business_date else "all"),
         "creator_totals": sorted(creator_totals.values(), key=lambda item: item["revenue"], reverse=True),
         "waiter_totals": sorted(waiter_totals.values(), key=lambda item: item["revenue"], reverse=True),
     }
@@ -7163,9 +7171,9 @@ async def delete_product(tenant_id: str, product_id: str, authorization: str = H
 
 
 @app.get("/api/reports/pos/{tenant_id}")
-async def get_pos_report(tenant_id: str, business_date: str = Query(default=""), authorization: str = Header(default="")):
+async def get_pos_report(tenant_id: str, business_date: str = Query(default=""), period: str = Query(default=""), authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)
-    return build_pos_report(tenant_id, business_date)
+    return build_pos_report(tenant_id, business_date, period)
 
 
 @app.get("/api/reports/transactions/{tenant_id}")

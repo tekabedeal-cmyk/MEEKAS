@@ -4,7 +4,7 @@ import { ActivityIndicator, Animated, Easing, Image, Modal, Pressable, SafeAreaV
 import { useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
-import { loadAdminSnapshot } from './src/api';
+import { loadAdminSnapshot, loadWaiterReport } from './src/api';
 
 const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || 'http://77.216.217.129').replace(/\/$/, '');
 const TENANT_ID = process.env.EXPO_PUBLIC_TENANT_ID || 'tenant_001';
@@ -21,6 +21,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [report, setReport] = useState<any>(null);
+  const [waiterReport, setWaiterReport] = useState<any>(null);
   const [session, setSession] = useState<any>(null);
   const [sessionReport, setSessionReport] = useState<any>(null);
   const [sessions, setSessions] = useState<any[]>([]);
@@ -34,6 +35,7 @@ export default function App() {
   const [selectedWaiter, setSelectedWaiter] = useState<any>(null);
   const [reportSort, setReportSort] = useState<'items' | 'revenue'>('items');
   const [waiterSort, setWaiterSort] = useState<'orders' | 'revenue'>('revenue');
+  const [waiterPeriod, setWaiterPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const bootPulse = useRef(new Animated.Value(0)).current;
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>('dark');
@@ -41,8 +43,8 @@ export default function App() {
     ? { bg: '#17130b', surface: '#211b10', border: '#5b4515', text: '#fff8e6', muted: '#c7bda7', gold: '#d8a928' }
     : { bg: '#fffaf0', surface: '#ffffff', border: '#ead9ad', text: '#241c0d', muted: '#6d624d', gold: '#b47b00' };
   const rankedItems = [...(sessionReport?.top_items || [])].sort((a, b) => reportSort === 'items' ? Number(b.qty || 0) - Number(a.qty || 0) : Number(b.revenue || 0) - Number(a.revenue || 0));
-  const rankedWaiters = [...(report?.waiter_totals || [])].sort((a, b) => waiterSort === 'orders' ? Number(b.orders || 0) - Number(a.orders || 0) : Number(b.revenue || 0) - Number(a.revenue || 0));
-  const selectedWaiterOrders = selectedWaiter ? (report?.orders || []).filter((order: any) => String(order.waiter_name || 'Unassigned') === String(selectedWaiter.name)) : [];
+  const rankedWaiters = [...(waiterReport?.waiter_totals || [])].sort((a, b) => waiterSort === 'orders' ? Number(b.orders || 0) - Number(a.orders || 0) : Number(b.revenue || 0) - Number(a.revenue || 0));
+  const selectedWaiterOrders = selectedWaiter ? (waiterReport?.orders || []).filter((order: any) => String(order.waiter_name || 'Unassigned') === String(selectedWaiter.name)) : [];
   const selectedWaiterAverage = selectedWaiter?.orders ? Number(selectedWaiter.revenue || 0) / Number(selectedWaiter.orders || 1) : 0;
 
   async function signIn() {
@@ -81,6 +83,7 @@ export default function App() {
     try {
       const snapshot = await loadAdminSnapshot({ baseUrl: API_BASE, tenantId: TENANT_ID, token });
       setReport(snapshot.report);
+      setWaiterReport(snapshot.waiterReport);
       setSession(snapshot.session);
       setSessionReport(snapshot.sessionReport);
       setSessions(snapshot.sessions);
@@ -89,6 +92,20 @@ export default function App() {
       setLastUpdated(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Dashboard could not be loaded.');
+    } finally {
+      setLoadingReport(false);
+    }
+  }
+
+  async function changeWaiterPeriod(period: 'daily' | 'weekly' | 'monthly') {
+    if (period === waiterPeriod || !token || !API_BASE) return;
+    setWaiterPeriod(period);
+    setSelectedWaiter(null);
+    try {
+      setLoadingReport(true);
+      setWaiterReport(await loadWaiterReport({ baseUrl: API_BASE, tenantId: TENANT_ID, token, period }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Waiter report could not be loaded.');
     } finally {
       setLoadingReport(false);
     }
@@ -169,7 +186,7 @@ export default function App() {
         {!!error && <Text style={styles.error}>{error}</Text>}
         {screen !== 'orders' && screen !== 'reports' && screen !== 'waiters' && <View style={styles.tabs}>{(['home', 'waiters', 'sessions', 'cancellations'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
         {screen === 'reports' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Reports</Text></View>}
-        {screen === 'waiters' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Waiters</Text></View>}
+        {screen === 'waiters' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Waiters</Text><View style={styles.periodButtons}>{(['daily', 'weekly', 'monthly'] as const).map((period) => <Pressable key={period} style={[styles.periodButton, waiterPeriod === period && styles.sortButtonActive]} onPress={() => void changeWaiterPeriod(period)}><Text style={[styles.periodText, waiterPeriod === period && styles.sortTextActive]}>{period}</Text></Pressable>)}</View></View>}
         {screen === 'orders' && <View style={[styles.ordersHeader, { backgroundColor: themeMode === 'dark' ? '#3a2b0d' : '#fff1c7', borderColor: palette.gold }]}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.ordersHeaderTitle, { color: palette.text }]}>Live orders</Text></View>}
         {screen === 'home' && <View style={styles.metrics}>
           <Metric size="wide" icon="cash-outline" label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} pulse={bootPulse} palette={palette} />
@@ -192,7 +209,7 @@ export default function App() {
           <View style={[styles.card, styles.reportCard]}><Text style={styles.cardTitle}>Menu ranking</Text><View style={styles.sortButtons}><Pressable style={[styles.sortButton, reportSort === 'items' && styles.sortButtonActive]} onPress={() => setReportSort('items')}><Text style={[styles.sortText, reportSort === 'items' && styles.sortTextActive]}>Items sold</Text></Pressable><Pressable style={[styles.sortButton, reportSort === 'revenue' && styles.sortButtonActive]} onPress={() => setReportSort('revenue')}><Text style={[styles.sortText, reportSort === 'revenue' && styles.sortTextActive]}>Revenue</Text></Pressable></View>{rankedItems.slice(0, 3).map((item: any, index: number) => <Pressable key={item.name} style={[styles.rankRow, selectedItem?.name === item.name && styles.selectedRow]} onPress={() => setSelectedItem(selectedItem?.name === item.name ? null : item)}><Ionicons name="trophy" size={28} color={index === 0 ? '#e1b23a' : index === 1 ? '#b9c2cf' : '#bd7d4a'} /><View style={styles.rankCopy}><Text style={[styles.rankNumber, { color: palette.gold }]}>#{index + 1}</Text><Text style={[styles.orderName, { color: palette.text }]}>{item.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View></Pressable>)}<ScrollView style={styles.rankedList} nestedScrollEnabled>{rankedItems.slice(3).map((item: any, index: number) => <Pressable key={item.name} style={styles.rankRow} onPress={() => setSelectedItem(selectedItem?.name === item.name ? null : item)}><Ionicons name={index === 0 ? 'ribbon-outline' : index === 1 ? 'medal-outline' : 'list-outline'} size={24} color={palette.gold} /><View style={styles.rankCopy}><Text style={[styles.rankNumber, { color: palette.muted }]}>#{index + 4}</Text><Text style={[styles.orderName, { color: palette.text }]}>{item.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View></Pressable>)}{rankedItems.length <= 3 && <Text style={styles.cardText}>No lower-ranked items in this report.</Text>}</ScrollView>{!rankedItems.length && <Text style={styles.cardText}>No item sales yet.</Text>}</View>
           <View style={styles.card}><Text style={styles.cardTitle}>Waiter totals</Text>{(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => <View key={waiter.name} style={styles.orderRow}><Text style={styles.orderName}>{waiter.name}</Text><Text style={styles.orderMeta}>{waiter.orders} orders · {Number(waiter.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.waiter_totals?.length && <Text style={styles.cardText}>No waiter sales yet.</Text>}</View>
         </>}
-        {screen === 'waiters' && <View style={[styles.card, styles.reportCard]}><Text style={styles.cardTitle}>Today’s waiter performance</Text><Text style={styles.cardText}>All waiter activity from the start of today, across every register session.</Text><View style={styles.sortButtons}><Pressable style={[styles.sortButton, waiterSort === 'orders' && styles.sortButtonActive]} onPress={() => setWaiterSort('orders')}><Text style={[styles.sortText, waiterSort === 'orders' && styles.sortTextActive]}>Orders served</Text></Pressable><Pressable style={[styles.sortButton, waiterSort === 'revenue' && styles.sortButtonActive]} onPress={() => setWaiterSort('revenue')}><Text style={[styles.sortText, waiterSort === 'revenue' && styles.sortTextActive]}>Revenue</Text></Pressable></View>{rankedWaiters.map((waiter: any, index: number) => <Pressable key={waiter.name} style={styles.rankRow} onPress={() => setSelectedWaiter(waiter)}><Ionicons name={index < 3 ? 'medal-outline' : 'person-outline'} size={25} color={index === 0 ? '#e1b23a' : index === 1 ? '#b9c2cf' : index === 2 ? '#bd7d4a' : palette.gold} /><View style={styles.rankCopy}><Text style={[styles.rankNumber, { color: palette.gold }]}>#{index + 1}</Text><Text style={[styles.orderName, { color: palette.text }]}>{waiter.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{waiter.orders || 0} orders · {Number(waiter.revenue || 0).toFixed(2)} Br · Tap for details</Text></View></Pressable>)}{!rankedWaiters.length && <Text style={styles.cardText}>No waiter activity recorded today.</Text>}</View>}
+        {screen === 'waiters' && <View style={[styles.card, styles.reportCard]}><Text style={styles.cardTitle}>Waiter performance</Text><View style={styles.sortButtons}><Pressable style={[styles.sortButton, waiterSort === 'orders' && styles.sortButtonActive]} onPress={() => setWaiterSort('orders')}><Text style={[styles.sortText, waiterSort === 'orders' && styles.sortTextActive]}>Orders served</Text></Pressable><Pressable style={[styles.sortButton, waiterSort === 'revenue' && styles.sortButtonActive]} onPress={() => setWaiterSort('revenue')}><Text style={[styles.sortText, waiterSort === 'revenue' && styles.sortTextActive]}>Revenue</Text></Pressable></View>{rankedWaiters.map((waiter: any, index: number) => <Pressable key={waiter.name} style={styles.rankRow} onPress={() => setSelectedWaiter(waiter)}><Ionicons name={index < 3 ? 'medal-outline' : 'person-outline'} size={25} color={index === 0 ? '#e1b23a' : index === 1 ? '#b9c2cf' : index === 2 ? '#bd7d4a' : palette.gold} /><View style={styles.rankCopy}><Text style={[styles.rankNumber, { color: palette.gold }]}>#{index + 1}</Text><Text style={[styles.orderName, { color: palette.text }]}>{waiter.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{waiter.orders || 0} orders · {Number(waiter.revenue || 0).toFixed(2)} Br · Tap for details</Text></View></Pressable>)}{!rankedWaiters.length && <Text style={styles.cardText}>No waiter activity recorded for this period.</Text>}</View>}
         {screen === 'sessions' && <View style={styles.card}><Text style={styles.cardTitle}>Register sessions</Text>{sessions.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.status} · {item.cashier_name || 'Cashier'}</Text><Text style={styles.orderMeta}>{item.opened_at || 'Unknown start'}{item.closed_at ? ` · closed ${item.closed_at}` : ''}</Text></View>)}{!sessions.length && <Text style={styles.cardText}>No register sessions available.</Text>}</View>}
         {screen === 'cancellations' && <View style={styles.card}><Text style={styles.cardTitle}>Cancellation requests</Text><Text style={styles.cardText}>Waiter requests awaiting administrator review.</Text>{cancellations.slice(0, 20).map((entry: any) => { const order = entry.order || {}; const request = entry.request || {}; return <View key={String(order.id)} style={styles.orderRow}><View style={styles.requestHeader}><Ionicons name="close-circle-outline" size={20} color="#d34a4a" /><Text style={styles.orderName}>Ticket #{order.session_ticket_number || order.id}</Text></View><Text style={styles.orderMeta}>Table {order.table_number || 'Walk-in'} · {order.waiter_name || 'Waiter'}</Text><Text style={styles.requestReason}>{request.reason || 'No reason supplied'}</Text><Text style={styles.orderMeta}>{request.requested_at || 'Request time unavailable'} · Awaiting review</Text></View>; })}{!cancellations.length && <Text style={styles.cardText}>No pending cancellation requests.</Text>}</View>}
       </ScrollView>
@@ -247,6 +264,9 @@ const styles = StyleSheet.create({
   pageHeader: { marginTop: 5, marginBottom: 2, flexDirection: 'row', alignItems: 'center' },
   reportBack: { paddingVertical: 4, marginBottom: 2 },
   pageTitle: { fontSize: 25, fontWeight: '900', marginLeft: 8 },
+  periodButtons: { flex: 1, flexDirection: 'row', justifyContent: 'flex-end', gap: 4, marginLeft: 8 },
+  periodButton: { borderColor: '#5b4515', borderWidth: 1, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 7 },
+  periodText: { color: '#c7bda7', fontSize: 10, fontWeight: '900', textTransform: 'capitalize' },
   reportCard: { marginTop: 10 },
   ordersHeader: { marginTop: 14, marginBottom: 12, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center' },
   ordersHeaderTitle: { fontSize: 25, fontWeight: '900', marginLeft: 8 },
