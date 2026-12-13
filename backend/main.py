@@ -6726,8 +6726,22 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "") 
     hourly_sales: dict[str, dict] = {}
     creator_totals: dict[str, dict] = {}
     waiter_totals: dict[str, dict] = {}
+    payment_totals: dict[str, float] = {}
+    payment_method_totals: dict[str, float] = {}
+    unpaid_total = 0.0
     for order in counted_sales_orders:
         order_total = calculate_order_total(order)
+        paid_total = 0.0
+        for payment in list_order_payments(tenant_id, order["id"]):
+            if payment.get("status") not in {"authorized", "captured"}:
+                continue
+            amount = float(payment.get("amount", 0))
+            paid_total += amount
+            normalized_method = normalize_pos_payment_method(payment.get("method", ""))
+            payment_totals[normalized_method] = round(payment_totals.get(normalized_method, 0) + amount, 2)
+            method = payment.get("method") or "Unrecorded"
+            payment_method_totals[method] = round(payment_method_totals.get(method, 0) + amount, 2)
+        unpaid_total = round(unpaid_total + max(0.0, order_total - paid_total), 2)
         created_at = datetime.fromisoformat(order["created_at"])
         hour_key = created_at.strftime("%H:00")
         if hour_key not in hourly_sales:
@@ -6767,6 +6781,9 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "") 
         "orders": orders,
         "business_date": business_date or "all",
         "business_period": period or ("daily" if business_date else "all"),
+        "payment_totals": payment_totals,
+        "payment_method_totals": payment_method_totals,
+        "unpaid_total": unpaid_total,
         "creator_totals": sorted(creator_totals.values(), key=lambda item: item["revenue"], reverse=True),
         "waiter_totals": sorted(waiter_totals.values(), key=lambda item: item["revenue"], reverse=True),
     }
