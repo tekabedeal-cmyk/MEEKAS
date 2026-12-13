@@ -20,6 +20,10 @@ export default function App() {
   const [loadingReport, setLoadingReport] = useState(false);
   const [booting, setBooting] = useState(true);
   const [section, setSection] = useState<'overview' | 'sessions' | 'alerts'>('overview');
+  const [themeMode, setThemeMode] = useState<'dark' | 'light'>('dark');
+  const palette = themeMode === 'dark'
+    ? { bg: '#17130b', surface: '#211b10', border: '#5b4515', text: '#fff8e6', muted: '#c7bda7', gold: '#d8a928' }
+    : { bg: '#fffaf0', surface: '#ffffff', border: '#ead9ad', text: '#241c0d', muted: '#6d624d', gold: '#b47b00' };
 
   async function signIn() {
     if (!/^\d{4}$/.test(pin)) {
@@ -70,23 +74,27 @@ export default function App() {
   useEffect(() => { void loadDashboard(); }, [token]);
 
   useEffect(() => {
-    void SecureStore.getItemAsync('meekas-admin-access-token').then(savedToken => {
+    void Promise.all([
+      SecureStore.getItemAsync('meekas-admin-access-token'),
+      SecureStore.getItemAsync('meekas-admin-theme'),
+    ]).then(([savedToken, savedTheme]) => {
       if (savedToken) setToken(savedToken);
+      if (savedTheme === 'light' || savedTheme === 'dark') setThemeMode(savedTheme);
     }).finally(() => setBooting(false));
   }, []);
 
   if (booting) {
-    return <SafeAreaView style={styles.safe}><ActivityIndicator color="#d8a928" style={styles.bootLoader} /></SafeAreaView>;
+    return <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}><ActivityIndicator color={palette.gold} style={styles.bootLoader} /></SafeAreaView>;
   }
 
   if (!token) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <StatusBar style="light" />
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
+        <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
         <View style={styles.container}>
-          <Text style={styles.eyebrow}>MEEKA'S ERP</Text>
-          <Text style={styles.title}>Admin mobile</Text>
-          <Text style={styles.subtitle}>Enter your admin PIN to view reports and administrative information.</Text>
+          <Text style={[styles.eyebrow, { color: palette.gold }]}>MEEKA'S ERP</Text>
+          <Text style={[styles.title, { color: palette.text }]}>Admin mobile</Text>
+          <Text style={[styles.subtitle, { color: palette.muted }]}>Enter your admin PIN to view reports and administrative information.</Text>
           <TextInput
             value={pin}
             onChangeText={(value) => setPin(value.replace(/\D/g, '').slice(0, 4))}
@@ -95,7 +103,7 @@ export default function App() {
             maxLength={4}
             placeholder="••••"
             placeholderTextColor="#776b54"
-            style={styles.pin}
+            style={[styles.pin, { backgroundColor: palette.surface, borderColor: palette.border, color: palette.text }]}
             accessibilityLabel="Admin PIN"
           />
           {!!error && <Text style={styles.error}>{error}</Text>}
@@ -108,12 +116,12 @@ export default function App() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar style="light" />
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
+      <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
       <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.headerRow}><View><Text style={styles.eyebrow}>MEEKA'S ERP</Text><Text style={styles.title}>Admin mobile</Text></View><Pressable onPress={() => { void SecureStore.deleteItemAsync('meekas-admin-access-token'); setToken(null); setReport(null); }}><Text style={styles.logout}>Sign out</Text></Pressable></View>
-        <Text style={styles.subtitle}>Read-only business overview. Operational work stays in the web ERP.</Text>
-        {loadingReport && <ActivityIndicator color="#d8a928" style={styles.loader} />}
+        <View style={styles.headerRow}><View><Text style={[styles.eyebrow, { color: palette.gold }]}>MEEKA'S ERP</Text><Text style={[styles.title, { color: palette.text }]}>Admin mobile</Text></View><View style={styles.headerActions}><Pressable onPress={() => { const next = themeMode === 'dark' ? 'light' : 'dark'; setThemeMode(next); void SecureStore.setItemAsync('meekas-admin-theme', next); }}><Text style={[styles.themeToggle, { color: palette.gold }]}>{themeMode === 'dark' ? 'ፀደይ' : 'መጸው'}</Text></Pressable><Pressable onPress={() => { void SecureStore.deleteItemAsync('meekas-admin-access-token'); setToken(null); setReport(null); }}><Text style={[styles.logout, { color: palette.gold }]}>Sign out</Text></Pressable></View></View>
+        <Text style={[styles.subtitle, { color: palette.muted }]}>Read-only business overview. Operational work stays in the web ERP.</Text>
+        {loadingReport && <ActivityIndicator color={palette.gold} style={styles.loader} />}
         {!!error && <Text style={styles.error}>{error}</Text>}
         <View style={styles.tabs}>{(['overview', 'sessions', 'alerts'] as const).map((item) => <Pressable key={item} style={[styles.tab, section === item && styles.tabActive]} onPress={() => setSection(item)}><Text style={[styles.tabText, section === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>
         <View style={styles.metrics}>
@@ -144,6 +152,7 @@ const styles = StyleSheet.create({
   bootLoader: { flex: 1 },
   container: { flex: 1, padding: 28, justifyContent: 'center' },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  headerActions: { alignItems: 'flex-end', gap: 12 },
   eyebrow: { color: '#d8a928', fontSize: 12, fontWeight: '800', letterSpacing: 3 },
   title: { color: '#fff8e6', fontSize: 36, fontWeight: '900', marginTop: 10 },
   subtitle: { color: '#c7bda7', fontSize: 16, lineHeight: 24, marginTop: 12, maxWidth: 420 },
@@ -156,6 +165,7 @@ const styles = StyleSheet.create({
   buttonText: { color: '#17130b', fontSize: 16, fontWeight: '900' },
   error: { color: '#fca5a5', fontSize: 13, fontWeight: '700', marginTop: 12 },
   logout: { color: '#d8a928', fontSize: 13, fontWeight: '800', marginTop: 8 },
+  themeToggle: { fontSize: 13, fontWeight: '900' },
   loader: { marginTop: 22 },
   tabs: { flexDirection: 'row', gap: 8, marginTop: 24 },
   tab: { borderColor: '#5b4515', borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9 },
