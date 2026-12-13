@@ -7938,7 +7938,20 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
         if occupying_id not in {None, "", order.id, int(order.id)}:
             occupying = get_stored_order(tenant_id, int(occupying_id))
             active_table_statuses = {OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value}
-            if occupying and occupying.get("status") in active_table_statuses:
+            # Addition tickets intentionally receive a new ID. They are valid
+            # only when their declared parent belongs to this same table's
+            # existing linked ticket group; unrelated new tickets must still
+            # be rejected to protect one-table/one-service flow.
+            addition_parent = get_stored_order(tenant_id, int(order.parent_order_id)) if order.ticket_type == "addition" and order.parent_order_id is not None else None
+            linked_ids = {int(item["id"]) for item in linked_order_group(tenant_id, int(occupying_id))}
+            valid_addition = bool(
+                addition_parent
+                and int(addition_parent["id"]) in linked_ids
+                and str(addition_parent.get("table_number") or "") == canonical_table_id
+                and addition_parent.get("status") in active_table_statuses
+                and (addition_parent.get("metadata") or {}).get("payment_state") != "paid"
+            )
+            if occupying and occupying.get("status") in active_table_statuses and not valid_addition:
                 raise HTTPException(status_code=409, detail="This table already has an active order. Reopen it before adding items.")
 
     existing_by_uid = get_order_by_client_uid(tenant_id, order.client_order_uid)
