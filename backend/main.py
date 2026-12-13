@@ -8121,6 +8121,12 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
             if candidate.get("id") not in known_ids and parent_id is not None and int(parent_id) in known_ids:
                 group_orders.append(candidate)
                 changed = True
+    group_outstanding = round(sum(
+        max(0.0, calculate_order_total(candidate) - get_order_payment_summary(tenant_id, int(candidate["id"]))["paid_total"])
+        for candidate in group_orders
+    ), 2)
+    if float(payment.amount) > group_outstanding + 0.01:
+        raise HTTPException(status_code=422, detail="Payment amount cannot exceed the outstanding order total")
     remaining_amount = float(payment.amount)
     payment_records = []
     for index, candidate in enumerate(group_orders):
