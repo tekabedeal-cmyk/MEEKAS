@@ -20,6 +20,8 @@ export default function App() {
   const [loadingReport, setLoadingReport] = useState(false);
   const [booting, setBooting] = useState(true);
   const [section, setSection] = useState<'overview' | 'sessions' | 'alerts'>('overview');
+  const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [selectedItem, setSelectedItem] = useState<any>(null);
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>('dark');
   const palette = themeMode === 'dark'
     ? { bg: '#17130b', surface: '#211b10', border: '#5b4515', text: '#fff8e6', muted: '#c7bda7', gold: '#d8a928' }
@@ -131,8 +133,8 @@ export default function App() {
           <Metric label="Session" value={session ? 'Open' : 'Closed'} />
         </View>
         {section === 'overview' && <>
-          <View style={styles.card}><Text style={styles.cardTitle}>Recent orders</Text>{(report?.recent_orders || []).slice(0, 8).map((order: any) => <View key={String(order.id)} style={styles.orderRow}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status}</Text></View>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>
-          <View style={styles.card}><Text style={styles.cardTitle}>Top items</Text>{(report?.top_items || []).slice(0, 5).map((item: any) => <View key={item.name} style={styles.orderRow}><Text style={styles.orderName}>{item.name}</Text><Text style={styles.orderMeta}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.top_items?.length && <Text style={styles.cardText}>No item sales yet.</Text>}</View>
+          <View style={styles.card}><Text style={styles.cardTitle}>Recent orders</Text>{(report?.recent_orders || []).slice(0, 8).map((order: any) => <Pressable key={String(order.id)} style={styles.orderRow} onPress={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status} · Tap for details</Text>{selectedOrder?.id === order.id && <Text style={styles.detailText}>Waiter: {order.waiter_name || 'Not recorded'}{order.created_at ? `\nCreated: ${order.created_at}` : ''}{order.payment_method ? `\nPayment: ${order.payment_method}` : ''}</Text>}</Pressable>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>
+          <View style={styles.card}><Text style={styles.cardTitle}>Top items</Text>{(report?.top_items || []).slice(0, 5).map((item: any) => <Pressable key={item.name} style={[styles.orderRow, selectedItem?.name === item.name && styles.selectedRow]} onPress={() => setSelectedItem(selectedItem?.name === item.name ? null : item)}><Text style={styles.orderName}>{item.name}</Text><Text style={styles.orderMeta}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br · Tap to highlight</Text></Pressable>)}{!report?.top_items?.length && <Text style={styles.cardText}>No item sales yet.</Text>}</View>
           <View style={styles.card}><Text style={styles.cardTitle}>Waiter totals</Text>{(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => <View key={waiter.name} style={styles.orderRow}><Text style={styles.orderName}>{waiter.name}</Text><Text style={styles.orderMeta}>{waiter.orders} orders · {Number(waiter.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.waiter_totals?.length && <Text style={styles.cardText}>No waiter sales yet.</Text>}</View>
         </>}
         {section === 'sessions' && <View style={styles.card}><Text style={styles.cardTitle}>Register sessions</Text>{sessions.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.status} · {item.cashier_name || 'Cashier'}</Text><Text style={styles.orderMeta}>{item.opened_at || 'Unknown start'}{item.closed_at ? ` · closed ${item.closed_at}` : ''}</Text></View>)}{!sessions.length && <Text style={styles.cardText}>No register sessions available.</Text>}</View>}
@@ -179,4 +181,6 @@ const styles = StyleSheet.create({
   orderRow: { borderTopColor: '#3b2e15', borderTopWidth: 1, paddingVertical: 12 },
   orderName: { color: '#fff8e6', fontSize: 14, fontWeight: '800' },
   orderMeta: { color: '#b8aa90', fontSize: 12, marginTop: 4, textTransform: 'capitalize' },
+  detailText: { color: '#d8a928', fontSize: 12, lineHeight: 19, marginTop: 8 },
+  selectedRow: { backgroundColor: '#3a2b0d', borderRadius: 10, paddingHorizontal: 10 },
 });
