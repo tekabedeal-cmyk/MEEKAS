@@ -12,6 +12,14 @@
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#17130b"
       }
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "5f2391f8-ec7e-4b29-a43c-f66afed7dd02"
+      }
+    },
+    "plugins": [
+      "expo-asset"
+    ]
   }
 }
