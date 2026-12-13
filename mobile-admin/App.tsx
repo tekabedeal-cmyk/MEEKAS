@@ -150,12 +150,13 @@ export default function App() {
       <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
       <ScrollView contentContainerStyle={[styles.container, styles.dashboardContainer]}>
         <View style={styles.headerRow}><View style={styles.brandRow}><Image source={require('./assets/icon-main.png')} style={styles.headerLogo} resizeMode="contain" /><Text style={[styles.brandTitle, { color: palette.text }]}>MEEKA'S ERP</Text></View><View style={styles.headerActions}><Pressable style={styles.iconButton} accessibilityLabel="Change theme" onPress={() => { const next = themeMode === 'dark' ? 'light' : 'dark'; setThemeMode(next); void SecureStore.setItemAsync('meekas-admin-theme', next); }}><Text style={[styles.themeIcon, { color: palette.gold }]}>{themeMode === 'dark' ? '☼' : '☾'}</Text></Pressable><Pressable style={[styles.signOutButton, { borderColor: palette.border }]} accessibilityLabel="Sign out" onPress={() => { void SecureStore.deleteItemAsync('meekas-admin-access-token'); setToken(null); setReport(null); }}><Text style={[styles.signOutText, { color: palette.gold }]}>Sign out</Text></Pressable></View></View>
-        <View style={[styles.statusBanner, { backgroundColor: palette.surface, borderColor: palette.border }]}><View><Text style={[styles.statusTitle, { color: palette.text }]}>{session ? 'Register is open' : 'Register is closed'}</Text><Text style={[styles.statusMeta, { color: palette.muted }]}>{lastUpdated ? `Updated at ${lastUpdated}` : 'Loading the latest ERP snapshot'}</Text></View><View style={[styles.statusDot, { backgroundColor: session ? '#18b981' : '#9b8f78' }]} /></View>
+        {screen !== 'reports' && <View style={[styles.statusBanner, { backgroundColor: palette.surface, borderColor: palette.border }]}><View><Text style={[styles.statusTitle, { color: palette.text }]}>{session ? 'Register is open' : 'Register is closed'}</Text><Text style={[styles.statusMeta, { color: palette.muted }]}>{lastUpdated ? `Updated at ${lastUpdated}` : 'Loading the latest ERP snapshot'}</Text></View><View style={[styles.statusDot, { backgroundColor: session ? '#18b981' : '#9b8f78' }]} /></View>}
         {loadingReport && <ActivityIndicator color={palette.gold} style={styles.loader} />}
         {!!error && <Text style={styles.error}>{error}</Text>}
-        {screen !== 'orders' && <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'cancellations'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
+        {screen !== 'orders' && screen !== 'reports' && <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'cancellations'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
+        {screen === 'reports' && <View style={styles.pageHeader}><Pressable style={styles.backButton} onPress={() => setScreen('home')}><Text style={styles.backText}>‹ Home</Text></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Reports</Text><Text style={[styles.pageMeta, { color: palette.muted }]}>Ranked sales performance</Text></View>}
         {screen === 'orders' && <Pressable style={styles.backButton} onPress={() => setScreen('home')}><Text style={styles.backText}>‹ Back to Home</Text></Pressable>}
-        {(screen === 'home' || screen === 'reports') && <View style={styles.metrics}>
+        {screen === 'home' && <View style={styles.metrics}>
           <Metric size="wide" icon="cash-outline" label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} pulse={bootPulse} palette={palette} />
           <Metric size="top" icon="receipt-outline" label="Tickets" value={String(report?.summary?.total_tickets || 0)} pulse={bootPulse} palette={palette} />
           <Metric icon="lock-open-outline" label="Open" value={String(report?.summary?.open_tickets || 0)} pulse={bootPulse} palette={palette} />
@@ -226,6 +227,9 @@ const styles = StyleSheet.create({
   signOutText: { fontSize: 13, fontWeight: '900' },
   backButton: { alignSelf: 'flex-start', marginTop: 24, paddingVertical: 8 },
   backText: { color: '#d8a928', fontSize: 14, fontWeight: '900' },
+  pageHeader: { marginTop: 18, marginBottom: 4 },
+  pageTitle: { fontSize: 30, fontWeight: '900', marginTop: 4 },
+  pageMeta: { fontSize: 13, marginTop: 5 },
   openLink: { color: '#d8a928', fontSize: 13, fontWeight: '900', marginTop: 16 },
   loader: { marginTop: 22 },
   tabs: { flexDirection: 'row', gap: 8, marginTop: 24 },
