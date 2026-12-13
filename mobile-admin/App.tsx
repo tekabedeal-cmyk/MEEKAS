@@ -30,12 +30,14 @@ export default function App() {
   const [screen, setScreen] = useState<'home' | 'orders' | 'reports' | 'sessions' | 'cancellations'>('home');
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
   const [selectedItem, setSelectedItem] = useState<any>(null);
+  const [reportSort, setReportSort] = useState<'items' | 'revenue'>('items');
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const bootPulse = useRef(new Animated.Value(0)).current;
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>('dark');
   const palette = themeMode === 'dark'
     ? { bg: '#17130b', surface: '#211b10', border: '#5b4515', text: '#fff8e6', muted: '#c7bda7', gold: '#d8a928' }
     : { bg: '#fffaf0', surface: '#ffffff', border: '#ead9ad', text: '#241c0d', muted: '#6d624d', gold: '#b47b00' };
+  const rankedItems = [...(report?.top_items || [])].sort((a, b) => reportSort === 'items' ? Number(b.qty || 0) - Number(a.qty || 0) : Number(b.revenue || 0) - Number(a.revenue || 0));
 
   async function signIn() {
     if (!/^\d{4}$/.test(pin)) {
@@ -154,7 +156,7 @@ export default function App() {
         {loadingReport && <ActivityIndicator color={palette.gold} style={styles.loader} />}
         {!!error && <Text style={styles.error}>{error}</Text>}
         {screen !== 'orders' && screen !== 'reports' && <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'cancellations'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
-        {screen === 'reports' && <View style={styles.pageHeader}><Pressable style={styles.backButton} onPress={() => setScreen('home')}><Text style={styles.backText}>‹ Home</Text></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Reports</Text><Text style={[styles.pageMeta, { color: palette.muted }]}>Ranked sales performance</Text></View>}
+        {screen === 'reports' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Reports</Text></View>}
         {screen === 'orders' && <Pressable style={styles.backButton} onPress={() => setScreen('home')}><Text style={styles.backText}>‹ Back to Home</Text></Pressable>}
         {screen === 'home' && <View style={styles.metrics}>
           <Metric size="wide" icon="cash-outline" label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} pulse={bootPulse} palette={palette} />
@@ -173,8 +175,7 @@ export default function App() {
         </>}
         {screen === 'orders' && <View style={styles.card}><Text style={styles.cardTitle}>Orders</Text>{(report?.recent_orders || []).map((order: any) => <Pressable key={String(order.id)} style={styles.orderRow} onPress={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status} · Tap for details</Text>{selectedOrder?.id === order.id && <Text style={styles.detailText}>Waiter: {order.waiter_name || 'Not recorded'}{order.created_at ? `\nCreated: ${order.created_at}` : ''}{order.payment_method ? `\nPayment: ${order.payment_method}` : ''}{order.total ? `\nTotal: ${Number(order.total).toFixed(2)} Br` : ''}</Text>}</Pressable>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>}
         {screen === 'reports' && <>
-          <View style={styles.card}><Text style={styles.cardTitle}>Top five performers</Text><Text style={styles.cardText}>This ranking is fixed while you review the remaining items.</Text>{(report?.top_items || []).slice(0, 5).map((item: any, index: number) => <Pressable key={item.name} style={[styles.rankRow, selectedItem?.name === item.name && styles.selectedRow]} onPress={() => setSelectedItem(selectedItem?.name === item.name ? null : item)}><Ionicons name="trophy" size={index < 3 ? 28 : 23} color={index === 0 ? '#e1b23a' : index === 1 ? '#b9c2cf' : index === 2 ? '#bd7d4a' : palette.gold} /><View style={styles.rankCopy}><Text style={[styles.rankNumber, { color: palette.gold }]}>#{index + 1}</Text><Text style={[styles.orderName, { color: palette.text }]}>{item.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View></Pressable>)}{!report?.top_items?.length && <Text style={styles.cardText}>No item sales yet.</Text>}</View>
-          <View style={[styles.card, styles.lowerRanksCard]}><Text style={styles.cardTitle}>More ranked items</Text><ScrollView style={styles.rankedList} nestedScrollEnabled>{(report?.top_items || []).slice(5).map((item: any, index: number) => <Pressable key={item.name} style={styles.rankRow} onPress={() => setSelectedItem(selectedItem?.name === item.name ? null : item)}><Text style={[styles.rankNumber, { color: palette.muted }]}>#{index + 6}</Text><View style={styles.rankCopy}><Text style={[styles.orderName, { color: palette.text }]}>{item.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View></Pressable>)}{(report?.top_items || []).length <= 5 && <Text style={styles.cardText}>No lower-ranked items in this report.</Text>}</ScrollView></View>
+          <View style={styles.card}><Text style={styles.cardTitle}>Menu ranking</Text><View style={styles.sortButtons}><Pressable style={[styles.sortButton, reportSort === 'items' && styles.sortButtonActive]} onPress={() => setReportSort('items')}><Text style={[styles.sortText, reportSort === 'items' && styles.sortTextActive]}>Items sold</Text></Pressable><Pressable style={[styles.sortButton, reportSort === 'revenue' && styles.sortButtonActive]} onPress={() => setReportSort('revenue')}><Text style={[styles.sortText, reportSort === 'revenue' && styles.sortTextActive]}>Revenue</Text></Pressable></View><Text style={styles.cardText}>Top three stay fixed; rank four onward scrolls below.</Text>{rankedItems.slice(0, 3).map((item: any, index: number) => <Pressable key={item.name} style={[styles.rankRow, selectedItem?.name === item.name && styles.selectedRow]} onPress={() => setSelectedItem(selectedItem?.name === item.name ? null : item)}><Ionicons name="trophy" size={28} color={index === 0 ? '#e1b23a' : index === 1 ? '#b9c2cf' : '#bd7d4a'} /><View style={styles.rankCopy}><Text style={[styles.rankNumber, { color: palette.gold }]}>#{index + 1}</Text><Text style={[styles.orderName, { color: palette.text }]}>{item.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View></Pressable>)}<ScrollView style={styles.rankedList} nestedScrollEnabled>{rankedItems.slice(3).map((item: any, index: number) => <Pressable key={item.name} style={styles.rankRow} onPress={() => setSelectedItem(selectedItem?.name === item.name ? null : item)}><Ionicons name={index === 0 ? 'ribbon-outline' : index === 1 ? 'medal-outline' : 'list-outline'} size={24} color={palette.gold} /><View style={styles.rankCopy}><Text style={[styles.rankNumber, { color: palette.muted }]}>#{index + 4}</Text><Text style={[styles.orderName, { color: palette.text }]}>{item.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View></Pressable>)}{rankedItems.length <= 3 && <Text style={styles.cardText}>No lower-ranked items in this report.</Text>}</ScrollView>{!rankedItems.length && <Text style={styles.cardText}>No item sales yet.</Text>}</View>
           <View style={styles.card}><Text style={styles.cardTitle}>Waiter totals</Text>{(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => <View key={waiter.name} style={styles.orderRow}><Text style={styles.orderName}>{waiter.name}</Text><Text style={styles.orderMeta}>{waiter.orders} orders · {Number(waiter.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.waiter_totals?.length && <Text style={styles.cardText}>No waiter sales yet.</Text>}</View>
         </>}
         {screen === 'sessions' && <View style={styles.card}><Text style={styles.cardTitle}>Register sessions</Text>{sessions.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.status} · {item.cashier_name || 'Cashier'}</Text><Text style={styles.orderMeta}>{item.opened_at || 'Unknown start'}{item.closed_at ? ` · closed ${item.closed_at}` : ''}</Text></View>)}{!sessions.length && <Text style={styles.cardText}>No register sessions available.</Text>}</View>}
@@ -227,9 +228,14 @@ const styles = StyleSheet.create({
   signOutText: { fontSize: 13, fontWeight: '900' },
   backButton: { alignSelf: 'flex-start', marginTop: 24, paddingVertical: 8 },
   backText: { color: '#d8a928', fontSize: 14, fontWeight: '900' },
-  pageHeader: { marginTop: 18, marginBottom: 4 },
-  pageTitle: { fontSize: 30, fontWeight: '900', marginTop: 4 },
-  pageMeta: { fontSize: 13, marginTop: 5 },
+  pageHeader: { marginTop: 12, marginBottom: 4, flexDirection: 'row', alignItems: 'center' },
+  reportBack: { paddingVertical: 4, marginBottom: 2 },
+  pageTitle: { fontSize: 30, fontWeight: '900', marginLeft: 10 },
+  sortButtons: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  sortButton: { borderColor: '#5b4515', borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
+  sortButtonActive: { backgroundColor: '#d8a928' },
+  sortText: { color: '#c7bda7', fontSize: 12, fontWeight: '800' },
+  sortTextActive: { color: '#17130b' },
   openLink: { color: '#d8a928', fontSize: 13, fontWeight: '900', marginTop: 16 },
   loader: { marginTop: 22 },
   tabs: { flexDirection: 'row', gap: 8, marginTop: 24 },
