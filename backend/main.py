@@ -3521,16 +3521,23 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             """,
             (tenant_id,),
         ).fetchall()
+        active_session_rows = connection.execute(
+            "SELECT id FROM pos_sessions WHERE tenant_id = ? AND status = ?",
+            (tenant_id, PosSessionStatus.active.value),
+        ).fetchall()
+        active_session_ids = {str(item["id"]) for item in active_session_rows}
         order_ids = [int(row["current_order_id"]) for row in rows if row["current_order_id"] is not None]
         order_statuses = {}
+        order_sessions = {}
         paid_order_ids = set()
         if order_ids:
             placeholders = ",".join("?" for _ in order_ids)
             linked_orders = connection.execute(
-                f"SELECT id, status, metadata_json FROM orders WHERE tenant_id = ? AND id IN ({placeholders})",
+                f"SELECT id, status, session_id, metadata_json FROM orders WHERE tenant_id = ? AND id IN ({placeholders})",
                 [tenant_id, *order_ids],
             ).fetchall()
             order_statuses = {int(item["id"]): item["status"] for item in linked_orders}
+            order_sessions = {int(item["id"]): str(item["session_id"] or "") for item in linked_orders}
             for item in linked_orders:
                 try:
                     if json.loads(item["metadata_json"] or "{}").get("payment_state") == "paid":
@@ -3547,11 +3554,13 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value,
         }
         active_rows = connection.execute(
-            "SELECT id, table_number, status, guest_count, updated_at, created_at, metadata_json FROM orders WHERE tenant_id = ? AND status IN (?, ?, ?, ?, ?, ?)",
+            "SELECT id, table_number, status, session_id, guest_count, updated_at, created_at, metadata_json FROM orders WHERE tenant_id = ? AND status IN (?, ?, ?, ?, ?, ?)",
             [tenant_id, *sorted(active_statuses)],
         ).fetchall()
         active_by_table = {}
         for item in active_rows:
+            if str(item["session_id"] or "") not in active_session_ids:
+                continue
             table_key = str(item["table_number"] or "")
             if not table_key or table_key == "Walk-in":
                 continue
@@ -3590,6 +3599,8 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             current_id = row["current_order_id"]
             current_status = order_statuses.get(int(current_id)) if current_id is not None else None
             if current_id is not None and (
+                order_sessions.get(int(current_id), "") not in active_session_ids
+                or
                 current_status in releasable
                 or (current_status == OrderStatus.completed.value and int(current_id) in paid_order_ids)
             ):
@@ -3611,6 +3622,8 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             table["current_order_id"] = repaired_id
         status = order_statuses.get(int(row["current_order_id"])) if row["current_order_id"] is not None else (active_by_table[str(row["id"])] ["status"] if repaired_id is not None else None)
         if row["current_order_id"] is not None and (
+            order_sessions.get(int(row["current_order_id"]), "") not in active_session_ids
+            or
             status in releasable
             or (status == OrderStatus.completed.value and int(row["current_order_id"]) in paid_order_ids)
         ):

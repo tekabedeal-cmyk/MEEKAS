@@ -781,6 +781,7 @@
         let activeOriginalItems = [];
         let activeParentOrderId = null;
         let activeParentOrderDetails = null;
+        let tableOrderLoading = false;
         let posStatusSocket = null;
         let posStatusReconnectTimer = null;
         let serviceEmployees = [];
@@ -1428,6 +1429,7 @@
             cart = [];
             selectedIndex = null;
             setKitchenSendState('ready');
+            tableOrderLoading = Boolean(table?.current_order_id);
             renderCart();
             goToSelling();
             if (table?.current_order_id) {
@@ -1439,13 +1441,19 @@
                         if (openRequest === tableOpenSequence && selector?.value === tableId) loadParkedTableOrder(order);
                     })
                     .catch(err => {
-                        if (openRequest === tableOpenSequence) showPosToast(err.message || 'The table order could not be opened.', 'error');
+                        if (openRequest === tableOpenSequence) {
+                            tableOrderLoading = false;
+                            renderCart();
+                            showPosToast(err.message || 'The table order could not be opened.', 'error');
+                        }
                     });
                 return;
             }
+            tableOrderLoading = false;
         }
 
         function loadParkedTableOrder(order) {
+            tableOrderLoading = false;
             activeOrderId = order.id;
             activeOrderSentAt = order.status === 'draft' ? '' : (order.metadata?.kitchen_sent_at || order.created_at || '');
             activePaymentReference = '';
@@ -3356,6 +3364,13 @@
             const cancellationPending = Boolean(activeOrderId && (allOrders.find(order => String(order.id) === String(activeOrderId))?.metadata?.cancellation_request?.status === 'pending'));
             cancelRequestButton?.classList.toggle('hidden', !isWaiterOnly() || !activeOrderId || cancellationPending);
             updateCashierCancelButton();
+
+            if (tableOrderLoading) {
+                container.innerHTML = '<div class="flex min-h-full items-center justify-center px-6 py-12 text-center"><p class="text-sm font-semibold text-gray-500">Loading table order…</p></div>';
+                payBtn.disabled = true;
+                updateKitchenSendButton();
+                return;
+            }
             
             if (cart.length === 0) {
                 discardEmptyDraftIfNeeded();
