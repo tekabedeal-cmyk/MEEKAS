@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
+import { loadAdminSnapshot } from './src/api';
 
 const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || '').replace(/\/$/, '');
 const TENANT_ID = process.env.EXPO_PUBLIC_TENANT_ID || 'tenant_001';
@@ -51,16 +52,9 @@ export default function App() {
     setLoadingReport(true);
     setError('');
     try {
-      const headers = { Authorization: `Bearer ${token}` };
-      const [reportResponse, sessionResponse] = await Promise.all([
-        fetch(`${API_BASE}/api/reports/pos/${TENANT_ID}`, { headers }),
-        fetch(`${API_BASE}/api/pos/${TENANT_ID}/sessions/active`, { headers }),
-      ]);
-      const reportPayload = await reportResponse.json().catch(() => ({}));
-      const sessionPayload = await sessionResponse.json().catch(() => ({}));
-      if (!reportResponse.ok) throw new Error(reportPayload.detail || 'Report could not be loaded.');
-      setReport(reportPayload);
-      setSession(sessionPayload.session || null);
+      const snapshot = await loadAdminSnapshot({ baseUrl: API_BASE, tenantId: TENANT_ID, token });
+      setReport(snapshot.report);
+      setSession(snapshot.session);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Dashboard could not be loaded.');
     } finally {
