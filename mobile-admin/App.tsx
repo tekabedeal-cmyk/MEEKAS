@@ -22,6 +22,7 @@ export default function App() {
   const [screen, setScreen] = useState<'home' | 'reports' | 'sessions' | 'alerts'>('home');
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
   const [selectedItem, setSelectedItem] = useState<any>(null);
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>('dark');
   const palette = themeMode === 'dark'
     ? { bg: '#17130b', surface: '#211b10', border: '#5b4515', text: '#fff8e6', muted: '#c7bda7', gold: '#d8a928' }
@@ -66,6 +67,7 @@ export default function App() {
       setSession(snapshot.session);
       setSessions(snapshot.sessions);
       setNotifications(snapshot.notifications);
+      setLastUpdated(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Dashboard could not be loaded.');
     } finally {
@@ -120,9 +122,10 @@ export default function App() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
       <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView contentContainerStyle={[styles.container, styles.dashboardContainer]}>
         <View style={styles.headerRow}><View><Text style={[styles.eyebrow, { color: palette.gold }]}>MEEKA'S ERP</Text><Text style={[styles.title, { color: palette.text }]}>Admin mobile</Text></View><View style={styles.headerActions}><Pressable onPress={() => { const next = themeMode === 'dark' ? 'light' : 'dark'; setThemeMode(next); void SecureStore.setItemAsync('meekas-admin-theme', next); }}><Text style={[styles.themeToggle, { color: palette.gold }]}>{themeMode === 'dark' ? 'ፀደይ' : 'መጸው'}</Text></Pressable><Pressable onPress={() => { void SecureStore.deleteItemAsync('meekas-admin-access-token'); setToken(null); setReport(null); }}><Text style={[styles.logout, { color: palette.gold }]}>Sign out</Text></Pressable></View></View>
         <Text style={[styles.subtitle, { color: palette.muted }]}>Read-only business overview. Operational work stays in the web ERP.</Text>
+        <View style={[styles.statusBanner, { backgroundColor: palette.surface, borderColor: palette.border }]}><View><Text style={[styles.statusTitle, { color: palette.text }]}>{session ? 'Register is open' : 'Register is closed'}</Text><Text style={[styles.statusMeta, { color: palette.muted }]}>{lastUpdated ? `Updated at ${lastUpdated}` : 'Loading the latest ERP snapshot'}</Text></View><View style={[styles.statusDot, { backgroundColor: session ? '#18b981' : '#9b8f78' }]} /></View>
         {loadingReport && <ActivityIndicator color={palette.gold} style={styles.loader} />}
         {!!error && <Text style={styles.error}>{error}</Text>}
         <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'alerts'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>
@@ -155,11 +158,16 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#17130b' },
   bootLoader: { flex: 1 },
   container: { flex: 1, padding: 28, justifyContent: 'center' },
+  dashboardContainer: { justifyContent: 'flex-start', paddingBottom: 40 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   headerActions: { alignItems: 'flex-end', gap: 12 },
   eyebrow: { color: '#d8a928', fontSize: 12, fontWeight: '800', letterSpacing: 3 },
   title: { color: '#fff8e6', fontSize: 36, fontWeight: '900', marginTop: 10 },
   subtitle: { color: '#c7bda7', fontSize: 16, lineHeight: 24, marginTop: 12, maxWidth: 420 },
+  statusBanner: { borderWidth: 1, borderRadius: 16, padding: 16, marginTop: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  statusTitle: { fontSize: 15, fontWeight: '900' },
+  statusMeta: { fontSize: 12, marginTop: 5 },
+  statusDot: { width: 12, height: 12, borderRadius: 6 },
   card: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 18, padding: 20, marginTop: 28 },
   cardTitle: { color: '#fff8e6', fontSize: 18, fontWeight: '800' },
   cardText: { color: '#c7bda7', fontSize: 14, lineHeight: 21, marginTop: 8 },
