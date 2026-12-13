@@ -106,14 +106,10 @@ export default function App() {
   if (booting) {
     const logoScale = bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1.04] });
     const logoOpacity = bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] });
-    const orbitRotation = bootPulse.interpolate({ inputRange: [0, 1], outputRange: ['-4deg', '4deg'] });
     return <SafeAreaView style={[styles.safe, styles.splash, { backgroundColor: palette.bg }]}>
-      <Animated.View style={[styles.splashOrbit, styles.splashOrbitOuter, { borderColor: palette.gold, opacity: 0.2, transform: [{ rotate: orbitRotation }] }]} />
-      <Animated.View style={[styles.splashOrbit, styles.splashOrbitInner, { borderColor: palette.gold, opacity: 0.32, transform: [{ rotate: orbitRotation }] }]} />
       <View style={[styles.splashTrace, styles.traceTop, { backgroundColor: palette.gold }]} />
       <View style={[styles.splashTrace, styles.traceBottom, { backgroundColor: palette.gold }]} />
       {splashIcons.map((item, index) => <Animated.Text key={`${item.symbol}-${index}`} style={[styles.splashIcon, { left: item.left, top: item.top, color: palette.gold, opacity: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.24, 0.72] }), transform: [{ scale: logoScale }] }]}>{item.symbol}</Animated.Text>)}
-      <Animated.View style={[styles.splashGlow, { backgroundColor: palette.gold, opacity: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.04, 0.14] }), transform: [{ scale: logoScale }] }]} />
       <Animated.Image source={require('./assets/icon-main.png')} style={[styles.splashLogo, { opacity: logoOpacity, transform: [{ scale: logoScale }] }]} resizeMode="contain" />
     </SafeAreaView>;
   }
@@ -187,10 +183,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#17130b' },
   bootLoader: { flex: 1 },
   splash: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  splashGlow: { position: 'absolute', width: 260, height: 260, borderRadius: 130 },
-  splashOrbit: { position: 'absolute', borderWidth: 1, borderRadius: 999 },
-  splashOrbitOuter: { width: 330, height: 330 },
-  splashOrbitInner: { width: 270, height: 270 },
   splashTrace: { position: 'absolute', height: 1, width: 110, opacity: 0.22 },
   traceTop: { top: '29%', left: '7%', transform: [{ rotate: '-28deg' }] },
   traceBottom: { bottom: '29%', right: '7%', transform: [{ rotate: '-28deg' }] },
