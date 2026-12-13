@@ -154,8 +154,8 @@ export default function App() {
         {screen !== 'orders' && <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'alerts'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
         {screen === 'orders' && <Pressable style={styles.backButton} onPress={() => setScreen('home')}><Text style={styles.backText}>‹ Back to Home</Text></Pressable>}
         {(screen === 'home' || screen === 'reports') && <View style={styles.metrics}>
-          <Metric icon="cash-outline" label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} pulse={bootPulse} palette={palette} />
-          <Metric icon="receipt-outline" label="Tickets" value={String(report?.summary?.total_tickets || 0)} pulse={bootPulse} palette={palette} />
+          <Metric size="wide" icon="cash-outline" label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} pulse={bootPulse} palette={palette} />
+          <Metric size="top" icon="receipt-outline" label="Tickets" value={String(report?.summary?.total_tickets || 0)} pulse={bootPulse} palette={palette} />
           <Metric icon="lock-open-outline" label="Open" value={String(report?.summary?.open_tickets || 0)} pulse={bootPulse} palette={palette} />
           <Metric icon="time-outline" label="Session" value={session ? 'Open' : 'Closed'} pulse={bootPulse} palette={palette} />
         </View>}
@@ -166,7 +166,7 @@ export default function App() {
             { label: 'Sessions', icon: 'timer-outline', hint: 'Check registers', target: 'sessions' as const },
             { label: 'Alerts', icon: 'notifications-outline', hint: `${notifications.length} unread`, target: 'alerts' as const },
           ].map((item) => <Pressable key={item.label} style={[styles.quickCard, { backgroundColor: palette.surface, borderColor: palette.border }]} onPress={() => setScreen(item.target)}><Animated.View style={[styles.quickIcon, { transform: [{ scale: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.01] }) }] }]}><Ionicons name={item.icon as any} size={28} color={palette.gold} /></Animated.View><View style={styles.quickCopy}><Text style={[styles.quickLabel, { color: palette.text }]}>{item.label}</Text><Text style={[styles.quickHint, { color: palette.muted }]}>{item.hint}</Text></View><Text style={[styles.quickArrow, { color: palette.gold }]}>›</Text></Pressable>)}</View>
-          <Pressable style={styles.card} onPress={() => setScreen('orders')}><Text style={styles.cardTitle}>Recent orders</Text><Text style={styles.cardText}>Review orders, tables, waiters, statuses, and payment details.</Text><Text style={styles.openLink}>Open orders ›</Text></Pressable>
+          <Pressable style={[styles.card, styles.recentCard]} onPress={() => setScreen('orders')}><Text style={styles.cardTitle}>Recent orders</Text><Text style={styles.cardText}>Review orders, tables, waiters, statuses, and payment details.</Text><Text style={styles.openLink}>Open orders ›</Text></Pressable>
         </>}
         {screen === 'orders' && <View style={styles.card}><Text style={styles.cardTitle}>Orders</Text>{(report?.recent_orders || []).map((order: any) => <Pressable key={String(order.id)} style={styles.orderRow} onPress={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status} · Tap for details</Text>{selectedOrder?.id === order.id && <Text style={styles.detailText}>Waiter: {order.waiter_name || 'Not recorded'}{order.created_at ? `\nCreated: ${order.created_at}` : ''}{order.payment_method ? `\nPayment: ${order.payment_method}` : ''}{order.total ? `\nTotal: ${Number(order.total).toFixed(2)} Br` : ''}</Text>}</Pressable>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>}
         {screen === 'reports' && <>
@@ -181,8 +181,8 @@ export default function App() {
   );
 }
 
-function Metric({ icon, label, value, pulse, palette }: { icon: keyof typeof Ionicons.glyphMap; label: string; value: string; pulse: Animated.Value; palette: { gold: string; text: string; muted: string; surface: string; border: string } }) {
-  return <View style={[styles.metric, { backgroundColor: palette.surface, borderColor: palette.border }]}><Animated.View style={[styles.metricIcon, { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.01] }) }] }]}><Ionicons name={icon} size={28} color={palette.gold} /></Animated.View><View style={styles.metricCopy}><Text style={[styles.metricLabel, { color: palette.muted }]}>{label}</Text><Text style={[styles.metricValue, { color: palette.text }]}>{value}</Text></View></View>;
+function Metric({ size = 'normal', icon, label, value, pulse, palette }: { size?: 'wide' | 'top' | 'normal'; icon: keyof typeof Ionicons.glyphMap; label: string; value: string; pulse: Animated.Value; palette: { gold: string; text: string; muted: string; surface: string; border: string } }) {
+  return <View style={[styles.metric, size === 'wide' && styles.metricWide, size === 'top' && styles.metricTop, { backgroundColor: palette.surface, borderColor: palette.border }]}><Animated.View style={[styles.metricIcon, { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.01] }) }] }]}><Ionicons name={icon} size={32} color={palette.gold} /></Animated.View><View style={styles.metricCopy}><Text style={[styles.metricLabel, { color: palette.muted }]}>{label}</Text><Text style={[styles.metricValue, { color: palette.text }]}>{value}</Text></View></View>;
 }
 
 const styles = StyleSheet.create({
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
   splashIcon: { position: 'absolute', fontSize: 25, fontWeight: '700' },
   splashLogo: { width: 235, height: 235 },
   container: { flex: 1, padding: 28, justifyContent: 'center' },
-  dashboardContainer: { justifyContent: 'flex-start', paddingBottom: 40 },
+  dashboardContainer: { justifyContent: 'flex-start', paddingTop: 44, paddingBottom: 40 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   brandRow: { flexDirection: 'row', alignItems: 'center' },
   headerLogo: { width: 48, height: 48, marginRight: 12 },
@@ -209,6 +209,7 @@ const styles = StyleSheet.create({
   statusMeta: { fontSize: 12, marginTop: 5 },
   statusDot: { width: 12, height: 12, borderRadius: 6 },
   card: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 18, padding: 20, marginTop: 28 },
+  recentCard: { padding: 16, marginTop: 18 },
   cardTitle: { color: '#fff8e6', fontSize: 18, fontWeight: '800' },
   cardText: { color: '#c7bda7', fontSize: 14, lineHeight: 21, marginTop: 8 },
   pin: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 14, color: '#fff8e6', fontSize: 28, letterSpacing: 12, marginTop: 24, paddingHorizontal: 18, paddingVertical: 14, textAlign: 'center' },
@@ -238,7 +239,9 @@ const styles = StyleSheet.create({
   quickHint: { color: '#b8aa90', fontSize: 12, marginTop: 7 },
   quickArrow: { color: '#d8a928', fontSize: 22, fontWeight: '800', position: 'absolute', right: 14, bottom: 10 },
   metric: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 14, padding: 14, width: '47%', minHeight: 92, flexDirection: 'row', alignItems: 'center' },
-  metricIcon: { width: 32, alignItems: 'center', justifyContent: 'center' },
+  metricWide: { width: '63%' },
+  metricTop: { width: '31%' },
+  metricIcon: { width: 36, alignItems: 'center', justifyContent: 'center' },
   metricCopy: { flex: 1, marginLeft: 10 },
   metricLabel: { color: '#a99c82', fontSize: 13, fontWeight: '800' },
   metricValue: { color: '#fff8e6', fontSize: 23, fontWeight: '900', marginTop: 5 },
