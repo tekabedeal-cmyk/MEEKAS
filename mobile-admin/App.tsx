@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect } from 'react';
 
 const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || '').replace(/\/$/, '');
 const TENANT_ID = process.env.EXPO_PUBLIC_TENANT_ID || 'tenant_001';
@@ -10,6 +11,9 @@ export default function App() {
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [report, setReport] = useState<any>(null);
+  const [session, setSession] = useState<any>(null);
+  const [loadingReport, setLoadingReport] = useState(false);
 
   async function signIn() {
     if (!/^\d{4}$/.test(pin)) {
@@ -38,6 +42,30 @@ export default function App() {
       setBusy(false);
     }
   }
+
+  async function loadDashboard() {
+    if (!token || !API_BASE) return;
+    setLoadingReport(true);
+    setError('');
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const [reportResponse, sessionResponse] = await Promise.all([
+        fetch(`${API_BASE}/api/reports/pos/${TENANT_ID}`, { headers }),
+        fetch(`${API_BASE}/api/pos/${TENANT_ID}/sessions/active`, { headers }),
+      ]);
+      const reportPayload = await reportResponse.json().catch(() => ({}));
+      const sessionPayload = await sessionResponse.json().catch(() => ({}));
+      if (!reportResponse.ok) throw new Error(reportPayload.detail || 'Report could not be loaded.');
+      setReport(reportPayload);
+      setSession(sessionPayload.session || null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Dashboard could not be loaded.');
+    } finally {
+      setLoadingReport(false);
+    }
+  }
+
+  useEffect(() => { void loadDashboard(); }, [token]);
 
   if (!token) {
     return (
@@ -70,22 +98,32 @@ export default function App() {
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
-      <View style={styles.container}>
-        <Text style={styles.eyebrow}>MEEKA'S ERP</Text>
-        <Text style={styles.title}>Admin mobile</Text>
-        <Text style={styles.subtitle}>Reporting and administrative workspace. Live operational actions stay in the web ERP.</Text>
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Foundation ready</Text>
-          <Text style={styles.cardText}>The next screen will connect to read-only reporting APIs.</Text>
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.headerRow}><View><Text style={styles.eyebrow}>MEEKA'S ERP</Text><Text style={styles.title}>Admin mobile</Text></View><Pressable onPress={() => { setToken(null); setReport(null); }}><Text style={styles.logout}>Sign out</Text></Pressable></View>
+        <Text style={styles.subtitle}>Read-only business overview. Operational work stays in the web ERP.</Text>
+        {loadingReport && <ActivityIndicator color="#d8a928" style={styles.loader} />}
+        {!!error && <Text style={styles.error}>{error}</Text>}
+        <View style={styles.metrics}>
+          <Metric label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} />
+          <Metric label="Tickets" value={String(report?.summary?.total_tickets || 0)} />
+          <Metric label="Open" value={String(report?.summary?.open_tickets || 0)} />
+          <Metric label="Session" value={session ? 'Open' : 'Closed'} />
         </View>
-      </View>
+        <View style={styles.card}><Text style={styles.cardTitle}>Recent orders</Text>{(report?.recent_orders || []).slice(0, 8).map((order: any) => <View key={String(order.id)} style={styles.orderRow}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status}</Text></View>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>
+        <Pressable style={styles.button} onPress={() => void loadDashboard()}><Text style={styles.buttonText}>Refresh report</Text></Pressable>
+      </ScrollView>
     </SafeAreaView>
   );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return <View style={styles.metric}><Text style={styles.metricLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View>;
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#17130b' },
   container: { flex: 1, padding: 28, justifyContent: 'center' },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   eyebrow: { color: '#d8a928', fontSize: 12, fontWeight: '800', letterSpacing: 3 },
   title: { color: '#fff8e6', fontSize: 36, fontWeight: '900', marginTop: 10 },
   subtitle: { color: '#c7bda7', fontSize: 16, lineHeight: 24, marginTop: 12, maxWidth: 420 },
@@ -97,4 +135,13 @@ const styles = StyleSheet.create({
   buttonDisabled: { opacity: 0.65 },
   buttonText: { color: '#17130b', fontSize: 16, fontWeight: '900' },
   error: { color: '#fca5a5', fontSize: 13, fontWeight: '700', marginTop: 12 },
+  logout: { color: '#d8a928', fontSize: 13, fontWeight: '800', marginTop: 8 },
+  loader: { marginTop: 22 },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 24 },
+  metric: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 14, padding: 14, width: '47%' },
+  metricLabel: { color: '#a99c82', fontSize: 12, fontWeight: '700' },
+  metricValue: { color: '#fff8e6', fontSize: 20, fontWeight: '900', marginTop: 6 },
+  orderRow: { borderTopColor: '#3b2e15', borderTopWidth: 1, paddingVertical: 12 },
+  orderName: { color: '#fff8e6', fontSize: 14, fontWeight: '800' },
+  orderMeta: { color: '#b8aa90', fontSize: 12, marginTop: 4, textTransform: 'capitalize' },
 });
