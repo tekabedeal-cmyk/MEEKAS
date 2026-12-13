@@ -182,7 +182,7 @@ export default function App() {
 }
 
 function Metric({ size = 'normal', icon, label, value, pulse, palette }: { size?: 'wide' | 'top' | 'normal'; icon: keyof typeof Ionicons.glyphMap; label: string; value: string; pulse: Animated.Value; palette: { gold: string; text: string; muted: string; surface: string; border: string } }) {
-  return <View style={[styles.metric, size === 'wide' && styles.metricWide, size === 'top' && styles.metricTop, { backgroundColor: palette.surface, borderColor: palette.border }]}><Animated.View style={[styles.metricIcon, { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.01] }) }] }]}><Ionicons name={icon} size={32} color={palette.gold} /></Animated.View><View style={styles.metricCopy}><Text style={[styles.metricLabel, { color: palette.muted }]}>{label}</Text><Text style={[styles.metricValue, { color: palette.text }]}>{value}</Text></View></View>;
+  return <View style={[styles.metric, size === 'wide' && styles.metricWide, size === 'top' && styles.metricTop, { backgroundColor: palette.surface, borderColor: palette.border }]}><Animated.View style={[styles.metricIcon, size === 'top' && styles.metricIconCompact, { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.01] }) }] }]}><Ionicons name={icon} size={size === 'top' ? 27 : 32} color={palette.gold} /></Animated.View><View style={[styles.metricCopy, size === 'top' && styles.metricCopyCompact]}><Text style={[styles.metricLabel, size === 'top' && styles.metricLabelCompact, { color: palette.muted }]}>{label}</Text><Text style={[styles.metricValue, size === 'top' && styles.metricValueCompact, { color: palette.text }]}>{value}</Text></View></View>;
 }
 
 const styles = StyleSheet.create({
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
   splashIcon: { position: 'absolute', fontSize: 25, fontWeight: '700' },
   splashLogo: { width: 235, height: 235 },
   container: { flex: 1, padding: 28, justifyContent: 'center' },
-  dashboardContainer: { justifyContent: 'flex-start', paddingTop: 44, paddingBottom: 40 },
+  dashboardContainer: { justifyContent: 'flex-start', paddingTop: 52, paddingBottom: 40 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   brandRow: { flexDirection: 'row', alignItems: 'center' },
   headerLogo: { width: 48, height: 48, marginRight: 12 },
@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
   eyebrow: { color: '#d8a928', fontSize: 12, fontWeight: '800', letterSpacing: 3 },
   title: { color: '#fff8e6', fontSize: 36, fontWeight: '900', marginTop: 10 },
   subtitle: { color: '#c7bda7', fontSize: 16, lineHeight: 24, marginTop: 12, maxWidth: 420 },
-  statusBanner: { borderWidth: 1, borderRadius: 16, padding: 16, marginTop: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  statusBanner: { borderWidth: 1, borderRadius: 16, padding: 13, marginTop: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   statusTitle: { fontSize: 15, fontWeight: '900' },
   statusMeta: { fontSize: 12, marginTop: 5 },
   statusDot: { width: 12, height: 12, borderRadius: 6 },
@@ -240,11 +240,15 @@ const styles = StyleSheet.create({
   quickArrow: { color: '#d8a928', fontSize: 22, fontWeight: '800', position: 'absolute', right: 14, bottom: 10 },
   metric: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 14, padding: 14, width: '47%', minHeight: 92, flexDirection: 'row', alignItems: 'center' },
   metricWide: { width: '63%' },
-  metricTop: { width: '31%' },
+  metricTop: { width: '31%', paddingHorizontal: 10 },
   metricIcon: { width: 36, alignItems: 'center', justifyContent: 'center' },
-  metricCopy: { flex: 1, marginLeft: 10 },
+  metricIconCompact: { width: 27 },
+  metricCopy: { flex: 1, marginLeft: 10, minWidth: 0 },
+  metricCopyCompact: { marginLeft: 6 },
   metricLabel: { color: '#a99c82', fontSize: 13, fontWeight: '800' },
   metricValue: { color: '#fff8e6', fontSize: 23, fontWeight: '900', marginTop: 5 },
+  metricLabelCompact: { fontSize: 11 },
+  metricValueCompact: { fontSize: 18, marginTop: 4 },
   orderRow: { borderTopColor: '#3b2e15', borderTopWidth: 1, paddingVertical: 12 },
   orderName: { color: '#fff8e6', fontSize: 14, fontWeight: '800' },
   orderMeta: { color: '#b8aa90', fontSize: 12, marginTop: 4, textTransform: 'capitalize' },
