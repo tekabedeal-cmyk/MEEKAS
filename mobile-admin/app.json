@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "MEEKA Admin",
+    "slug": "meekas-admin",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.meekas.erp.admin",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#17130b"
+      }
+    }
+  }
+}
