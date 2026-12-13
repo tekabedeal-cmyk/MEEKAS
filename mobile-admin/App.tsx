@@ -24,9 +24,10 @@ export default function App() {
   const [session, setSession] = useState<any>(null);
   const [sessions, setSessions] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [cancellations, setCancellations] = useState<any[]>([]);
   const [loadingReport, setLoadingReport] = useState(false);
   const [booting, setBooting] = useState(true);
-  const [screen, setScreen] = useState<'home' | 'orders' | 'reports' | 'sessions' | 'alerts'>('home');
+  const [screen, setScreen] = useState<'home' | 'orders' | 'reports' | 'sessions' | 'cancellations'>('home');
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
@@ -75,6 +76,7 @@ export default function App() {
       setSession(snapshot.session);
       setSessions(snapshot.sessions);
       setNotifications(snapshot.notifications);
+      setCancellations(snapshot.cancellations);
       setLastUpdated(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Dashboard could not be loaded.');
@@ -151,7 +153,7 @@ export default function App() {
         <View style={[styles.statusBanner, { backgroundColor: palette.surface, borderColor: palette.border }]}><View><Text style={[styles.statusTitle, { color: palette.text }]}>{session ? 'Register is open' : 'Register is closed'}</Text><Text style={[styles.statusMeta, { color: palette.muted }]}>{lastUpdated ? `Updated at ${lastUpdated}` : 'Loading the latest ERP snapshot'}</Text></View><View style={[styles.statusDot, { backgroundColor: session ? '#18b981' : '#9b8f78' }]} /></View>
         {loadingReport && <ActivityIndicator color={palette.gold} style={styles.loader} />}
         {!!error && <Text style={styles.error}>{error}</Text>}
-        {screen !== 'orders' && <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'alerts'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
+        {screen !== 'orders' && <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'cancellations'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
         {screen === 'orders' && <Pressable style={styles.backButton} onPress={() => setScreen('home')}><Text style={styles.backText}>‹ Back to Home</Text></Pressable>}
         {(screen === 'home' || screen === 'reports') && <View style={styles.metrics}>
           <Metric size="wide" icon="cash-outline" label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} pulse={bootPulse} palette={palette} />
@@ -164,7 +166,7 @@ export default function App() {
             { label: 'Orders', icon: 'clipboard-outline', hint: 'Review activity', target: 'orders' as const },
             { label: 'Reports', icon: 'bar-chart-outline', hint: 'Explore performance', target: 'reports' as const },
             { label: 'Sessions', icon: 'timer-outline', hint: 'Check registers', target: 'sessions' as const },
-            { label: 'Alerts', icon: 'notifications-outline', hint: `${notifications.length} unread`, target: 'alerts' as const },
+            { label: 'Cancellations', icon: 'close-circle-outline', hint: `${cancellations.length} awaiting review`, target: 'cancellations' as const },
           ].map((item) => <Pressable key={item.label} style={[styles.quickCard, { backgroundColor: palette.surface, borderColor: palette.border }]} onPress={() => setScreen(item.target)}><Animated.View style={[styles.quickIcon, { transform: [{ scale: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.01] }) }] }]}><Ionicons name={item.icon as any} size={28} color={palette.gold} /></Animated.View><View style={styles.quickCopy}><Text style={[styles.quickLabel, { color: palette.text }]}>{item.label}</Text><Text style={[styles.quickHint, { color: palette.muted }]}>{item.hint}</Text></View><Text style={[styles.quickArrow, { color: palette.gold }]}>›</Text></Pressable>)}</View>
           <Pressable style={[styles.card, styles.recentCard]} onPress={() => setScreen('orders')}><Text style={styles.cardTitle}>Recent orders</Text><Text style={styles.cardText}>Review orders, tables, waiters, statuses, and payment details.</Text><Text style={styles.openLink}>Open orders ›</Text></Pressable>
         </>}
@@ -174,7 +176,7 @@ export default function App() {
           <View style={styles.card}><Text style={styles.cardTitle}>Waiter totals</Text>{(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => <View key={waiter.name} style={styles.orderRow}><Text style={styles.orderName}>{waiter.name}</Text><Text style={styles.orderMeta}>{waiter.orders} orders · {Number(waiter.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.waiter_totals?.length && <Text style={styles.cardText}>No waiter sales yet.</Text>}</View>
         </>}
         {screen === 'sessions' && <View style={styles.card}><Text style={styles.cardTitle}>Register sessions</Text>{sessions.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.status} · {item.cashier_name || 'Cashier'}</Text><Text style={styles.orderMeta}>{item.opened_at || 'Unknown start'}{item.closed_at ? ` · closed ${item.closed_at}` : ''}</Text></View>)}{!sessions.length && <Text style={styles.cardText}>No register sessions available.</Text>}</View>}
-        {screen === 'alerts' && <View style={styles.card}><Text style={styles.cardTitle}>Unread alerts</Text>{notifications.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.title || item.type || 'Alert'}</Text><Text style={styles.orderMeta}>{item.message || item.created_at || 'Review in the web ERP.'}</Text></View>)}{!notifications.length && <Text style={styles.cardText}>No unread alerts.</Text>}</View>}
+        {screen === 'cancellations' && <View style={styles.card}><Text style={styles.cardTitle}>Cancellation requests</Text><Text style={styles.cardText}>Waiter requests awaiting administrator review.</Text>{cancellations.slice(0, 20).map((entry: any) => { const order = entry.order || {}; const request = entry.request || {}; return <View key={String(order.id)} style={styles.orderRow}><View style={styles.requestHeader}><Ionicons name="close-circle-outline" size={20} color="#d34a4a" /><Text style={styles.orderName}>Ticket #{order.session_ticket_number || order.id}</Text></View><Text style={styles.orderMeta}>Table {order.table_number || 'Walk-in'} · {order.waiter_name || 'Waiter'}</Text><Text style={styles.requestReason}>{request.reason || 'No reason supplied'}</Text><Text style={styles.orderMeta}>{request.requested_at || 'Request time unavailable'} · Awaiting review</Text></View>; })}{!cancellations.length && <Text style={styles.cardText}>No pending cancellation requests.</Text>}</View>}
         <Pressable style={styles.button} onPress={() => void loadDashboard()}><Text style={styles.buttonText}>Refresh report</Text></Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -252,6 +254,8 @@ const styles = StyleSheet.create({
   orderRow: { borderTopColor: '#3b2e15', borderTopWidth: 1, paddingVertical: 12 },
   orderName: { color: '#fff8e6', fontSize: 14, fontWeight: '800' },
   orderMeta: { color: '#b8aa90', fontSize: 12, marginTop: 4, textTransform: 'capitalize' },
+  requestHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  requestReason: { color: '#d8a928', fontSize: 14, fontWeight: '700', lineHeight: 20, marginTop: 8 },
   detailText: { color: '#d8a928', fontSize: 12, lineHeight: 19, marginTop: 8 },
   selectedRow: { backgroundColor: '#3a2b0d', borderRadius: 10, paddingHorizontal: 10 },
 });
