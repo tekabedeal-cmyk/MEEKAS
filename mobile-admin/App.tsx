@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { loadAdminSnapshot } from './src/api';
@@ -23,6 +23,7 @@ export default function App() {
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const bootPulse = useRef(new Animated.Value(0)).current;
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>('dark');
   const palette = themeMode === 'dark'
     ? { bg: '#17130b', surface: '#211b10', border: '#5b4515', text: '#fff8e6', muted: '#c7bda7', gold: '#d8a928' }
@@ -87,8 +88,24 @@ export default function App() {
     }).finally(() => setBooting(false));
   }, []);
 
+  useEffect(() => {
+    Animated.loop(Animated.sequence([
+      Animated.timing(bootPulse, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      Animated.timing(bootPulse, { toValue: 0, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+    ])).start();
+  }, [bootPulse]);
+
   if (booting) {
-    return <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}><ActivityIndicator color={palette.gold} style={styles.bootLoader} /></SafeAreaView>;
+    const logoScale = bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1.04] });
+    const logoOpacity = bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.78, 1] });
+    return <SafeAreaView style={[styles.safe, styles.splash, { backgroundColor: palette.bg }]}>
+      <Animated.View style={[styles.splashGlow, { backgroundColor: palette.gold, opacity: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.04, 0.14] }), transform: [{ scale: logoScale }] }]} />
+      <Animated.Image source={require('./assets/icon-main.png')} style={[styles.splashLogo, { opacity: logoOpacity, transform: [{ scale: logoScale }] }]} resizeMode="contain" />
+      <Text style={[styles.splashBrand, { color: palette.text }]}>MEEKA</Text>
+      <Text style={[styles.splashSubtitle, { color: palette.muted }]}>Admin workspace</Text>
+      <ActivityIndicator color={palette.gold} style={styles.splashLoader} />
+      <Text style={[styles.splashStatus, { color: palette.muted }]}>Preparing your workspace</Text>
+    </SafeAreaView>;
   }
 
   if (!token) {
@@ -159,6 +176,13 @@ function Metric({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#17130b' },
   bootLoader: { flex: 1 },
+  splash: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  splashGlow: { position: 'absolute', width: 260, height: 260, borderRadius: 130 },
+  splashLogo: { width: 190, height: 190 },
+  splashBrand: { fontSize: 34, fontWeight: '900', letterSpacing: 8, marginTop: 24 },
+  splashSubtitle: { fontSize: 14, fontWeight: '700', letterSpacing: 2, marginTop: 8 },
+  splashLoader: { marginTop: 42 },
+  splashStatus: { fontSize: 12, marginTop: 12 },
   container: { flex: 1, padding: 28, justifyContent: 'center' },
   dashboardContainer: { justifyContent: 'flex-start', paddingBottom: 40 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
