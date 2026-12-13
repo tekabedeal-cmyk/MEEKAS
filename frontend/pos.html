@@ -1455,7 +1455,10 @@
             cart = (order.items || []).map(item => ({ ...item }));
             activeOriginalItems = (order.items || []).map(item => ({ ...item }));
             activeParentOrderId = order.metadata?.parent_order_id || null;
-            activeParentOrderDetails = activeParentOrderId ? null : (order.status === 'completed' ? order : null);
+            // A normal completed order is not an addition. Its items must be
+            // counted once; parent totals are added only after a linked
+            // addition ticket has actually been created.
+            activeParentOrderDetails = null;
             if (activeParentOrderId) {
                 void GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(activeParentOrderId)}`)
                     .then(parent => { if (activeOrderId === order.id) { activeParentOrderDetails = parent; renderCart(); } })
