@@ -245,7 +245,7 @@ export default function App() {
             { label: 'Cancellations', icon: 'close-circle-outline', hint: `${cancellations.length} awaiting review`, target: 'cancellations' as const },
             { label: 'Finances', icon: 'cash-outline', hint: 'Review financial activity', target: 'finances' as const },
           ].map((item) => <Pressable key={item.label} style={[styles.quickCard, { backgroundColor: palette.surface, borderColor: palette.border }]} onPress={() => setScreen(item.target)}><Animated.View style={[styles.quickIcon, { transform: [{ scale: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.99, 1.01] }) }] }]}><Ionicons name={item.icon as any} size={28} color={palette.gold} /></Animated.View><View style={styles.quickCopy}><Text style={[styles.quickLabel, { color: palette.text }]}>{item.label}</Text><Text style={[styles.quickHint, { color: palette.muted }]}>{item.hint}</Text></View><Text style={[styles.quickArrow, { color: palette.gold }]}>›</Text></Pressable>)}</View>
-          <Pressable style={[styles.card, styles.recentCard]} onPress={() => setScreen('orders')}><Text style={styles.cardTitle}>Recent orders</Text><Text style={styles.cardText}>Review orders, tables, waiters, statuses, and payment details.</Text><Text style={styles.openLink}>Open orders ›</Text></Pressable>
+          <Pressable style={[styles.operationsHero, { backgroundColor: palette.surface, borderColor: palette.border }]} onPress={() => setScreen('orders')} accessibilityLabel="Open recent orders"><View style={[styles.heroTrace, styles.heroTraceOne]} /><View style={[styles.heroTrace, styles.heroTraceTwo]} /><Animated.View style={[styles.heroOrb, { transform: [{ scale: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1.02] }) }] }]}><Image source={require('./assets/icon-main.png')} style={styles.heroLogo} resizeMode="contain" /></Animated.View><Text style={[styles.heroIcon, styles.heroIconOne, { color: palette.gold }]}>☕</Text><Text style={[styles.heroIcon, styles.heroIconTwo, { color: palette.gold }]}>✦</Text><Text style={[styles.heroIcon, styles.heroIconThree, { color: palette.gold }]}>🍽</Text><Text style={[styles.heroIcon, styles.heroIconFour, { color: palette.gold }]}>🍹</Text><Text style={[styles.heroIcon, styles.heroIconFive, { color: palette.gold }]}>🥐</Text><View style={styles.heroFooter}><Text style={[styles.heroTitle, { color: palette.text }]}>Restaurant flow</Text><Text style={[styles.heroHint, { color: palette.muted }]}>Tap to open recent orders</Text></View></Pressable>
         </>}
         {screen === 'orders' && <>{!session ? <View style={[styles.card, styles.reportCard]}><Text style={styles.cardTitle}>Register is closed</Text><Text style={styles.cardText}>Open a register to view live orders.</Text></View> : <ScrollView style={styles.ordersList} nestedScrollEnabled>{(sessionReport?.orders || []).map((order: any) => <Pressable key={String(order.id)} style={styles.orderRow} onPress={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}><Text style={[styles.orderName, { color: palette.text }]}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{order.status} · Tap for details</Text>{selectedOrder?.id === order.id && <Text style={styles.detailText}>Waiter: {order.waiter_name || 'Not recorded'}{order.created_at ? `\nCreated: ${order.created_at}` : ''}{order.payment_method ? `\nPayment: ${order.payment_method}` : ''}{order.total ? `\nTotal: ${Number(order.total).toFixed(2)} Br` : ''}</Text>}</Pressable>)}{!sessionReport?.orders?.length && <Text style={styles.cardText}>No orders in this register yet.</Text>}</ScrollView>}</>}
         {screen === 'reports' && !session && <View style={[styles.card, styles.reportCard]}><Text style={styles.cardTitle}>Register is closed</Text><Text style={styles.cardText}>Open a register to view live reports.</Text></View>}
@@ -339,6 +339,21 @@ const styles = StyleSheet.create({
   quickLabel: { color: '#fff8e6', fontSize: 15, fontWeight: '900' },
   quickHint: { color: '#b8aa90', fontSize: 12, marginTop: 7 },
   quickArrow: { color: '#d8a928', fontSize: 22, fontWeight: '800', position: 'absolute', right: 14, bottom: 10 },
+  operationsHero: { minHeight: 220, marginTop: 18, borderWidth: 1, borderRadius: 22, overflow: 'hidden', position: 'relative', alignItems: 'center', justifyContent: 'center' },
+  heroOrb: { width: 112, height: 112, borderRadius: 56, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(216,169,40,0.12)', borderColor: 'rgba(216,169,40,0.45)', borderWidth: 1 },
+  heroLogo: { width: 78, height: 78 },
+  heroTrace: { position: 'absolute', height: 1, width: 180, backgroundColor: '#d8a928', opacity: 0.22 },
+  heroTraceOne: { top: 62, left: -24, transform: [{ rotate: '18deg' }] },
+  heroTraceTwo: { bottom: 70, right: -24, transform: [{ rotate: '-18deg' }] },
+  heroIcon: { position: 'absolute', fontSize: 24, opacity: 0.8 },
+  heroIconOne: { top: 28, left: 34 },
+  heroIconTwo: { top: 44, right: 42 },
+  heroIconThree: { bottom: 54, left: 58 },
+  heroIconFour: { bottom: 34, right: 42 },
+  heroIconFive: { top: 92, left: 18 },
+  heroFooter: { position: 'absolute', left: 18, bottom: 15 },
+  heroTitle: { fontSize: 16, fontWeight: '900' },
+  heroHint: { fontSize: 11, marginTop: 3 },
   metric: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 14, padding: 14, width: '47%', minHeight: 92, flexDirection: 'row', alignItems: 'center' },
   metricWide: { width: '63%' },
   metricTop: { width: '31%', paddingHorizontal: 10 },
