@@ -15,8 +15,11 @@ export default function App() {
   const [error, setError] = useState('');
   const [report, setReport] = useState<any>(null);
   const [session, setSession] = useState<any>(null);
+  const [sessions, setSessions] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<any[]>([]);
   const [loadingReport, setLoadingReport] = useState(false);
   const [booting, setBooting] = useState(true);
+  const [section, setSection] = useState<'overview' | 'sessions' | 'alerts'>('overview');
 
   async function signIn() {
     if (!/^\d{4}$/.test(pin)) {
@@ -55,6 +58,8 @@ export default function App() {
       const snapshot = await loadAdminSnapshot({ baseUrl: API_BASE, tenantId: TENANT_ID, token });
       setReport(snapshot.report);
       setSession(snapshot.session);
+      setSessions(snapshot.sessions);
+      setNotifications(snapshot.notifications);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Dashboard could not be loaded.');
     } finally {
@@ -110,15 +115,20 @@ export default function App() {
         <Text style={styles.subtitle}>Read-only business overview. Operational work stays in the web ERP.</Text>
         {loadingReport && <ActivityIndicator color="#d8a928" style={styles.loader} />}
         {!!error && <Text style={styles.error}>{error}</Text>}
+        <View style={styles.tabs}>{(['overview', 'sessions', 'alerts'] as const).map((item) => <Pressable key={item} style={[styles.tab, section === item && styles.tabActive]} onPress={() => setSection(item)}><Text style={[styles.tabText, section === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>
         <View style={styles.metrics}>
           <Metric label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} />
           <Metric label="Tickets" value={String(report?.summary?.total_tickets || 0)} />
           <Metric label="Open" value={String(report?.summary?.open_tickets || 0)} />
           <Metric label="Session" value={session ? 'Open' : 'Closed'} />
         </View>
-        <View style={styles.card}><Text style={styles.cardTitle}>Recent orders</Text>{(report?.recent_orders || []).slice(0, 8).map((order: any) => <View key={String(order.id)} style={styles.orderRow}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status}</Text></View>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>
-        <View style={styles.card}><Text style={styles.cardTitle}>Top items</Text>{(report?.top_items || []).slice(0, 5).map((item: any) => <View key={item.name} style={styles.orderRow}><Text style={styles.orderName}>{item.name}</Text><Text style={styles.orderMeta}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.top_items?.length && <Text style={styles.cardText}>No item sales yet.</Text>}</View>
-        <View style={styles.card}><Text style={styles.cardTitle}>Waiter totals</Text>{(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => <View key={waiter.name} style={styles.orderRow}><Text style={styles.orderName}>{waiter.name}</Text><Text style={styles.orderMeta}>{waiter.orders} orders · {Number(waiter.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.waiter_totals?.length && <Text style={styles.cardText}>No waiter sales yet.</Text>}</View>
+        {section === 'overview' && <>
+          <View style={styles.card}><Text style={styles.cardTitle}>Recent orders</Text>{(report?.recent_orders || []).slice(0, 8).map((order: any) => <View key={String(order.id)} style={styles.orderRow}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status}</Text></View>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>
+          <View style={styles.card}><Text style={styles.cardTitle}>Top items</Text>{(report?.top_items || []).slice(0, 5).map((item: any) => <View key={item.name} style={styles.orderRow}><Text style={styles.orderName}>{item.name}</Text><Text style={styles.orderMeta}>{item.qty} sold · {Number(item.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.top_items?.length && <Text style={styles.cardText}>No item sales yet.</Text>}</View>
+          <View style={styles.card}><Text style={styles.cardTitle}>Waiter totals</Text>{(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => <View key={waiter.name} style={styles.orderRow}><Text style={styles.orderName}>{waiter.name}</Text><Text style={styles.orderMeta}>{waiter.orders} orders · {Number(waiter.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.waiter_totals?.length && <Text style={styles.cardText}>No waiter sales yet.</Text>}</View>
+        </>}
+        {section === 'sessions' && <View style={styles.card}><Text style={styles.cardTitle}>Register sessions</Text>{sessions.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.status} · {item.cashier_name || 'Cashier'}</Text><Text style={styles.orderMeta}>{item.opened_at || 'Unknown start'}{item.closed_at ? ` · closed ${item.closed_at}` : ''}</Text></View>)}{!sessions.length && <Text style={styles.cardText}>No register sessions available.</Text>}</View>}
+        {section === 'alerts' && <View style={styles.card}><Text style={styles.cardTitle}>Unread alerts</Text>{notifications.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.title || item.type || 'Alert'}</Text><Text style={styles.orderMeta}>{item.message || item.created_at || 'Review in the web ERP.'}</Text></View>)}{!notifications.length && <Text style={styles.cardText}>No unread alerts.</Text>}</View>}
         <Pressable style={styles.button} onPress={() => void loadDashboard()}><Text style={styles.buttonText}>Refresh report</Text></Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -147,6 +157,11 @@ const styles = StyleSheet.create({
   error: { color: '#fca5a5', fontSize: 13, fontWeight: '700', marginTop: 12 },
   logout: { color: '#d8a928', fontSize: 13, fontWeight: '800', marginTop: 8 },
   loader: { marginTop: 22 },
+  tabs: { flexDirection: 'row', gap: 8, marginTop: 24 },
+  tab: { borderColor: '#5b4515', borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9 },
+  tabActive: { backgroundColor: '#d8a928' },
+  tabText: { color: '#c7bda7', fontSize: 12, fontWeight: '800', textTransform: 'capitalize' },
+  tabTextActive: { color: '#17130b' },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 24 },
   metric: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 14, padding: 14, width: '47%' },
   metricLabel: { color: '#a99c82', fontSize: 12, fontWeight: '700' },
