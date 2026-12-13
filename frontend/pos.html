@@ -3390,6 +3390,8 @@
             const cancellationPending = Boolean(activeOrderId && (allOrders.find(order => String(order.id) === String(activeOrderId))?.metadata?.cancellation_request?.status === 'pending'));
             cancelRequestButton?.classList.toggle('hidden', !isWaiterOnly() || !activeOrderId || cancellationPending);
             updateCashierCancelButton();
+            const currentId = activeOrderId == null ? '' : String(activeOrderId);
+            const historicalOrders = activeOrderGroupDetails.filter(order => String(order.id) !== currentId);
 
             if (tableOrderLoading) {
                 container.innerHTML = '<div class="flex min-h-full items-center justify-center px-6 py-12 text-center"><p class="text-sm font-semibold text-gray-500">Loading table order…</p></div>';
@@ -3398,7 +3400,7 @@
                 return;
             }
             
-            if (cart.length === 0) {
+            if (cart.length === 0 && historicalOrders.length === 0) {
                 discardEmptyDraftIfNeeded();
                 container.innerHTML = `<div class="flex min-h-full flex-col items-center justify-center gap-4 px-6 py-12 text-center"><p id="empty-cart-msg" class="text-sm font-semibold text-gray-400">Ticket is currently empty.</p><button id="release-table-btn" type="button" onclick="releaseSelectedTable()" class="hidden rounded-xl border border-[#d9bf7b] bg-[#fff8e6] px-5 py-3 text-sm font-black text-[#76500a] hover:bg-[#f9edca]">Release table</button></div>`;
                 document.getElementById('cart-subtotal').innerText = '0.00 Br';
@@ -3415,17 +3417,17 @@
             updateKitchenSendButton();
 
             let totalCount = 0;
-            container.innerHTML = cart.map((item, index) => {
+            const renderItemRow = (item, index, readOnly = false, ticketLabel = '') => {
                 totalCount += item.qty;
                 let finalPrice = item.price * (1 - (item.discount / 100));
                 let rowTotal = finalPrice * item.qty;
-                
-                const isActive = index === selectedIndex;
+                const isActive = !readOnly && index === selectedIndex;
                 const rowClass = isActive ? 'bg-geziTeal-light border-l-4 border-geziTeal font-semibold' : 'hover:bg-slate-50 border-l-4 border-transparent';
-
+                const label = ticketLabel ? `<span class="mb-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-slate-500">${escapeHtml(ticketLabel)}</span>` : '';
                 return `
-                    <div onclick="selectCartLine(${index})" class="px-4 py-2.5 transition cursor-pointer flex justify-between items-start ${rowClass}">
+                    <div ${readOnly ? '' : `onclick="selectCartLine(${index})"`} class="px-4 py-2.5 transition ${readOnly ? '' : 'cursor-pointer'} flex justify-between items-start ${rowClass}">
                         <div class="space-y-0.5 min-w-0">
+                            ${label}
                             <p class="text-sm text-gray-900 font-bold">${escapeHtml(item.name)}</p>
                             <p class="text-xs text-gray-500 pl-1">
                                 <span class="text-geziTeal font-bold">${item.qty}</span> units x ${item.price.toFixed(2)} Br
@@ -3436,9 +3438,14 @@
                         <span class="text-sm font-bold text-gray-800">${rowTotal.toFixed(2)} Br</span>
                     </div>
                 `;
+            };
+            const historicalHtml = historicalOrders.map((order, orderIndex) => {
+                const label = orderIndex === 0 ? 'Original order' : `Addition ${orderIndex}`;
+                return (order.items || []).map(item => renderItemRow(item, -1, true, label)).join('');
             }).join('');
+            container.innerHTML = historicalHtml + cart.map((item, index) => renderItemRow(item, index)).join('');
 
-            const lineSubtotal = cart.reduce((sum, item) => sum + (item.price * (1 - (item.discount / 100)) * item.qty), 0);
+            const lineSubtotal = historicalOrders.reduce((sum, order) => sum + (order.items || []).reduce((subTotal, item) => subTotal + (item.price * (1 - (item.discount / 100)) * item.qty), 0), 0) + cart.reduce((sum, item) => sum + (item.price * (1 - (item.discount / 100)) * item.qty), 0);
             let runningTotal = getCartTotal();
             document.getElementById('cart-item-count').innerText = `(${totalCount} item${totalCount !== 1 ? 's' : ''})`;
             document.getElementById('cart-subtotal').innerText = `${runningTotal.toFixed(2)} Br`;
