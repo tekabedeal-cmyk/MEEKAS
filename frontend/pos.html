@@ -781,6 +781,7 @@
         let activeOriginalItems = [];
         let activeParentOrderId = null;
         let activeParentOrderDetails = null;
+        let activeOrderGroupDetails = [];
         let tableOrderLoading = false;
         let posStatusSocket = null;
         let posStatusReconnectTimer = null;
@@ -1426,6 +1427,7 @@
             activeOriginalItems = [];
             activeParentOrderId = null;
             activeParentOrderDetails = null;
+            activeOrderGroupDetails = [];
             cart = [];
             selectedIndex = null;
             setKitchenSendState('ready');
@@ -1461,6 +1463,7 @@
             cart = (order.items || []).map(item => ({ ...item }));
             activeOriginalItems = (order.items || []).map(item => ({ ...item }));
             activeParentOrderId = order.metadata?.parent_order_id || null;
+            activeOrderGroupDetails = [order];
             // A normal completed order is not an addition. Its items must be
             // counted once; parent totals are added only after a linked
             // addition ticket has actually been created.
@@ -1470,6 +1473,7 @@
                     .then(parent => { if (activeOrderId === order.id) { activeParentOrderDetails = parent; renderCart(); } })
                     .catch(() => {});
             }
+            void loadActiveOrderGroup(order.id);
             selectedIndex = null;
             document.getElementById('table-selector').value = order.table_number || 'Walk-in';
             document.getElementById('guest-count-input').value = String(order.guest_count || 1);
@@ -1479,6 +1483,18 @@
             setKitchenStatus(order.status === 'draft' ? 'draft' : (order.status || 'queued'));
             setKitchenSendState(order.status === 'draft' ? 'ready' : 'sent');
             renderCart();
+        }
+
+        async function loadActiveOrderGroup(orderId) {
+            try {
+                const payload = await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(orderId)}/group`);
+                if (String(activeOrderId) === String(orderId)) {
+                    activeOrderGroupDetails = payload.orders || [];
+                    renderCart();
+                }
+            } catch (error) {
+                console.warn('Linked order group could not be loaded:', error);
+            }
         }
 
         function selectedTableHasActiveOrder() {
@@ -3236,6 +3252,7 @@
             activePaymentReference = '';
             activeParentOrderDetails = null;
             activeParentOrderId = null;
+            activeOrderGroupDetails = [];
             activeOriginalItems = [];
             markTicketChanged();
             renderCart();
@@ -3248,6 +3265,7 @@
             activeKitchenStatus = '';
             activeOrderSentAt = '';
             activePaymentReference = '';
+            activeOrderGroupDetails = [];
             setKitchenSendState('ready');
             void GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(draftId)}/draft`, { method: 'DELETE' })
                 .then(() => loadTables())
@@ -3346,12 +3364,15 @@
                 return discountedTotal * (1 + serviceRate / 100);
             };
             const itemTotal = totalForItems(cart, getOrderDiscountRate(), getServiceChargeRate());
-            const parentTotal = activeParentOrderDetails ? totalForItems(
-                activeParentOrderDetails.items || [],
-                Number(activeParentOrderDetails.order_discount || 0),
-                Number(activeParentOrderDetails.service_charge_rate || 0),
-            ) : 0;
-            return itemTotal + parentTotal;
+            const currentId = activeOrderId == null ? '' : String(activeOrderId);
+            const linkedTotal = activeOrderGroupDetails
+                .filter(order => String(order.id) !== currentId)
+                .reduce((sum, order) => sum + totalForItems(
+                    order.items || [],
+                    Number(order.order_discount || 0),
+                    Number(order.service_charge_rate || 0),
+                ), 0);
+            return itemTotal + linkedTotal;
         }
 
         function renderCart() {
@@ -3676,10 +3697,13 @@
                     cart = kitchenItems.map(item => ({ ...item }));
                     activeOriginalItems = kitchenItems.map(item => ({ ...item }));
                     activeParentOrderId = parentOrderId;
+                    activeOrderGroupDetails = [];
                     selectedIndex = null;
                     renderCart();
                 }
                 activeOrderId = result.order.id;
+                activeOrderGroupDetails = [result.order];
+                void loadActiveOrderGroup(result.order.id);
                 activeOrderSentAt = result.order.metadata?.kitchen_sent_at || result.order.created_at || new Date().toISOString();
                 setKitchenStatus(result.order.status || 'queued');
                 if (isNewOrder) {

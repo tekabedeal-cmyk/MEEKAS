@@ -7685,6 +7685,46 @@ async def get_order(tenant_id: str, order_id: int, authorization: str = Header(d
     return {**order_record, **get_order_payment_summary(tenant_id, order_id)}
 
 
+def linked_order_group(tenant_id: str, order_id: int) -> list[dict]:
+    """Return one original ticket and all linked addition tickets."""
+    order_record = get_stored_order(tenant_id, order_id)
+    if order_record is None:
+        return []
+    group = [order_record]
+    seen = {int(order_record["id"])}
+    parent_id = (order_record.get("metadata") or {}).get("parent_order_id")
+    while parent_id is not None and int(parent_id) not in seen:
+        parent = get_stored_order(tenant_id, int(parent_id))
+        if parent is None:
+            break
+        group.insert(0, parent)
+        seen.add(int(parent["id"]))
+        parent_id = (parent.get("metadata") or {}).get("parent_order_id")
+    changed = True
+    while changed:
+        changed = False
+        known = {int(item["id"]) for item in group}
+        for candidate in list_stored_orders(tenant_id):
+            candidate_parent = (candidate.get("metadata") or {}).get("parent_order_id")
+            if int(candidate["id"]) not in known and candidate_parent is not None and int(candidate_parent) in known:
+                group.append(candidate)
+                changed = True
+    return [{**item, **get_order_payment_summary(tenant_id, int(item["id"]))} for item in group]
+
+
+@app.get("/api/orders/{tenant_id}/{order_id}/group")
+async def get_order_group(tenant_id: str, order_id: int, authorization: str = Header(default="")):
+    current_user = require_pos_service_user(tenant_id, authorization)
+    group = linked_order_group(tenant_id, order_id)
+    if not group:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if is_waiter_only_user(current_user):
+        waiter_names = service_worker_order_names(current_user)
+        if any(str(item.get("waiter_name") or "") not in waiter_names for item in group):
+            raise HTTPException(status_code=403, detail="Waiters can only view their own orders")
+    return {"orders": group}
+
+
 @app.post("/api/orders/{tenant_id}/{order_id}/cancellation-request")
 @synchronized_pos_mutation
 async def request_order_cancellation(tenant_id: str, order_id: int, payload: CancellationRequestCreate, authorization: str = Header(default="")):
@@ -8114,26 +8154,7 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
         raise HTTPException(status_code=403, detail="Waiters can only take payment for their own orders")
     # Addition tickets are separate kitchen cards but remain one customer bill.
     # Allocate one cashier payment across the parent and its linked additions.
-    group_orders = [order_record]
-    root_id = (order_record.get("metadata") or {}).get("parent_order_id")
-    seen_roots = {int(order_id)}
-    while root_id is not None and int(root_id) not in seen_roots:
-        root = get_stored_order(tenant_id, int(root_id))
-        if root is None:
-            break
-        group_orders.insert(0, root)
-        seen_roots.add(int(root["id"]))
-        root_id = (root.get("metadata") or {}).get("parent_order_id")
-    candidates = list_stored_orders(tenant_id)
-    changed = True
-    while changed:
-        changed = False
-        known_ids = {int(item["id"]) for item in group_orders}
-        for candidate in candidates:
-            parent_id = (candidate.get("metadata") or {}).get("parent_order_id")
-            if candidate.get("id") not in known_ids and parent_id is not None and int(parent_id) in known_ids:
-                group_orders.append(candidate)
-                changed = True
+    group_orders = linked_order_group(tenant_id, order_id)
     group_outstanding = round(sum(
         max(0.0, calculate_order_total(candidate) - get_order_payment_summary(tenant_id, int(candidate["id"]))["paid_total"])
         for candidate in group_orders
