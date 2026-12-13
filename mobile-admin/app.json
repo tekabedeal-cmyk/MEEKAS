@@ -8,7 +8,6 @@
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.meekas.erp.admin",
-      "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#17130b"
