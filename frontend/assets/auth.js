@@ -7,6 +7,30 @@
     const API_BASE = window.GEZI_API_BASE || (SAME_ORIGIN_API ? window.location.origin : (window.location.protocol === "file:" ? LOCAL_FILE_API : `${API_PROTOCOL}//${API_HOST}:8000`));
     const SESSION_KEY = `gezhi-auth-session-${TENANT_ID}`;
     const nativeFetch = window.fetch.bind(window);
+    let networkAvailable = navigator.onLine !== false;
+
+    function renderNetworkState() {
+        let indicator = document.getElementById('system-network-indicator');
+        if (!indicator) {
+            indicator = document.createElement('div');
+            indicator.id = 'system-network-indicator';
+            indicator.setAttribute('role', 'status');
+            indicator.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;display:none;align-items:center;justify-content:center;gap:8px;padding:8px 16px;background:#b91c1c;color:#fff;font:700 13px/1.3 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2);';
+            indicator.innerHTML = '<span aria-hidden="true">⛔</span><span>Network connection lost. New actions are paused until the connection returns.</span>';
+            document.body?.appendChild(indicator);
+        }
+        indicator.style.display = networkAvailable ? 'none' : 'flex';
+    }
+
+    function setNetworkAvailable(available) {
+        networkAvailable = Boolean(available);
+        renderNetworkState();
+        window.dispatchEvent(new CustomEvent('system-network-state', { detail: { online: networkAvailable } }));
+    }
+
+    function reportNetworkFailure(error) {
+        if (error instanceof TypeError || error?.name === 'AbortError') setNetworkAvailable(false);
+    }
 
     function readSession() {
         try {
@@ -53,18 +77,25 @@
                 ...getAuthHeader(),
                 ...(init.headers || {})
             }
-        });
+        }).then(response => { setNetworkAvailable(true); return response; }).catch(error => { reportNetworkFailure(error); throw error; });
     };
 
     async function authFetch(path, options = {}) {
-        const response = await nativeFetch(`${API_BASE}${path}`, {
+        let response;
+        try {
+            response = await nativeFetch(`${API_BASE}${path}`, {
             ...options,
             headers: {
                 "Content-Type": "application/json",
                 ...getAuthHeader(),
                 ...(options.headers || {})
             }
-        });
+            });
+            setNetworkAvailable(true);
+        } catch (error) {
+            reportNetworkFailure(error);
+            throw new Error("Network connection lost. Reconnect before trying again.");
+        }
         // A session can be rejected as either 401 (missing/invalid token) or
         // 403 (expired attendance, revoked PIN session, or insufficient access).
         // Treat both as an expired local session so the user is returned to the
@@ -191,4 +222,8 @@
         canAccessCurrentWorkspace,
         currentUserLabel
     };
+
+    window.addEventListener('online', () => setNetworkAvailable(true));
+    window.addEventListener('offline', () => setNetworkAvailable(false));
+    window.addEventListener('DOMContentLoaded', renderNetworkState);
 })();

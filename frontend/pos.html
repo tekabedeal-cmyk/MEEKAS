@@ -162,10 +162,10 @@
                     </div>
                 </details>
             </nav>
-            <button id="pos-sync-button" type="button" onclick="syncQueuedOrders()" class="shrink-0 bg-slate-50 border border-gray-200 px-3 py-2 rounded-lg text-xs font-black text-gray-500 flex items-center gap-2 hover:bg-slate-100">
+            <div id="pos-sync-button" class="shrink-0 bg-slate-50 border border-gray-200 px-3 py-2 rounded-lg text-xs font-black text-gray-500 flex items-center gap-2" role="status" aria-live="polite">
                 <i data-lucide="cloud" class="w-4 h-4 text-geziTeal"></i>
-                <span id="pos-sync-status">Online</span>
-            </button>
+                <span id="pos-sync-status">Connected</span>
+            </div>
             <button type="button" onclick="GezhiAuth.logout()" class="shrink-0 border border-gray-200 bg-white px-3 py-2 rounded-lg text-xs font-black text-gray-600 hover:bg-slate-100 flex items-center gap-2" title="Sign out and switch user">
                 <i data-lucide="log-out" class="w-4 h-4"></i>
                 <span>Sign out</span>
@@ -772,7 +772,6 @@
         let floorTables = [];
         let activeFloorPlan = 'Inside';
         let registerSession = null;
-        let syncInProgress = false;
         let kitchenSendState = 'ready';
         let activeOrderId = null;
         let activeOrderSentAt = '';
@@ -864,7 +863,6 @@
                 loadCancellationRequests();
                 cancellationRequestTimer = window.setInterval(loadCancellationRequests, 15000);
             }
-            syncQueuedOrders();
             connectPosStatusSocket();
             window.clearInterval(tableRefreshTimer);
             tableRefreshTimer = window.setInterval(() => {
@@ -895,7 +893,7 @@
             } else if (isWaiterOnly() || requestedScreen === 'tables' || requestedScreen === 'sell') {
                 showPosSection('tables');
             }
-            window.addEventListener('online', syncQueuedOrders);
+            window.addEventListener('online', renderSyncStatus);
             window.addEventListener('offline', renderSyncStatus);
             window.addEventListener('pageshow', closePosNavigationPanels);
         };
@@ -1560,43 +1558,24 @@
             return `gezi-pos-register-${TENANT_ID}-${todayKey()}`;
         }
 
-        function getOfflineQueueKey() {
-            return `gezi-pos-order-queue-${TENANT_ID}`;
-        }
-
-        function readOfflineQueue() {
-            return JSON.parse(localStorage.getItem(getOfflineQueueKey()) || "[]");
-        }
-
-        function writeOfflineQueue(queue) {
-            localStorage.setItem(getOfflineQueueKey(), JSON.stringify(queue));
-            renderSyncStatus();
-        }
-
         function renderSyncStatus() {
-            const queueCount = readOfflineQueue().length;
             const status = document.getElementById('pos-sync-status');
+            if (!status) return;
             if (!navigator.onLine) {
-                status.innerText = queueCount ? `Offline • ${queueCount} pending` : 'Offline';
-                status.className = 'text-amber-600';
+                status.innerText = 'Network lost';
+                status.className = 'text-red-600';
                 return;
             }
-            status.innerText = queueCount ? `${queueCount} pending` : 'Online';
-            status.className = queueCount ? 'text-amber-600' : 'text-gray-500';
+            status.innerText = 'Connected';
+            status.className = 'text-gray-500';
         }
 
-        function enqueueOfflineOrder(orderPayload, reason) {
-            const queue = readOfflineQueue();
-            if (!queue.some(entry => entry.client_order_uid === orderPayload.client_order_uid)) {
-                queue.push({
-                    ...orderPayload,
-                    sync_status: "pending",
-                    attempts: 0,
-                    last_error: reason || "",
-                    queued_at: new Date().toISOString()
-                });
-                writeOfflineQueue(queue);
+        function requireNetworkForAction() {
+            if (navigator.onLine === false) {
+                showPosToast('Network connection lost. Reconnect before continuing.', 'warning', 5000);
+                return false;
             }
+            return true;
         }
 
         async function postOrder(orderPayload) {
@@ -1627,30 +1606,6 @@
                 throw error;
             }
             return response.json();
-        }
-
-        async function syncQueuedOrders() {
-            if (syncInProgress || !navigator.onLine) {
-                renderSyncStatus();
-                return;
-            }
-            syncInProgress = true;
-            let queue = readOfflineQueue();
-            const remaining = [];
-            for (const entry of queue) {
-                try {
-                    await postOrder({ ...entry, sync_status: undefined, attempts: undefined, last_error: undefined, queued_at: undefined });
-                } catch (err) {
-                    remaining.push({
-                        ...entry,
-                        sync_status: "failed",
-                        attempts: Number(entry.attempts || 0) + 1,
-                        last_error: err.message
-                    });
-                }
-            }
-            writeOfflineQueue(remaining);
-            syncInProgress = false;
         }
 
         function bindPosNavigation() {
@@ -1721,6 +1676,10 @@
         }
 
         async function initializeRegisterState() {
+            // Remove legacy offline queue data from older POS builds. It is
+            // deliberately never replayed because all actions now require a
+            // live server confirmation.
+            localStorage.removeItem(`gezi-pos-order-queue-${TENANT_ID}`);
             const storedSession = localStorage.getItem(getRegisterStorageKey());
             const parsedSession = storedSession ? JSON.parse(storedSession) : null;
             // A register belongs to one business date; never carry yesterday's
@@ -2487,6 +2446,7 @@
 
         async function submitCashMovement(event) {
             event?.preventDefault();
+            if (!requireNetworkForAction()) return;
             if (!registerSession?.isOpen) return;
             const amount = Number(document.getElementById('cash-movement-amount')?.value || 0);
             const movementType = document.querySelector('input[name="cash-movement-type"]:checked')?.value || 'cash_in';
@@ -2520,6 +2480,7 @@
         }
 
         async function submitCloseRegister() {
+            if (!requireNetworkForAction()) return;
             if (!registerSession?.isOpen) return;
             const countedCash = Number(document.getElementById('close-cash-count-input').value || 0);
             const note = document.getElementById('closing-note-input').value.trim();
@@ -2900,6 +2861,7 @@
 
         async function openRegister(event) {
             event.preventDefault();
+            if (!requireNetworkForAction()) return;
             const startingBalance = Number(document.getElementById('starting-balance-input').value || 0);
             try {
                 const response = await fetch(`${API_BASE}/api/pos/${TENANT_ID}/sessions/open`, {
@@ -3302,6 +3264,7 @@
         }
 
         async function saveDraftOrder() {
+            if (!requireNetworkForAction()) return false;
             const tableId = document.getElementById('table-selector')?.value;
             if (!registerSession?.isOpen || !tableId || tableId === 'Walk-in' || !cart.length || (activeOrderId && activeKitchenStatus !== 'draft')) return false;
             const operationTableId = tableId;
@@ -3550,6 +3513,7 @@
 
         async function validatePaymentOrder() {
             if (paymentProcessing) return;
+            if (!requireNetworkForAction()) return;
             let due = getCartTotal();
             let inputAmount = parseFloat(document.getElementById('cash-tendered-input').value) || 0;
             
@@ -3590,6 +3554,7 @@
         }
 
         async function sendOrderToKitchen() {
+            if (!requireNetworkForAction()) return false;
             if (kitchenSendState === 'sent' || kitchenSendState === 'sending') {
                 return;
             }
@@ -3698,13 +3663,8 @@
                 return true;
             } catch (err) {
                 console.error("Network error sending order:", err);
-                if (!activeOrderId) {
-                    enqueueOfflineOrder(orderPayload, err.message);
-                    setKitchenSendState('sent');
-                } else {
-                    setKitchenSendState('update');
-                    showPosToast(err.message || 'Kitchen update could not be sent. Please try again.', 'error', 5000);
-                }
+                setKitchenSendState(activeOrderId ? 'update' : 'ready');
+                showPosToast(err.message || 'Order could not be sent. Nothing was saved; please try again.', 'error', 5000);
                 return false;
             }
         }
