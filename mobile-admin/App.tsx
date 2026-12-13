@@ -4,7 +4,7 @@ import { ActivityIndicator, Animated, Easing, Image, Modal, Pressable, SafeAreaV
 import { useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import { Ionicons } from '@expo/vector-icons';
-import { loadAdminSnapshot, loadWaiterReport } from './src/api';
+import { loadAdminSnapshot, loadPeriodReport } from './src/api';
 
 const API_BASE = (process.env.EXPO_PUBLIC_API_BASE || 'http://77.216.217.129').replace(/\/$/, '');
 const TENANT_ID = process.env.EXPO_PUBLIC_TENANT_ID || 'tenant_001';
@@ -36,6 +36,8 @@ export default function App() {
   const [reportSort, setReportSort] = useState<'items' | 'revenue'>('items');
   const [waiterSort, setWaiterSort] = useState<'orders' | 'revenue'>('revenue');
   const [waiterPeriod, setWaiterPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily');
+  const [financePeriod, setFinancePeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily');
+  const [financeReport, setFinanceReport] = useState<any>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
   const bootPulse = useRef(new Animated.Value(0)).current;
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>('dark');
@@ -84,6 +86,7 @@ export default function App() {
       const snapshot = await loadAdminSnapshot({ baseUrl: API_BASE, tenantId: TENANT_ID, token });
       setReport(snapshot.report);
       setWaiterReport(snapshot.waiterReport);
+      setFinanceReport(snapshot.waiterReport);
       setSession(snapshot.session);
       setSessionReport(snapshot.sessionReport);
       setSessions(snapshot.sessions);
@@ -103,9 +106,22 @@ export default function App() {
     setSelectedWaiter(null);
     try {
       setLoadingReport(true);
-      setWaiterReport(await loadWaiterReport({ baseUrl: API_BASE, tenantId: TENANT_ID, token, period }));
+      setWaiterReport(await loadPeriodReport({ baseUrl: API_BASE, tenantId: TENANT_ID, token, period }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Waiter report could not be loaded.');
+    } finally {
+      setLoadingReport(false);
+    }
+  }
+
+  async function changeFinancePeriod(period: 'daily' | 'weekly' | 'monthly') {
+    if (period === financePeriod || !token || !API_BASE) return;
+    setFinancePeriod(period);
+    try {
+      setLoadingReport(true);
+      setFinanceReport(await loadPeriodReport({ baseUrl: API_BASE, tenantId: TENANT_ID, token, period }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Finance report could not be loaded.');
     } finally {
       setLoadingReport(false);
     }
@@ -188,7 +204,7 @@ export default function App() {
         {screen === 'reports' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Reports</Text></View>}
         {screen === 'waiters' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Waiters</Text><View style={styles.periodButtons}>{(['daily', 'weekly', 'monthly'] as const).map((period) => <Pressable key={period} style={[styles.periodButton, waiterPeriod === period && styles.sortButtonActive]} onPress={() => void changeWaiterPeriod(period)}><Text style={[styles.periodText, waiterPeriod === period && styles.sortTextActive]}>{period}</Text></Pressable>)}</View></View>}
         {screen === 'orders' && <View style={[styles.ordersHeader, { backgroundColor: themeMode === 'dark' ? '#3a2b0d' : '#fff1c7', borderColor: palette.gold }]}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.ordersHeaderTitle, { color: palette.text }]}>Live orders</Text></View>}
-        {screen === 'finances' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Finances</Text></View>}
+        {screen === 'finances' && <View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>Finances</Text><View style={styles.periodButtons}>{(['daily', 'weekly', 'monthly'] as const).map((period) => <Pressable key={period} style={[styles.periodButton, financePeriod === period && styles.sortButtonActive]} onPress={() => void changeFinancePeriod(period)}><Text style={[styles.periodText, financePeriod === period && styles.sortTextActive]}>{period}</Text></Pressable>)}</View></View>}
         {screen === 'home' && <View style={styles.metrics}>
           <Metric size="wide" icon="cash-outline" label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} pulse={bootPulse} palette={palette} />
           <Metric size="top" icon="receipt-outline" label="Tickets" value={String(report?.summary?.total_tickets || 0)} pulse={bootPulse} palette={palette} />
@@ -211,7 +227,7 @@ export default function App() {
           <View style={styles.card}><Text style={styles.cardTitle}>Waiter totals</Text>{(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => <View key={waiter.name} style={styles.orderRow}><Text style={styles.orderName}>{waiter.name}</Text><Text style={styles.orderMeta}>{waiter.orders} orders · {Number(waiter.revenue || 0).toFixed(2)} Br</Text></View>)}{!report?.waiter_totals?.length && <Text style={styles.cardText}>No waiter sales yet.</Text>}</View>
         </>}
         {screen === 'waiters' && <View style={[styles.card, styles.reportCard]}><Text style={styles.cardTitle}>Waiter performance</Text><View style={styles.sortButtons}><Pressable style={[styles.sortButton, waiterSort === 'orders' && styles.sortButtonActive]} onPress={() => setWaiterSort('orders')}><Text style={[styles.sortText, waiterSort === 'orders' && styles.sortTextActive]}>Orders served</Text></Pressable><Pressable style={[styles.sortButton, waiterSort === 'revenue' && styles.sortButtonActive]} onPress={() => setWaiterSort('revenue')}><Text style={[styles.sortText, waiterSort === 'revenue' && styles.sortTextActive]}>Revenue</Text></Pressable></View>{rankedWaiters.map((waiter: any, index: number) => <Pressable key={waiter.name} style={styles.rankRow} onPress={() => setSelectedWaiter(waiter)}><Ionicons name={index < 3 ? 'medal-outline' : 'person-outline'} size={25} color={index === 0 ? '#e1b23a' : index === 1 ? '#b9c2cf' : index === 2 ? '#bd7d4a' : palette.gold} /><View style={styles.rankCopy}><Text style={[styles.rankNumber, { color: palette.gold }]}>#{index + 1}</Text><Text style={[styles.orderName, { color: palette.text }]}>{waiter.name}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{waiter.orders || 0} orders · {Number(waiter.revenue || 0).toFixed(2)} Br · Tap for details</Text></View></Pressable>)}{!rankedWaiters.length && <Text style={styles.cardText}>No waiter activity recorded for this period.</Text>}</View>}
-        {screen === 'finances' && <View style={[styles.card, styles.reportCard]}><Text style={styles.cardTitle}>Financial activity</Text><Text style={styles.cardText}>Sales and payment totals from the available ERP records.</Text><View style={styles.financeGrid}><View style={styles.financeTile}><Text style={styles.financeLabel}>Sales</Text><Text style={styles.financeValue}>{Number((sessionReport || waiterReport || report)?.summary?.revenue || 0).toFixed(2)} Br</Text></View><View style={styles.financeTile}><Text style={styles.financeLabel}>Tickets</Text><Text style={styles.financeValue}>{String((sessionReport || waiterReport || report)?.summary?.total_tickets || 0)}</Text></View></View><Text style={styles.sectionLabel}>Payment methods</Text>{Object.entries(sessionReport?.payment_method_totals || sessionReport?.payment_totals || {}).map(([method, amount]) => <View key={method} style={styles.orderRow}><Text style={styles.orderName}>{method}</Text><Text style={styles.orderMeta}>{Number(amount || 0).toFixed(2)} Br</Text></View>)}{!sessionReport && <Text style={styles.cardText}>Detailed payment-method totals are available when a register session is open.</Text>}</View>}
+        {screen === 'finances' && <View style={[styles.card, styles.reportCard]}><View style={styles.financeGrid}><View style={styles.financeTile}><Text style={styles.financeLabel}>Sales</Text><Text style={styles.financeValue}>{Number(financeReport?.summary?.revenue || 0).toFixed(2)} Br</Text></View><View style={styles.financeTile}><Text style={styles.financeLabel}>Tickets</Text><Text style={styles.financeValue}>{String(financeReport?.summary?.total_tickets || 0)}</Text></View><View style={styles.financeTile}><Text style={styles.financeLabel}>Unpaid</Text><Text style={styles.financeValue}>{Number(financeReport?.unpaid_total || 0).toFixed(2)} Br</Text></View></View><Text style={styles.sectionLabel}>Payment methods</Text>{Object.entries(financeReport?.payment_method_totals || {}).map(([method, amount]) => <View key={method} style={styles.orderRow}><Text style={styles.orderName}>{method}</Text><Text style={styles.orderMeta}>{Number(amount || 0).toFixed(2)} Br</Text></View>)}{!Object.keys(financeReport?.payment_method_totals || {}).length && <Text style={styles.cardText}>No payments recorded for this period.</Text>}</View>}
         {screen === 'sessions' && <View style={styles.card}><Text style={styles.cardTitle}>Register sessions</Text>{sessions.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.status} · {item.cashier_name || 'Cashier'}</Text><Text style={styles.orderMeta}>{item.opened_at || 'Unknown start'}{item.closed_at ? ` · closed ${item.closed_at}` : ''}</Text></View>)}{!sessions.length && <Text style={styles.cardText}>No register sessions available.</Text>}</View>}
         {screen === 'cancellations' && <View style={styles.card}><Text style={styles.cardTitle}>Cancellation requests</Text><Text style={styles.cardText}>Waiter requests awaiting administrator review.</Text>{cancellations.slice(0, 20).map((entry: any) => { const order = entry.order || {}; const request = entry.request || {}; return <View key={String(order.id)} style={styles.orderRow}><View style={styles.requestHeader}><Ionicons name="close-circle-outline" size={20} color="#d34a4a" /><Text style={styles.orderName}>Ticket #{order.session_ticket_number || order.id}</Text></View><Text style={styles.orderMeta}>Table {order.table_number || 'Walk-in'} · {order.waiter_name || 'Waiter'}</Text><Text style={styles.requestReason}>{request.reason || 'No reason supplied'}</Text><Text style={styles.orderMeta}>{request.requested_at || 'Request time unavailable'} · Awaiting review</Text></View>; })}{!cancellations.length && <Text style={styles.cardText}>No pending cancellation requests.</Text>}</View>}
       </ScrollView>

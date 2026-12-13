@@ -43,7 +43,7 @@ export async function loadAdminSnapshot({ baseUrl, tenantId, token }: AdminApiCo
   };
 }
 
-export async function loadWaiterReport({ baseUrl, tenantId, token, period }: AdminApiConfig & { period: 'daily' | 'weekly' | 'monthly' }) {
+export async function loadPeriodReport({ baseUrl, tenantId, token, period }: AdminApiConfig & { period: 'daily' | 'weekly' | 'monthly' }) {
   const response = await fetch(`${baseUrl}/api/reports/pos/${tenantId}?period=${period}`, { headers: { Authorization: `Bearer ${token}` } });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.detail || 'Waiter report could not be loaded.');
