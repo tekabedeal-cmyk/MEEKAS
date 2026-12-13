@@ -146,26 +146,25 @@ export default function App() {
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
       <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
       <ScrollView contentContainerStyle={[styles.container, styles.dashboardContainer]}>
-        <View style={styles.headerRow}><View><Text style={[styles.eyebrow, { color: palette.gold }]}>MEEKA'S ERP</Text><Text style={[styles.title, { color: palette.text }]}>Admin mobile</Text></View><View style={styles.headerActions}><Pressable onPress={() => { const next = themeMode === 'dark' ? 'light' : 'dark'; setThemeMode(next); void SecureStore.setItemAsync('meekas-admin-theme', next); }}><Text style={[styles.themeToggle, { color: palette.gold }]}>{themeMode === 'dark' ? 'ፀደይ' : 'መጸው'}</Text></Pressable><Pressable onPress={() => { void SecureStore.deleteItemAsync('meekas-admin-access-token'); setToken(null); setReport(null); }}><Text style={[styles.logout, { color: palette.gold }]}>Sign out</Text></Pressable></View></View>
-        <Text style={[styles.subtitle, { color: palette.muted }]}>Read-only business overview. Operational work stays in the web ERP.</Text>
+        <View style={styles.headerRow}><View style={styles.brandRow}><Image source={require('./assets/icon-main.png')} style={styles.headerLogo} resizeMode="contain" /><Text style={[styles.brandTitle, { color: palette.text }]}>MEEKA'S ERP</Text></View><View style={styles.headerActions}><Pressable style={styles.iconButton} accessibilityLabel="Change theme" onPress={() => { const next = themeMode === 'dark' ? 'light' : 'dark'; setThemeMode(next); void SecureStore.setItemAsync('meekas-admin-theme', next); }}><Text style={[styles.themeIcon, { color: palette.gold }]}>{themeMode === 'dark' ? '☼' : '☾'}</Text></Pressable><Pressable style={[styles.signOutButton, { borderColor: palette.border }]} accessibilityLabel="Sign out" onPress={() => { void SecureStore.deleteItemAsync('meekas-admin-access-token'); setToken(null); setReport(null); }}><Text style={[styles.signOutText, { color: palette.gold }]}>Sign out</Text></Pressable></View></View>
         <View style={[styles.statusBanner, { backgroundColor: palette.surface, borderColor: palette.border }]}><View><Text style={[styles.statusTitle, { color: palette.text }]}>{session ? 'Register is open' : 'Register is closed'}</Text><Text style={[styles.statusMeta, { color: palette.muted }]}>{lastUpdated ? `Updated at ${lastUpdated}` : 'Loading the latest ERP snapshot'}</Text></View><View style={[styles.statusDot, { backgroundColor: session ? '#18b981' : '#9b8f78' }]} /></View>
         {loadingReport && <ActivityIndicator color={palette.gold} style={styles.loader} />}
         {!!error && <Text style={styles.error}>{error}</Text>}
         {screen !== 'orders' && <View style={styles.tabs}>{(['home', 'reports', 'sessions', 'alerts'] as const).map((item) => <Pressable key={item} style={[styles.tab, screen === item && styles.tabActive]} onPress={() => setScreen(item)}><Text style={[styles.tabText, screen === item && styles.tabTextActive]}>{item}</Text></Pressable>)}</View>}
         {screen === 'orders' && <Pressable style={styles.backButton} onPress={() => setScreen('home')}><Text style={styles.backText}>‹ Back to Home</Text></Pressable>}
         {(screen === 'home' || screen === 'reports') && <View style={styles.metrics}>
-          <Metric label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} />
-          <Metric label="Tickets" value={String(report?.summary?.total_tickets || 0)} />
-          <Metric label="Open" value={String(report?.summary?.open_tickets || 0)} />
-          <Metric label="Session" value={session ? 'Open' : 'Closed'} />
+          <Metric icon="◈" label="Sales" value={`${Number(report?.summary?.revenue || 0).toFixed(2)} Br`} pulse={bootPulse} palette={palette} />
+          <Metric icon="▤" label="Tickets" value={String(report?.summary?.total_tickets || 0)} pulse={bootPulse} palette={palette} />
+          <Metric icon="◌" label="Open" value={String(report?.summary?.open_tickets || 0)} pulse={bootPulse} palette={palette} />
+          <Metric icon="▣" label="Session" value={session ? 'Open' : 'Closed'} pulse={bootPulse} palette={palette} />
         </View>}
         {screen === 'home' && <>
           <View style={styles.quickGrid}>{[
-            { label: 'Orders', hint: 'Review activity', target: 'orders' as const },
-            { label: 'Reports', hint: 'Explore performance', target: 'reports' as const },
-            { label: 'Sessions', hint: 'Check registers', target: 'sessions' as const },
-            { label: 'Alerts', hint: `${notifications.length} unread`, target: 'alerts' as const },
-          ].map((item) => <Pressable key={item.label} style={[styles.quickCard, { backgroundColor: palette.surface, borderColor: palette.border }]} onPress={() => setScreen(item.target)}><Text style={[styles.quickLabel, { color: palette.text }]}>{item.label}</Text><Text style={[styles.quickHint, { color: palette.muted }]}>{item.hint}</Text><Text style={[styles.quickArrow, { color: palette.gold }]}>›</Text></Pressable>)}</View>
+            { label: 'Orders', icon: '⌁', hint: 'Review activity', target: 'orders' as const },
+            { label: 'Reports', icon: '⌗', hint: 'Explore performance', target: 'reports' as const },
+            { label: 'Sessions', icon: '◫', hint: 'Check registers', target: 'sessions' as const },
+            { label: 'Alerts', icon: '✦', hint: `${notifications.length} unread`, target: 'alerts' as const },
+          ].map((item) => <Pressable key={item.label} style={[styles.quickCard, { backgroundColor: palette.surface, borderColor: palette.border }]} onPress={() => setScreen(item.target)}><Animated.Text style={[styles.quickIcon, { color: palette.gold, transform: [{ scale: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.08] }) }] }]}>{item.icon}</Animated.Text><Text style={[styles.quickLabel, { color: palette.text }]}>{item.label}</Text><Text style={[styles.quickHint, { color: palette.muted }]}>{item.hint}</Text><Text style={[styles.quickArrow, { color: palette.gold }]}>›</Text></Pressable>)}</View>
           <Pressable style={styles.card} onPress={() => setScreen('orders')}><Text style={styles.cardTitle}>Recent orders</Text><Text style={styles.cardText}>Review orders, tables, waiters, statuses, and payment details.</Text><Text style={styles.openLink}>Open orders ›</Text></Pressable>
         </>}
         {screen === 'orders' && <View style={styles.card}><Text style={styles.cardTitle}>Orders</Text>{(report?.recent_orders || []).map((order: any) => <Pressable key={String(order.id)} style={styles.orderRow} onPress={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status} · Tap for details</Text>{selectedOrder?.id === order.id && <Text style={styles.detailText}>Waiter: {order.waiter_name || 'Not recorded'}{order.created_at ? `\nCreated: ${order.created_at}` : ''}{order.payment_method ? `\nPayment: ${order.payment_method}` : ''}{order.total ? `\nTotal: ${Number(order.total).toFixed(2)} Br` : ''}</Text>}</Pressable>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>}
@@ -181,8 +180,8 @@ export default function App() {
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return <View style={styles.metric}><Text style={styles.metricLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View>;
+function Metric({ icon, label, value, pulse, palette }: { icon: string; label: string; value: string; pulse: Animated.Value; palette: { gold: string; text: string; muted: string; surface: string; border: string } }) {
+  return <View style={[styles.metric, { backgroundColor: palette.surface, borderColor: palette.border }]}><Animated.Text style={[styles.metricIcon, { color: palette.gold, transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.08] }) }] }]}>{icon}</Animated.Text><Text style={[styles.metricLabel, { color: palette.muted }]}>{label}</Text><Text style={[styles.metricValue, { color: palette.text }]}>{value}</Text></View>;
 }
 
 const styles = StyleSheet.create({
@@ -197,7 +196,10 @@ const styles = StyleSheet.create({
   container: { flex: 1, padding: 28, justifyContent: 'center' },
   dashboardContainer: { justifyContent: 'flex-start', paddingBottom: 40 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  headerActions: { alignItems: 'flex-end', gap: 12 },
+  brandRow: { flexDirection: 'row', alignItems: 'center' },
+  headerLogo: { width: 48, height: 48, marginRight: 12 },
+  brandTitle: { color: '#fff8e6', fontSize: 27, fontWeight: '900', letterSpacing: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   eyebrow: { color: '#d8a928', fontSize: 12, fontWeight: '800', letterSpacing: 3 },
   title: { color: '#fff8e6', fontSize: 36, fontWeight: '900', marginTop: 10 },
   subtitle: { color: '#c7bda7', fontSize: 16, lineHeight: 24, marginTop: 12, maxWidth: 420 },
@@ -213,8 +215,10 @@ const styles = StyleSheet.create({
   buttonDisabled: { opacity: 0.65 },
   buttonText: { color: '#17130b', fontSize: 16, fontWeight: '900' },
   error: { color: '#fca5a5', fontSize: 13, fontWeight: '700', marginTop: 12 },
-  logout: { color: '#d8a928', fontSize: 13, fontWeight: '800', marginTop: 8 },
-  themeToggle: { fontSize: 13, fontWeight: '900' },
+  iconButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  themeIcon: { fontSize: 27, fontWeight: '800' },
+  signOutButton: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 },
+  signOutText: { fontSize: 13, fontWeight: '900' },
   backButton: { alignSelf: 'flex-start', marginTop: 24, paddingVertical: 8 },
   backText: { color: '#d8a928', fontSize: 14, fontWeight: '900' },
   openLink: { color: '#d8a928', fontSize: 13, fontWeight: '900', marginTop: 16 },
@@ -227,10 +231,12 @@ const styles = StyleSheet.create({
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 24 },
   quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 18 },
   quickCard: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 16, padding: 14, width: '47%', minHeight: 94 },
+  quickIcon: { fontSize: 23, fontWeight: '900', marginBottom: 8 },
   quickLabel: { color: '#fff8e6', fontSize: 15, fontWeight: '900' },
   quickHint: { color: '#b8aa90', fontSize: 12, marginTop: 7 },
   quickArrow: { color: '#d8a928', fontSize: 22, fontWeight: '800', position: 'absolute', right: 14, bottom: 10 },
   metric: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 14, padding: 14, width: '47%' },
+  metricIcon: { fontSize: 22, fontWeight: '900', marginBottom: 8 },
   metricLabel: { color: '#a99c82', fontSize: 12, fontWeight: '700' },
   metricValue: { color: '#fff8e6', fontSize: 20, fontWeight: '900', marginTop: 6 },
   orderRow: { borderTopColor: '#3b2e15', borderTopWidth: 1, paddingVertical: 12 },
