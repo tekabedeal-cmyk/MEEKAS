@@ -160,6 +160,12 @@ export default function App() {
           <Metric label="Session" value={session ? 'Open' : 'Closed'} />
         </View>}
         {screen === 'home' && <>
+          <View style={styles.quickGrid}>{[
+            { label: 'Orders', hint: 'Review activity', target: 'orders' as const },
+            { label: 'Reports', hint: 'Explore performance', target: 'reports' as const },
+            { label: 'Sessions', hint: 'Check registers', target: 'sessions' as const },
+            { label: 'Alerts', hint: `${notifications.length} unread`, target: 'alerts' as const },
+          ].map((item) => <Pressable key={item.label} style={[styles.quickCard, { backgroundColor: palette.surface, borderColor: palette.border }]} onPress={() => setScreen(item.target)}><Text style={[styles.quickLabel, { color: palette.text }]}>{item.label}</Text><Text style={[styles.quickHint, { color: palette.muted }]}>{item.hint}</Text><Text style={[styles.quickArrow, { color: palette.gold }]}>›</Text></Pressable>)}</View>
           <Pressable style={styles.card} onPress={() => setScreen('orders')}><Text style={styles.cardTitle}>Recent orders</Text><Text style={styles.cardText}>Review orders, tables, waiters, statuses, and payment details.</Text><Text style={styles.openLink}>Open orders ›</Text></Pressable>
         </>}
         {screen === 'orders' && <View style={styles.card}><Text style={styles.cardTitle}>Orders</Text>{(report?.recent_orders || []).map((order: any) => <Pressable key={String(order.id)} style={styles.orderRow} onPress={() => setSelectedOrder(selectedOrder?.id === order.id ? null : order)}><Text style={styles.orderName}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={styles.orderMeta}>{order.status} · Tap for details</Text>{selectedOrder?.id === order.id && <Text style={styles.detailText}>Waiter: {order.waiter_name || 'Not recorded'}{order.created_at ? `\nCreated: ${order.created_at}` : ''}{order.payment_method ? `\nPayment: ${order.payment_method}` : ''}{order.total ? `\nTotal: ${Number(order.total).toFixed(2)} Br` : ''}</Text>}</Pressable>)}{!report?.recent_orders?.length && <Text style={styles.cardText}>No orders in the report yet.</Text>}</View>}
@@ -219,6 +225,11 @@ const styles = StyleSheet.create({
   tabText: { color: '#c7bda7', fontSize: 12, fontWeight: '800', textTransform: 'capitalize' },
   tabTextActive: { color: '#17130b' },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 24 },
+  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 18 },
+  quickCard: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 16, padding: 14, width: '47%', minHeight: 94 },
+  quickLabel: { color: '#fff8e6', fontSize: 15, fontWeight: '900' },
+  quickHint: { color: '#b8aa90', fontSize: 12, marginTop: 7 },
+  quickArrow: { color: '#d8a928', fontSize: 22, fontWeight: '800', position: 'absolute', right: 14, bottom: 10 },
   metric: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 14, padding: 14, width: '47%' },
   metricLabel: { color: '#a99c82', fontSize: 12, fontWeight: '700' },
   metricValue: { color: '#fff8e6', fontSize: 20, fontWeight: '900', marginTop: 6 },
