@@ -1441,11 +1441,15 @@
             goToSelling();
             if (table?.current_order_id) {
                 const orderId = table.current_order_id;
-                const cached = allOrders.find(order => String(order.id) === String(orderId));
-                if (cached) loadParkedTableOrder(cached);
-                void GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(orderId)}`)
-                    .then(order => {
-                        if (openRequest === tableOpenSequence && selector?.value === tableId) loadParkedTableOrder(order);
+                // Fetch the complete linked group once, then render once.
+                // This prevents the newest ticket flashing first while older
+                // linked items arrive later.
+                GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(orderId)}/group`)
+                    .then(groupPayload => {
+                        const linkedOrders = groupPayload.orders || [];
+                        const order = linkedOrders.find(item => String(item.id) === String(orderId));
+                        if (!order) throw new Error('The table order could not be found.');
+                        if (openRequest === tableOpenSequence && selector?.value === tableId) loadParkedTableOrder(order, linkedOrders);
                     })
                     .catch(err => {
                         if (openRequest === tableOpenSequence) {
@@ -1459,7 +1463,7 @@
             tableOrderLoading = false;
         }
 
-        function loadParkedTableOrder(order) {
+        function loadParkedTableOrder(order, linkedOrders = [order]) {
             tableOrderLoading = false;
             activeOrderId = order.id;
             activeOrderSentAt = order.status === 'draft' ? '' : (order.metadata?.kitchen_sent_at || order.created_at || '');
@@ -1468,17 +1472,11 @@
             cart = (order.items || []).map(item => ({ ...item }));
             activeOriginalItems = (order.items || []).map(item => ({ ...item }));
             activeParentOrderId = order.metadata?.parent_order_id || null;
-            activeOrderGroupDetails = [order];
+            activeOrderGroupDetails = linkedOrders;
             // A normal completed order is not an addition. Its items must be
             // counted once; parent totals are added only after a linked
             // addition ticket has actually been created.
             activeParentOrderDetails = null;
-            if (activeParentOrderId) {
-                void GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(activeParentOrderId)}`)
-                    .then(parent => { if (activeOrderId === order.id) { activeParentOrderDetails = parent; renderCart(); } })
-                    .catch(() => {});
-            }
-            void loadActiveOrderGroup(order.id);
             selectedIndex = null;
             document.getElementById('table-selector').value = order.table_number || 'Walk-in';
             document.getElementById('guest-count-input').value = String(order.guest_count || 1);
