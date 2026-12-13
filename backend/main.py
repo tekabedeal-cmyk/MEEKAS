@@ -6679,8 +6679,19 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
     }
 
 
-def build_pos_report(tenant_id: str) -> dict:
+def build_pos_report(tenant_id: str, business_date: str = "") -> dict:
     orders = list_stored_orders(tenant_id)
+    if business_date:
+        target_date = attendance_now().date().isoformat() if business_date == "today" else business_date
+        filtered_orders = []
+        for order in orders:
+            try:
+                order_date = datetime.fromisoformat(str(order["created_at"]).replace("Z", "+00:00")).astimezone(BUSINESS_TIMEZONE).date().isoformat()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if order_date == target_date:
+                filtered_orders.append(order)
+        orders = filtered_orders
     active_orders = [order for order in orders if order["status"] != OrderStatus.archived.value]
     completed_orders = [order for order in orders if order["status"] == OrderStatus.completed.value]
     # A sent ticket is a sale even while the kitchen is still preparing it.
@@ -6746,6 +6757,8 @@ def build_pos_report(tenant_id: str) -> dict:
         "top_items": sorted(item_totals.values(), key=lambda item: item["revenue"], reverse=True)[:8],
         "hourly_sales": sorted(hourly_sales.values(), key=lambda item: item["hour"]),
         "recent_orders": list(reversed(orders[-10:])),
+        "orders": orders,
+        "business_date": business_date or "all",
         "creator_totals": sorted(creator_totals.values(), key=lambda item: item["revenue"], reverse=True),
         "waiter_totals": sorted(waiter_totals.values(), key=lambda item: item["revenue"], reverse=True),
     }
@@ -7150,9 +7163,9 @@ async def delete_product(tenant_id: str, product_id: str, authorization: str = H
 
 
 @app.get("/api/reports/pos/{tenant_id}")
-async def get_pos_report(tenant_id: str, authorization: str = Header(default="")):
+async def get_pos_report(tenant_id: str, business_date: str = Query(default=""), authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)
-    return build_pos_report(tenant_id)
+    return build_pos_report(tenant_id, business_date)
 
 
 @app.get("/api/reports/transactions/{tenant_id}")
