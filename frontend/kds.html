@@ -381,6 +381,7 @@
         }
 
         function updateColumnCounters() {
+            sortKitchenLanesNewestFirst();
             ['queued', 'preparing', 'ready', 'completed'].forEach(state => {
                 const lane = document.getElementById(`lane-${state}`);
                 const count = lane.querySelectorAll('[data-order-card]').length;
@@ -388,6 +389,23 @@
                 toggleEmptyState(state, count);
             });
             renderKitchenReport();
+        }
+
+        // Keep every kitchen lane newest-first.  The server remains the source
+        // of truth for status; this only controls the visual card order.
+        function sortKitchenLanesNewestFirst() {
+            ['queued', 'preparing', 'ready', 'completed'].forEach(state => {
+                const lane = document.getElementById(`lane-${state}`);
+                if (!lane) return;
+                const cards = Array.from(lane.querySelectorAll('[data-order-card]'));
+                cards.sort((left, right) => {
+                    const leftTime = Date.parse(left.dataset.createdAt || '') || 0;
+                    const rightTime = Date.parse(right.dataset.createdAt || '') || 0;
+                    if (rightTime !== leftTime) return rightTime - leftTime;
+                    return String(right.id).localeCompare(String(left.id), undefined, { numeric: true });
+                });
+                cards.forEach(card => lane.appendChild(card));
+            });
         }
 
         function toggleEmptyState(state, count) {
@@ -468,6 +486,7 @@
                 if (existingCard.dataset.state !== initialState) {
                     moveOrder(String(orderData.id), initialState, false);
                 }
+                sortKitchenLanesNewestFirst();
                 renderKitchenReport();
                 return;
             }
@@ -504,6 +523,7 @@
                 moveOrder(String(orderData.id), initialState, false);
             }
             lucide.createIcons();
+            sortKitchenLanesNewestFirst();
             updateColumnCounters();
             updateTicketAges();
         }
