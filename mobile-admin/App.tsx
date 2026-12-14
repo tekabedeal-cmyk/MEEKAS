@@ -354,7 +354,7 @@ const styles = StyleSheet.create({
   quickLabel: { color: '#fff8e6', fontSize: 15, fontWeight: '900' },
   quickHint: { color: '#b8aa90', fontSize: 12, marginTop: 7 },
   quickArrow: { color: '#d8a928', fontSize: 22, fontWeight: '800', position: 'absolute', right: 14, bottom: 10 },
-  operationsHero: { minHeight: 220, marginTop: 18, marginHorizontal: 6, borderWidth: 1, borderRadius: 22, overflow: 'hidden', position: 'relative', alignItems: 'center', justifyContent: 'center' },
+  operationsHero: { minHeight: 220, marginTop: 18, marginBottom: 24, borderWidth: 1, borderRadius: 22, overflow: 'hidden', position: 'relative', alignItems: 'center', justifyContent: 'center' },
   heroGradient: { flex: 1, minHeight: 220, width: '100%', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   heroGlow: { position: 'absolute', width: 180, height: 180, borderRadius: 90, backgroundColor: 'rgba(216,169,40,0.10)' },
   heroFlowLine: { position: 'absolute', left: '38%', right: '8%', top: 89, height: 2, backgroundColor: 'rgba(216,169,40,0.38)', transform: [{ rotate: '-8deg' }] },
