@@ -57,3 +57,11 @@ export async function loadSalesDetails({ baseUrl, tenantId, token, fromDate, toD
   if (!response.ok) throw new Error(payload.detail || 'Sales details could not be loaded.');
   return payload;
 }
+
+export async function loadAttendanceReport({ baseUrl, tenantId, token, date }: AdminApiConfig & { date?: string }) {
+  const query = date ? `?attendance_date=${encodeURIComponent(date)}` : '';
+  const response = await fetch(`${baseUrl}/api/attendance/${tenantId}/report${query}`, { headers: { Authorization: `Bearer ${token}` } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.detail || 'Attendance report could not be loaded.');
+  return payload;
+}
