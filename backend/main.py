@@ -1895,6 +1895,24 @@ def ensure_reference_floor_table_layout(connection: sqlite3.Connection, tenant_i
         "I-18": "C 9", "I-19": "C 10", "I-20": "C 11", "I-21": "C 13", "I-22": "C 14", "I-23": "C 15",
         "I-24": "B 3", "I-25": "B 4", "I-26": "B 5", "I-27": "C 4", "I-28": "C 8", "I-29": "C 12", "I-30": "C 16",
     }
+    # ``B 3`` was previously seeded as a separate Main Floor record.  The
+    # approved frontend floor plan uses I-24 as the only B 3 table.  Remove
+    # that legacy duplicate only when it has no order references; historical
+    # orders and payments are never altered by this cleanup.
+    legacy_duplicate = connection.execute(
+        "SELECT id FROM restaurant_tables WHERE tenant_id = ? AND id = ? AND name = ? AND zone = ?",
+        (tenant_id, "B 3", "B 3", "Main Floor"),
+    ).fetchone()
+    if legacy_duplicate:
+        order_reference = connection.execute(
+            "SELECT 1 FROM orders WHERE tenant_id = ? AND table_number = ? LIMIT 1",
+            (tenant_id, "B 3"),
+        ).fetchone()
+        if not order_reference:
+            connection.execute(
+                "DELETE FROM restaurant_tables WHERE tenant_id = ? AND id = ? AND name = ? AND zone = ?",
+                (tenant_id, "B 3", "B 3", "Main Floor"),
+            )
     for table_id, name in names.items():
         connection.execute(
             "UPDATE restaurant_tables SET name = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND zone = 'Inside'",
