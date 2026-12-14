@@ -2030,7 +2030,12 @@
         }
 
         function renderOrdersPanel() {
-            const orders = allOrders || [];
+            // The live Orders view belongs to the currently open register.
+            // Historical tickets remain available through their session
+            // reports and must never appear as new-register activity.
+            const orders = registerSession?.id
+                ? (allOrders || []).filter(order => String(order.session_id || '') === String(registerSession.id))
+                : [];
             document.getElementById('orders-summary-count').innerText = `${orders.length} orders`;
             document.getElementById('recent-orders-list').innerHTML = orders.length ? orders.map(order => `
                 <div class="px-5 py-4 grid grid-cols-1 md:grid-cols-[1fr_0.5fr_0.5fr_auto] gap-4 items-center">
