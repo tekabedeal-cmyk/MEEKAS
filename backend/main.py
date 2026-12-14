@@ -4144,7 +4144,7 @@ def close_pos_session(tenant_id: str, session_id: str, payload: PosSessionClose,
     if unsettled_orders:
         raise HTTPException(
             status_code=409,
-            detail={"message": "Review or cancel open table orders before closing the register", "orders": unsettled_orders},
+            detail={"message": "Resolve unpaid orders before closing the register", "orders": unsettled_orders},
         )
     now = datetime.now(timezone.utc).isoformat()
     expected_cash = calculate_session_expected_cash(tenant_id, existing)
