@@ -3404,7 +3404,13 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
         ).fetchone()["paid"]
         paid_total = round(float(prior_paid or 0), 2)
         order_total = calculate_order_total(order_record)
-        if paid_total >= order_total:
+        verified_paid = connection.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS paid FROM order_payments "
+            "WHERE tenant_id = ? AND order_id = ? AND status IN ('authorized', 'captured') "
+            "AND verification_status = 'verified'",
+            (tenant_id, order_id),
+        ).fetchone()["paid"]
+        if paid_total >= order_total and float(verified_paid or 0) >= order_total:
             metadata = dict(order_record.get("metadata", {}))
             metadata["payment_state"] = "paid"
             metadata["paid_at"] = timestamp
@@ -3490,7 +3496,35 @@ def verify_order_payment(tenant_id: str, payment_id: int, verifier: dict, note: 
             connection, tenant_id, str(verifier.get("id") or ""), "Verify Payment", "order_payments", str(payment_id),
             {"verification_status": row["verification_status"]}, {"verification_status": "verified", "verified_at": timestamp, "note": note},
         )
-    return row_to_payment(updated)
+    verified_payment = row_to_payment(updated)
+    order = get_stored_order(tenant_id, int(updated["order_id"]))
+    if order is not None:
+        group = linked_order_group(tenant_id, int(order["id"]))
+        timestamp = datetime.now(timezone.utc).isoformat()
+        with get_db_connection() as connection:
+            group_fully_verified = True
+            for candidate in group:
+                order_total = calculate_order_total(candidate)
+                verified_total = connection.execute(
+                    "SELECT COALESCE(SUM(amount), 0) AS paid FROM order_payments "
+                    "WHERE tenant_id = ? AND order_id = ? AND status IN ('authorized', 'captured') "
+                    "AND verification_status = 'verified'",
+                    (tenant_id, int(candidate["id"])),
+                ).fetchone()["paid"]
+                if float(verified_total or 0) + 0.01 < order_total:
+                    group_fully_verified = False
+                    continue
+                metadata = dict(candidate.get("metadata") or {})
+                metadata.update({"payment_state": "paid", "paid_at": timestamp})
+                connection.execute(
+                    "UPDATE orders SET metadata_json = ?, updated_at = ? WHERE tenant_id = ? AND id = ?",
+                    (json.dumps(metadata), timestamp, tenant_id, int(candidate["id"])),
+                )
+            if group_fully_verified:
+                table_id = str(order.get("table_number") or "")
+                if table_id and table_id != "Walk-in":
+                    set_restaurant_table_state(connection, tenant_id, table_id, "available", 0, None)
+    return verified_payment
 
 
 def create_notification_record(tenant_id: str, notification: NotificationCreate) -> dict:
