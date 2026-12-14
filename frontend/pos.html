@@ -781,6 +781,7 @@
         let activeParentOrderId = null;
         let activeParentOrderDetails = null;
         let activeOrderGroupDetails = [];
+        let activeOrderGroupBalanceDue = null;
         let tableOrderLoading = false;
         let posStatusSocket = null;
         let posStatusReconnectTimer = null;
@@ -1432,6 +1433,7 @@
             activeParentOrderId = null;
             activeParentOrderDetails = null;
             activeOrderGroupDetails = [];
+            activeOrderGroupBalanceDue = null;
             cart = [];
             selectedIndex = null;
             setKitchenSendState('ready');
@@ -1448,7 +1450,7 @@
                         const linkedOrders = groupPayload.orders || [];
                         const order = linkedOrders.find(item => String(item.id) === String(orderId));
                         if (!order) throw new Error('The table order could not be found.');
-                        if (openRequest === tableOpenSequence && selector?.value === tableId) loadParkedTableOrder(order, linkedOrders);
+                        if (openRequest === tableOpenSequence && selector?.value === tableId) loadParkedTableOrder(order, linkedOrders, groupPayload.balance_due);
                     })
                     .catch(err => {
                         if (openRequest === tableOpenSequence) {
@@ -1462,7 +1464,7 @@
             tableOrderLoading = false;
         }
 
-        function loadParkedTableOrder(order, linkedOrders = [order]) {
+        function loadParkedTableOrder(order, linkedOrders = [order], balanceDue = null) {
             tableOrderLoading = false;
             activeOrderId = order.id;
             activeOrderSentAt = order.status === 'draft' ? '' : (order.metadata?.kitchen_sent_at || order.created_at || '');
@@ -1472,6 +1474,9 @@
             activeOriginalItems = (order.items || []).map(item => ({ ...item }));
             activeParentOrderId = order.metadata?.parent_order_id || null;
             activeOrderGroupDetails = linkedOrders;
+            activeOrderGroupBalanceDue = balanceDue == null
+                ? linkedOrders.reduce((sum, item) => sum + Math.max(0, Number(item.total || 0) - Number(item.paid_total || 0)), 0)
+                : Number(balanceDue || 0);
             // A normal completed order is not an addition. Its items must be
             // counted once; parent totals are added only after a linked
             // addition ticket has actually been created.
@@ -1492,6 +1497,9 @@
                 const payload = await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(orderId)}/group`);
                 if (String(activeOrderId) === String(orderId)) {
                     activeOrderGroupDetails = payload.orders || [];
+                    activeOrderGroupBalanceDue = payload.balance_due == null
+                        ? activeOrderGroupDetails.reduce((sum, item) => sum + Math.max(0, Number(item.total || 0) - Number(item.paid_total || 0)), 0)
+                        : Number(payload.balance_due || 0);
                     renderCart();
                 }
             } catch (error) {
@@ -3255,6 +3263,7 @@
             activeParentOrderDetails = null;
             activeParentOrderId = null;
             activeOrderGroupDetails = [];
+            activeOrderGroupBalanceDue = null;
             activeOriginalItems = [];
             markTicketChanged();
             renderCart();
@@ -3268,6 +3277,7 @@
             activeOrderSentAt = '';
             activePaymentReference = '';
             activeOrderGroupDetails = [];
+            activeOrderGroupBalanceDue = null;
             setKitchenSendState('ready');
             void GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(draftId)}/draft`, { method: 'DELETE' })
                 .then(() => loadTables())
@@ -3375,6 +3385,12 @@
                     Number(order.service_charge_rate || 0),
                 ), 0);
             return itemTotal + linkedTotal;
+        }
+
+        function getPaymentOutstandingTotal() {
+            if (!activeOrderGroupDetails.length) return getCartTotal();
+            if (activeOrderGroupBalanceDue != null) return Math.max(0, roundCurrency(activeOrderGroupBalanceDue));
+            return Math.max(0, roundCurrency(activeOrderGroupDetails.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_total || 0)), 0)));
         }
 
         function renderCart() {
@@ -3541,7 +3557,7 @@
             if(screen === 'payment') {
                 cartView.classList.add('hidden');
                 payView.classList.remove('hidden');
-                let runningTotal = getCartTotal();
+                let runningTotal = getPaymentOutstandingTotal();
                 document.getElementById('payment-due-total').innerText = `${runningTotal.toFixed(2)} Br`;
                 document.getElementById('cash-tendered-input').value = Math.ceil(runningTotal);
                 calculateChange();
@@ -3564,7 +3580,7 @@
         }
 
         function calculateChange() {
-            let due = getCartTotal();
+            let due = getPaymentOutstandingTotal();
             let inputAmount = parseFloat(document.getElementById('cash-tendered-input').value) || 0;
             let change = inputAmount - due;
             document.getElementById('cash-change-display').innerText = `${Math.max(0, change).toFixed(2)} Br`;
@@ -3573,7 +3589,8 @@
         async function validatePaymentOrder() {
             if (paymentProcessing) return;
             if (!requireNetworkForAction()) return;
-            let due = getCartTotal();
+            if (activeOrderId) await loadActiveOrderGroup(activeOrderId);
+            let due = getPaymentOutstandingTotal();
             let inputAmount = parseFloat(document.getElementById('cash-tendered-input').value) || 0;
             
             if (selectedPaymentMethod === 'Cash' && inputAmount < due) {
@@ -3587,6 +3604,11 @@
             try {
                 if (!activeOrderId) await sendOrderToKitchen();
                 if (!activeOrderId) throw new Error('Order could not be saved before payment.');
+                await loadActiveOrderGroup(activeOrderId);
+                due = getPaymentOutstandingTotal();
+                inputAmount = parseFloat(document.getElementById('cash-tendered-input').value) || 0;
+                if (selectedPaymentMethod === 'Cash' && inputAmount < due) throw new Error('Insufficient funds entered for the remaining balance.');
+                if (due <= 0) throw new Error('This table is already fully paid.');
                 // Keep the same key across a retry so a lost response cannot
                 // create a duplicate payment on the next tap.
                 activePaymentReference ||= `payment-${TENANT_ID}-${activeOrderId}-${makeClientUid()}`;
@@ -3710,11 +3732,13 @@
                     activeOriginalItems = kitchenItems.map(item => ({ ...item }));
                     activeParentOrderId = parentOrderId;
                     activeOrderGroupDetails = [];
+                    activeOrderGroupBalanceDue = null;
                     selectedIndex = null;
                     renderCart();
                 }
                 activeOrderId = result.order.id;
                 activeOrderGroupDetails = [result.order];
+                activeOrderGroupBalanceDue = Number(result.order.total || 0);
                 void loadActiveOrderGroup(result.order.id);
                 activeOrderSentAt = result.order.metadata?.kitchen_sent_at || result.order.created_at || new Date().toISOString();
                 setKitchenStatus(result.order.status || 'queued');

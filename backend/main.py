@@ -7763,7 +7763,14 @@ async def get_order_group(tenant_id: str, order_id: int, authorization: str = He
         waiter_names = service_worker_order_names(current_user)
         if any(str(item.get("waiter_name") or "") not in waiter_names for item in group):
             raise HTTPException(status_code=403, detail="Waiters can only view their own orders")
-    return {"orders": group}
+    group_total = round(sum(calculate_order_total(item) for item in group), 2)
+    paid_total = round(sum(float(item.get("paid_total") or 0) for item in group), 2)
+    return {
+        "orders": group,
+        "group_total": group_total,
+        "paid_total": paid_total,
+        "balance_due": round(max(0.0, group_total - paid_total), 2),
+    }
 
 
 @app.post("/api/orders/{tenant_id}/{order_id}/cancellation-request")
