@@ -101,7 +101,18 @@ export default function App() {
       setCancellations(snapshot.cancellations);
       setLastUpdated(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Dashboard could not be loaded.');
+      const message = err instanceof Error ? err.message : 'Dashboard could not be loaded.';
+      if (/invalid|expired|authorization|token/i.test(message)) {
+        await SecureStore.deleteItemAsync('meekas-admin-access-token');
+        setToken(null);
+        setSession(null);
+        setSessionReport(null);
+        setReport(null);
+        setWaiterReport(null);
+        setError('Your admin session expired. Enter the PIN again.');
+      } else {
+        setError(message);
+      }
     } finally {
       setLoadingReport(false);
     }
