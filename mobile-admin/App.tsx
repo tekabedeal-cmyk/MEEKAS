@@ -45,6 +45,7 @@ export default function App() {
   const [salesFrom, setSalesFrom] = useState(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
   const [salesTo, setSalesTo] = useState(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
   const [hrReport, setHrReport] = useState<any>(null);
+  const [hrPeriod, setHrPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [hrDate, setHrDate] = useState(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
   const [datePicker, setDatePicker] = useState<'from' | 'to' | 'hr' | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
@@ -170,17 +171,22 @@ export default function App() {
     }
   }
 
-  async function loadHrReport(date = hrDate) {
+  async function loadHrReport(date = hrDate, period = hrPeriod) {
     if (!token || !API_BASE) return;
     try {
       setLoadingReport(true);
       setError('');
-      setHrReport(await loadAttendanceReport({ baseUrl: API_BASE, tenantId: TENANT_ID, token, date: dateKey(date) }));
+      setHrReport(await loadAttendanceReport({ baseUrl: API_BASE, tenantId: TENANT_ID, token, date: dateKey(date), period }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Attendance report could not be loaded.');
     } finally {
       setLoadingReport(false);
     }
+  }
+
+  async function changeHrPeriod(period: 'daily' | 'weekly' | 'monthly') {
+    setHrPeriod(period);
+    await loadHrReport(hrDate, period);
   }
 
   useEffect(() => { void loadDashboard(); }, [token]);
@@ -289,8 +295,9 @@ export default function App() {
         {screen === 'sessions' && <View style={styles.card}><Text style={styles.cardTitle}>Register sessions</Text>{sessions.slice(0, 10).map((item: any) => <View key={String(item.id)} style={styles.orderRow}><Text style={styles.orderName}>{item.status} · {item.cashier_name || 'Cashier'}</Text><Text style={styles.orderMeta}>{item.opened_at || 'Unknown start'}{item.closed_at ? ` · closed ${item.closed_at}` : ''}</Text></View>)}{!sessions.length && <Text style={styles.cardText}>No register sessions available.</Text>}</View>}
         {screen === 'hr' && <><View style={styles.pageHeader}><Pressable style={styles.reportBack} accessibilityLabel="Back home" onPress={() => setScreen('home')}><Ionicons name="arrow-back" size={23} color={palette.gold} /></Pressable><Text style={[styles.pageTitle, { color: palette.text }]}>HR</Text></View><View style={[styles.card, styles.reportCard]}><View style={styles.hrHeader}><View><Text style={[styles.cardTitle, { color: palette.text }]}>Attendance</Text><Text style={[styles.cardText, { color: palette.muted }]}>{hrReport?.business_date || dateKey(hrDate)}</Text></View><Pressable style={styles.dateField} onPress={() => setDatePicker('hr')}><Text style={styles.dateLabel}>Date</Text><Text style={styles.dateValue}>{dateKey(hrDate)}</Text></Pressable></View><View style={styles.financeGrid}><View style={styles.financeTile}><Text style={styles.financeLabel}>Present</Text><Text style={styles.financeValue}>{Number(hrReport?.summary?.present_count || 0)}</Text></View><View style={styles.financeTile}><Text style={styles.financeLabel}>Absent</Text><Text style={styles.financeValue}>{Number(hrReport?.summary?.absent_count || 0)}</Text></View></View>{hrReport?.records?.length ? <ScrollView style={styles.hrAttendanceList} nestedScrollEnabled>{hrReport.records.map((employee: any) => <View key={String(employee.employee_id)} style={styles.orderRow}><View><Text style={[styles.orderName, { color: palette.text }]}>{employee.employee_name || employee.employee_id}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{employee.position || employee.department || 'Employee'}{employee.clock_in_at ? ` · In ${employee.clock_in_at}` : ''}</Text></View><Text style={[styles.orderMeta, { color: employee.status === 'Present' ? '#18b981' : palette.muted }]}>{employee.status || 'Absent'}</Text></View>)}</ScrollView> : <Text style={[styles.cardText, { color: palette.muted }]}>No attendance records available for this date.</Text>}</View></>}
         {screen === 'cancellations' && <View style={styles.card}><Text style={styles.cardTitle}>Cancellation requests</Text><Text style={styles.cardText}>Waiter requests awaiting administrator review.</Text>{cancellations.slice(0, 20).map((entry: any) => { const order = entry.order || {}; const request = entry.request || {}; return <View key={String(order.id)} style={styles.orderRow}><View style={styles.requestHeader}><Ionicons name="close-circle-outline" size={20} color="#d34a4a" /><Text style={styles.orderName}>Ticket #{order.session_ticket_number || order.id}</Text></View><Text style={styles.orderMeta}>Table {order.table_number || 'Walk-in'} · {order.waiter_name || 'Waiter'}</Text><Text style={styles.requestReason}>{request.reason || 'No reason supplied'}</Text><Text style={styles.orderMeta}>{request.requested_at || 'Request time unavailable'} · Awaiting review</Text></View>; })}{!cancellations.length && <Text style={styles.cardText}>No pending cancellation requests.</Text>}</View>}
+      {screen === 'hr' && <View style={styles.hrToolbar}><Text style={[styles.pageTitle, { color: palette.text }]}>HR</Text><View style={styles.hrPeriodButtons}>{(['daily', 'weekly', 'monthly'] as const).map((period) => <Pressable key={period} style={[styles.periodButton, hrPeriod === period && styles.sortButtonActive]} onPress={() => void changeHrPeriod(period)}><Text style={[styles.periodText, hrPeriod === period && styles.sortTextActive]}>{period}</Text></Pressable>)}<Pressable style={styles.hrRefreshButton} accessibilityLabel="Refresh attendance" onPress={() => void loadHrReport()}><Ionicons name="refresh" size={18} color={palette.gold} /></Pressable></View></View>}
       </ScrollView>
-      {screen !== 'home' && <Pressable style={[styles.button, (screen === 'orders' || screen === 'waiters') && styles.fixedRefresh]} onPress={() => void loadDashboard()}><Text style={styles.buttonText}>Refresh report</Text></Pressable>}
+      {screen !== 'home' && screen !== 'hr' && <Pressable style={[styles.button, (screen === 'orders' || screen === 'waiters') && styles.fixedRefresh]} onPress={() => void loadDashboard()}><Text style={styles.buttonText}>Refresh report</Text></Pressable>}
       {datePicker && <DateTimePicker value={datePicker === 'from' ? salesFrom : datePicker === 'to' ? salesTo : hrDate} mode="date" onChange={(_, value) => { const field = datePicker; setDatePicker(null); if (value) { if (field === 'from') setSalesFrom(value); else if (field === 'to') setSalesTo(value); else { setHrDate(value); void loadHrReport(value); } } }} />}
       <Modal visible={!!selectedWaiter} transparent animationType="fade" onRequestClose={() => setSelectedWaiter(null)}><View style={styles.modalBackdrop}><View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: palette.border }]}><View style={styles.modalHeader}><View><Text style={[styles.modalTitle, { color: palette.text }]}>{selectedWaiter?.name || 'Waiter details'}</Text><Text style={[styles.modalMeta, { color: palette.muted }]}>{selectedWaiter?.orders || 0} orders · {Number(selectedWaiter?.revenue || 0).toFixed(2)} Br served · {selectedWaiterAverage.toFixed(2)} Br average</Text></View><Pressable onPress={() => setSelectedWaiter(null)} accessibilityLabel="Close waiter details"><Ionicons name="close" size={25} color={palette.muted} /></Pressable></View><ScrollView style={styles.modalList}>{selectedWaiterOrders.map((order: any) => <View key={String(order.id)} style={styles.modalOrder}><Text style={[styles.orderName, { color: palette.text }]}>#{order.session_ticket_number || order.id} · {order.table_number || 'Walk-in'}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{order.status} · {order.created_at || 'Time unavailable'}{order.payment_method ? ` · ${order.payment_method}` : ''}{order.total ? ` · ${Number(order.total).toFixed(2)} Br` : ''}</Text>{(order.items || []).map((item: any, index: number) => <Text key={`${order.id}-${index}`} style={[styles.modalItem, { color: palette.muted }]}>{item.qty}× {item.name} · {Number(item.price || 0).toFixed(2)} Br</Text>)}</View>)}{!selectedWaiterOrders.length && <Text style={[styles.cardText, { color: palette.muted }]}>No order details are available for this waiter.</Text>}</ScrollView></View></View></Modal>
     </SafeAreaView>
@@ -365,7 +372,14 @@ const styles = StyleSheet.create({
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 24 },
   quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 18 },
   hrHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  hrAttendanceList: { maxHeight: 360, marginTop: 8 },
+  hrCard: { minHeight: 560 },
+  hrAttendanceList: { flex: 1, minHeight: 280, marginTop: 8 },
+  employeeIdentity: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  employeePhoto: { width: 42, height: 42, borderRadius: 21 },
+  employeePlaceholder: { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(216,169,40,0.14)', borderWidth: 1, borderColor: 'rgba(216,169,40,0.42)' },
+  hrToolbar: { position: 'absolute', top: 4, right: 12, left: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 5 },
+  hrPeriodButtons: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  hrRefreshButton: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(216,169,40,0.5)' },
   quickCard: { backgroundColor: '#211b10', borderColor: '#5b4515', borderWidth: 1, borderRadius: 16, padding: 14, width: '47%', minHeight: 78, flexDirection: 'row', alignItems: 'center' },
   quickIcon: { width: 34, alignItems: 'center', justifyContent: 'center' },
   quickCopy: { flex: 1, marginLeft: 10 },

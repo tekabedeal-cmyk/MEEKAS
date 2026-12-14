@@ -58,8 +58,8 @@ export async function loadSalesDetails({ baseUrl, tenantId, token, fromDate, toD
   return payload;
 }
 
-export async function loadAttendanceReport({ baseUrl, tenantId, token, date }: AdminApiConfig & { date?: string }) {
-  const query = date ? `?attendance_date=${encodeURIComponent(date)}` : '';
+export async function loadAttendanceReport({ baseUrl, tenantId, token, date, period = 'daily' }: AdminApiConfig & { date?: string; period?: 'daily' | 'weekly' | 'monthly' }) {
+  const query = `?period=${period}${date ? `&attendance_date=${encodeURIComponent(date)}` : ''}`;
   const response = await fetch(`${baseUrl}/api/attendance/${tenantId}/report${query}`, { headers: { Authorization: `Bearer ${token}` } });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.detail || 'Attendance report could not be loaded.');

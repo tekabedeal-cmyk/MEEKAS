@@ -5920,18 +5920,29 @@ def has_active_attendance(tenant_id: str, employee_id: str) -> bool:
     return row is not None
 
 
-def get_attendance_report(tenant_id: str, attendance_date: str = "") -> dict:
+def get_attendance_report(tenant_id: str, attendance_date: str = "", period: str = "daily") -> dict:
     business_date = attendance_date or attendance_now().date().isoformat()
+    period = period if period in {"daily", "weekly", "monthly"} else "daily"
+    selected = datetime.fromisoformat(business_date).date()
+    if period == "weekly":
+        start_date, end_date = selected - timedelta(days=selected.weekday()), selected
+    elif period == "monthly":
+        start_date, end_date = selected.replace(day=1), selected
+    else:
+        start_date = end_date = selected
     employees = list_employees(tenant_id, include_inactive=False)
     with get_db_connection() as connection:
         rows = connection.execute(
-            "SELECT * FROM attendance_records WHERE tenant_id = ? AND attendance_date = ? ORDER BY clock_in_at ASC",
-            (tenant_id, business_date),
+            "SELECT * FROM attendance_records WHERE tenant_id = ? AND attendance_date BETWEEN ? AND ? ORDER BY clock_in_at ASC",
+            (tenant_id, start_date.isoformat(), end_date.isoformat()),
         ).fetchall()
-    by_employee = {row["employee_id"]: row for row in rows}
+    by_employee = {}
+    for row in rows:
+        by_employee.setdefault(row["employee_id"], []).append(row)
     records = []
     for employee in employees:
-        attendance = by_employee.get(employee["id"])
+        attendance_rows = by_employee.get(employee["id"], [])
+        attendance = attendance_rows[-1] if attendance_rows else None
         records.append({
             "employee_id": employee["id"],
             "employee_number": employee["employee_id"],
@@ -5940,11 +5951,16 @@ def get_attendance_report(tenant_id: str, attendance_date: str = "") -> dict:
             "department": employee["department_name"],
             "status": "Present" if attendance else "Absent",
             "clock_in_at": attendance["clock_in_at"] if attendance else "",
+            "days_present": len(attendance_rows),
+            "profile_photo": employee.get("profile_photo", ""),
         })
     return {
         "business_date": business_date,
+        "period": period,
+        "from_date": start_date.isoformat(),
+        "to_date": end_date.isoformat(),
         "timezone": "Africa/Addis_Ababa",
-        "summary": {"employee_count": len(records), "present_count": len(rows), "absent_count": len(records) - len(rows)},
+        "summary": {"employee_count": len(records), "present_count": sum(1 for item in records if item["status"] == "Present"), "absent_count": sum(1 for item in records if item["status"] == "Absent"), "attendance_days": len({row["attendance_date"] for row in rows})},
         "records": records,
     }
 
@@ -7026,10 +7042,11 @@ async def current_user(tenant_id: str, authorization: str = Header(default="")):
 async def attendance_report(
     tenant_id: str,
     attendance_date: str = Query(default=""),
+    period: str = Query(default="daily"),
     authorization: str = Header(default=""),
 ):
     require_system_admin_user(tenant_id, authorization)
-    return get_attendance_report(tenant_id, attendance_date)
+    return get_attendance_report(tenant_id, attendance_date, period)
 
 
 @app.post("/auth/pin-login")
