@@ -3339,6 +3339,12 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
             return row_to_payment(existing)
     adapter_result = PAYMENT_ADAPTERS[method].authorize(payment.amount, payment.reference, payment.metadata)
     timestamp = datetime.now(timezone.utc).isoformat()
+    # A payment entered and validated directly in the POS by a cashier/admin
+    # is already verified.  The separate cashier-verification workflow is only
+    # for waiter handoffs, where the payment must remain pending until a
+    # cashier confirms receipt.
+    direct_pos_payment = not is_waiter_only_user(processed_by or {})
+    verification_status = "verified" if direct_pos_payment else "pending"
     with get_db_connection() as connection:
         row = connection.execute(
             """
@@ -3361,9 +3367,31 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
                 str((processed_by or {}).get("id") or ""),
                 str((processed_by or {}).get("employee_id") or ""),
                 ",".join((processed_by or {}).get("roles") or []),
-                "pending",
+                verification_status,
             ),
         ).fetchone()
+        if direct_pos_payment:
+            connection.execute(
+                """
+                UPDATE order_payments
+                SET verified_by_user_id = ?, verified_by_employee_id = ?,
+                    verified_by_role = ?, verified_at = ?, verification_note = ?
+                WHERE tenant_id = ? AND id = ?
+                """,
+                (
+                    str((processed_by or {}).get("id") or ""),
+                    str((processed_by or {}).get("employee_id") or ""),
+                    ",".join((processed_by or {}).get("roles") or []),
+                    timestamp,
+                    "Validated directly in POS",
+                    tenant_id,
+                    row["id"],
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM order_payments WHERE tenant_id = ? AND id = ?",
+                (tenant_id, row["id"]),
+            ).fetchone()
 
         # Keep the financial mutation, paid marker, and table release in one
         # transaction.  Previously these were three separate commits, which
