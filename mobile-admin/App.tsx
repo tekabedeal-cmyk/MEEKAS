@@ -2273,7 +2273,7 @@ export default function App() {
           </>
         )}
         {screen === "waiters" && (
-          <View style={[styles.card, styles.reportCard, themedCard, { backgroundColor: "#f4efff", borderColor: "#7d5bc6", shadowColor: "#7d5bc6" }]}>
+          <View style={[styles.card, styles.reportCard, themedCard]}>
             <Text style={[styles.cardTitle, themedCardTitle]}>Waiter performance</Text>
             <View style={styles.sortButtons}>
               <Pressable
@@ -2561,7 +2561,7 @@ export default function App() {
                   {hrReport.records.map((employee: any) => (
                     <View
                       key={String(employee.employee_id)}
-                      style={[styles.orderRow, styles.hrEmployeeRow, styles.sessionReportRow, { borderBottomColor: "rgba(201,149,16,0.30)", borderLeftColor: pageAccent, backgroundColor: "transparent" }]}
+                      style={[styles.orderRow, styles.hrEmployeeRow, styles.sessionReportRow, { borderBottomColor: `${pageAccent}45`, borderLeftColor: pageAccent, backgroundColor: "#f8f1e9" }]}
                     >
                       <View style={styles.employeeIdentity}>
                         {employee.employee_name === "Bereket Andarge" ? (
@@ -2945,7 +2945,7 @@ export default function App() {
         onRequestClose={() => setSelectedSalesDay(null)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: "#c99510" }]}>
+          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: pageAccent }]}>
             <View style={styles.modalHeader}>
               <View>
                 <Text style={[styles.modalTitle, { color: palette.text }]}>Daily sales</Text>
@@ -3064,7 +3064,7 @@ export default function App() {
         onRequestClose={() => setSelectedAttendanceStatus(null)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: selectedAttendanceStatus === "Present" ? "#18b981" : "#e05252" }]}>
+          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: selectedAttendanceStatus === "Present" ? "#76543a" : "#a65f4f" }]}>
             <View style={styles.modalHeader}>
               <View>
                 <Text style={[styles.modalTitle, { color: palette.text }]}>{selectedAttendanceStatus} employees</Text>
@@ -3076,7 +3076,7 @@ export default function App() {
             </View>
             <ScrollView style={styles.modalList}>
               {selectedAttendanceRecords.map((employee: any) => (
-                <View key={String(employee.employee_id)} style={[styles.modalOrder, { borderLeftWidth: 3, borderLeftColor: selectedAttendanceStatus === "Present" ? "#18b981" : "#e05252" }]}>
+                <View key={String(employee.employee_id)} style={[styles.modalOrder, { borderLeftWidth: 3, borderLeftColor: selectedAttendanceStatus === "Present" ? "#76543a" : "#a65f4f" }]}>
                   <View style={styles.employeeIdentity}>
                     {employee.employee_name === "Bereket Andarge" ? <Image source={require("./assets/bereket-andarge.png")} style={styles.employeePhoto} />
                       : employee.employee_name === "Mihret Jembere" ? <Image source={require("./assets/mihret-jembere.png")} style={styles.employeePhoto} />
@@ -4242,7 +4242,7 @@ const styles = StyleSheet.create({
   rankRow: {
     flexDirection: "row",
     alignItems: "center",
-    borderTopColor: "#3b2e15",
+    borderTopColor: "#e3d2c1",
     borderTopWidth: 1,
     paddingVertical: 13,
     gap: 10,
@@ -4273,9 +4273,13 @@ const styles = StyleSheet.create({
   modalMeta: { fontSize: 12, marginTop: 5 },
   modalList: { maxHeight: 520 },
   modalOrder: {
-    borderTopColor: "#3b2e15",
+    borderTopColor: "#e3d2c1",
     borderTopWidth: 1,
     paddingVertical: 13,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    backgroundColor: "#fbf5ee",
+    marginBottom: 8,
   },
   modalItem: { fontSize: 12, marginTop: 5 },
   financeGrid: { flexDirection: "row", gap: 10, marginTop: 16 },
@@ -4304,7 +4308,7 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   financeMethodRow: { borderBottomWidth: 1, paddingVertical: 12, paddingHorizontal: 8, borderRadius: 10, marginTop: 4 },
-  sessionReportRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderLeftWidth: 3, borderRadius: 12, paddingVertical: 15, paddingHorizontal: 10, marginTop: 8 },
+  sessionReportRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderLeftWidth: 3, borderRadius: 18, paddingVertical: 15, paddingHorizontal: 13, marginTop: 9 },
   sessionReportCopy: { flex: 1, minWidth: 0 },
   sessionReportDate: { fontSize: 11, fontWeight: "800", marginHorizontal: 12 },
   dailySalesRows: { marginTop: 10 },
@@ -4313,7 +4317,7 @@ const styles = StyleSheet.create({
   salesDatePickerLabel: { fontSize: 11, fontWeight: "800" },
   salesDatePickerValue: { fontSize: 13, fontWeight: "900", marginTop: 2 },
   salesPickDatesButton: { width: "22%", minHeight: 42, borderRadius: 10, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
-  salesPickDatesText: { color: "#17130b", fontSize: 14, fontWeight: "900", textAlign: "center", letterSpacing: 0.5 },
+  salesPickDatesText: { color: "#fff8f0", fontSize: 14, fontWeight: "900", textAlign: "center", letterSpacing: 0.5 },
   salesDetailsRowsContainer: { backgroundColor: "transparent", borderColor: "transparent", borderWidth: 0, shadowOpacity: 0, shadowRadius: 0, elevation: 0, padding: 0 },
   sessionRowsContainer: { backgroundColor: "transparent", borderColor: "transparent", borderWidth: 0, shadowOpacity: 0, shadowRadius: 0, elevation: 0, padding: 0 },
   sectionLabel: {
