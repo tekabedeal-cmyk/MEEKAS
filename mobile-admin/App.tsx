@@ -245,44 +245,46 @@ export default function App() {
           gold: "#d8a928",
         }
       : {
-          // Coffee-house palette; visual tokens only.
-          bg: "#fbf6ee",
-          surface: "#fffdf9",
-          border: "#dbc8b0",
-          text: "#2a1a12",
-          muted: "#806b5b",
-          gold: "#9a622f",
+          // The day theme uses the soft, food-inspired palette from the
+          // approved reference while keeping the existing component tree and
+          // spacing unchanged.
+          bg: "#fffaf0",
+          surface: "#fffdf8",
+          border: "#ead8ae",
+          text: "#21180b",
+          muted: "#766b59",
+          gold: "#c99510",
         };
   const pageAccentByScreen: Record<string, string> = {
-    home: "#9a622f",
-    orders: "#7b4b2a",
-    reports: "#a97852",
-    waiters: "#a97852",
-    sessions: "#8d5b3c",
-    foodBeverages: "#b47a45",
-    inventory: "#6f513d",
-    hr: "#8b654b",
-    cancellations: "#a65f4f",
-    finances: "#6d7b5b",
-    salesDetails: "#8b6a4e",
-    display: "#876044",
-    messages: "#b47a45",
+    home: "#c99510",
+    orders: "#ed8a36",
+    reports: "#7d5bc6",
+    waiters: "#7d5bc6",
+    sessions: "#3b82c4",
+    foodBeverages: "#d28a2e",
+    inventory: "#4d8a74",
+    hr: "#3b82c4",
+    cancellations: "#dd675d",
+    finances: "#2d9d72",
+    salesDetails: "#5c78c8",
+    display: "#159a9c",
+    messages: "#d28a2e",
   };
   const pageAccent = pageAccentByScreen[screen] || palette.gold;
   const pageTintByScreen: Record<string, string> = {
-    home: "#fbf6ee",
-    orders: "#f8eee4",
-    reports: "#f5eee8",
-    waiters: "#f5eee8",
-    sessions: "#f3ece5",
-    foodBeverages: "#fbf0e0",
-    inventory: "#f1eee8",
-    hr: "#f2ede8",
-    cancellations: "#faece8",
-    finances: "#eef2e8",
-    salesDetails: "#f4eee8",
-    display: "#f3eee8",
-    messages: "#fbf0e0",
+    home: "#fffaf0",
+    orders: "#fff4e8",
+    reports: "#f4efff",
+    waiters: "#f4efff",
+    sessions: "#eef7ff",
+    foodBeverages: "#fff6e5",
+    inventory: "#eef8f3",
+    hr: "#eef7ff",
+    cancellations: "#fff0ef",
+    finances: "#edf9f2",
+    salesDetails: "#f0f4ff",
+    display: "#edfafa",
+    messages: "#fff6e5",
   };
   const pageTint = pageTintByScreen[screen] || palette.surface;
   const themedCard = {
@@ -297,14 +299,14 @@ export default function App() {
   const themedCardTitle = { color: palette.text };
   const themedCardText = { color: palette.muted };
   const themedDepth = {
-    shadowColor: themeMode === "light" ? "#8d5b3c" : "#000000",
+    shadowColor: themeMode === "light" ? "#b86b32" : "#000000",
     shadowOpacity: themeMode === "light" ? 0.15 : 0.25,
     shadowRadius: themeMode === "light" ? 12 : 8,
     shadowOffset: { width: 0, height: themeMode === "light" ? 5 : 3 },
     elevation: themeMode === "light" ? 3 : 2,
   };
   const themedInset = {
-    backgroundColor: themeMode === "light" ? "#f8eee4" : "#2b2110",
+    backgroundColor: themeMode === "light" ? "#fff7ef" : "#2b2110",
     borderColor: palette.border,
     borderWidth: 1,
     ...themedDepth,
@@ -1615,8 +1617,8 @@ export default function App() {
               value={formatCurrency(liveSummary.revenue)}
               pulse={bootPulse}
               palette={palette}
-              accent="#9a622f"
-              tint="#fbf1e5"
+              accent="#c99510"
+              tint="#fff8e8"
               onPress={() => {
                 setScreen("sessions");
               }}
@@ -1636,8 +1638,8 @@ export default function App() {
               labelFontSize={20}
               pulse={bootPulse}
               palette={palette}
-              accent="#876044"
-              tint="#f3eee8"
+              accent="#159a9c"
+              tint="#eefafa"
               onPress={() => setScreen("display")}
             />
             <Pressable
@@ -1655,15 +1657,15 @@ export default function App() {
             >
               <LinearGradient
                 pointerEvents="none"
-                colors={["rgba(139,106,78,0.18)", "rgba(139,106,78,0)"]}
+                colors={["rgba(92,120,200,0.18)", "rgba(92,120,200,0)"]}
                 style={styles.metricGlow}
               />
               <Animated.View
                 style={[
                   styles.metricIcon,
                   {
-                    backgroundColor: "#f4eee8",
-                    borderColor: "rgba(139,106,78,0.38)",
+                    backgroundColor: "#f0f4ff",
+                    borderColor: "rgba(92,120,200,0.38)",
                     transform: [
                       {
                         scale: bootPulse.interpolate({
@@ -1685,7 +1687,7 @@ export default function App() {
                 <Ionicons
                   name="calendar-outline"
                   size={32}
-                  color="#8b6a4e"
+                  color="#5c78c8"
                 />
               </Animated.View>
               <View style={styles.metricCopy}>
@@ -1705,15 +1707,15 @@ export default function App() {
                   icon: "bar-chart-outline",
                   hint: "Explore performance",
                   target: "reports" as const,
-                  accent: "#a97852",
-                  tint: "#f5eee8",
+                  accent: "#7d5bc6",
+                  tint: "#f4efff",
                 },
                 {
                   label: "HR",
                   icon: "people-outline",
                   hint: "",
                   target: "hr" as const,
-                  accent: "#8b654b",
+                  accent: "#3b82c4",
                   tint: "transparent",
                 },
                 {
@@ -1721,16 +1723,16 @@ export default function App() {
                   icon: "close-circle-outline",
                   hint: `${cancellations.length} awaiting review`,
                   target: "cancellations" as const,
-                  accent: "#a65f4f",
-                  tint: "#faece8",
+                  accent: "#dd675d",
+                  tint: "#fff0ef",
                 },
                 {
                   label: "Finances",
                   icon: "cash-outline",
                   hint: "",
                   target: "finances" as const,
-                  accent: "#6d7b5b",
-                  tint: "#eef2e8",
+                  accent: "#2d9d72",
+                  tint: "#edf9f2",
                 },
               ].map((item) => (
                 <Pressable
@@ -3252,14 +3254,14 @@ const styles = StyleSheet.create({
     height: 230,
     top: -86,
     right: -80,
-    backgroundColor: "#e7bf57",
+    backgroundColor: "#c28a5b",
   },
   artOrbPeach: {
     width: 190,
     height: 190,
     bottom: 120,
     left: -110,
-    backgroundColor: "#f0b08c",
+    backgroundColor: "#d9b99a",
     opacity: 0.13,
   },
   artRingLarge: {
@@ -3270,7 +3272,7 @@ const styles = StyleSheet.create({
     right: -205,
     borderRadius: 180,
     borderWidth: 1,
-    borderColor: "rgba(201,149,16,0.13)",
+    borderColor: "rgba(154,98,47,0.16)",
     transform: [{ rotate: "-18deg" }],
   },
   artRingSmall: {
@@ -3281,12 +3283,12 @@ const styles = StyleSheet.create({
     left: -152,
     borderRadius: 130,
     borderWidth: 1,
-    borderColor: "rgba(220,135,77,0.1)",
+    borderColor: "rgba(126,87,57,0.13)",
     transform: [{ rotate: "24deg" }],
   },
   artGlyph: {
     position: "absolute",
-    color: "rgba(201,149,16,0.16)",
+    color: "rgba(154,98,47,0.14)",
     fontWeight: "900",
   },
   artGlyphTop: { top: 82, right: 40, fontSize: 22 },
@@ -3364,7 +3366,7 @@ const styles = StyleSheet.create({
   },
   statusBanner: {
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 22,
     padding: 13,
     marginTop: 16,
     flexDirection: "row",
@@ -3378,7 +3380,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#211b10",
     borderColor: "#5b4515",
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 24,
     padding: 20,
     marginTop: 28,
   },
@@ -3399,14 +3401,14 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   button: {
-    backgroundColor: "#d8a928",
-    borderRadius: 14,
+    backgroundColor: "#7b4b2a",
+    borderRadius: 22,
     marginTop: 14,
     paddingVertical: 15,
     alignItems: "center",
   },
   buttonDisabled: { opacity: 0.65 },
-  buttonText: { color: "#17130b", fontSize: 16, fontWeight: "900" },
+  buttonText: { color: "#fffaf3", fontSize: 16, fontWeight: "900" },
   error: { color: "#fca5a5", fontSize: 13, fontWeight: "700", marginTop: 12 },
   iconButton: {
     width: 38,
@@ -3666,7 +3668,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#211b10",
     borderColor: "#5b4515",
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 22,
     overflow: "visible",
     padding: 14,
     width: "47%",
@@ -3892,7 +3894,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     width: 40,
     height: 40,
-    borderRadius: 14,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(11,22,21,0.72)",
@@ -3989,7 +3991,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#211b10",
     borderColor: "#5b4515",
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 22,
     overflow: "visible",
     padding: 14,
     width: "47%",
