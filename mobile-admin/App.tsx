@@ -658,6 +658,21 @@ export default function App() {
     }
   }
 
+  async function refreshLiveSessionReport() {
+    if (!token || !API_BASE || !session?.id) return;
+    try {
+      const payload = await loadPosSessionReport({
+        baseUrl: API_BASE,
+        tenantId: TENANT_ID,
+        token,
+        sessionId: String(session.id),
+      });
+      setSessionReport(payload);
+    } catch (err) {
+      console.warn("Live session report could not be refreshed:", err);
+    }
+  }
+
   async function changeWaiterPeriod(period: "daily" | "weekly" | "monthly") {
     if (period === waiterPeriod || !token || !API_BASE) return;
     setWaiterPeriod(period);
@@ -944,11 +959,10 @@ export default function App() {
   }, [token]);
   useEffect(() => {
     if (!token || screen !== "orders") return;
-    const timer = setInterval(() => {
-      void loadDashboard();
-    }, 10000);
+    void refreshLiveSessionReport();
+    const timer = setInterval(() => void refreshLiveSessionReport(), 10000);
     return () => clearInterval(timer);
-  }, [token, screen]);
+  }, [token, screen, session?.id]);
 
   useEffect(() => {
     if (!token || screen !== "banks") return;
@@ -958,7 +972,7 @@ export default function App() {
   useEffect(() => {
     if (!token || screen !== "sessions") return;
     void loadPosSessionReports();
-    const timer = setInterval(() => void loadPosSessionReports(), 10000);
+    const timer = setInterval(() => void refreshLiveSessionReport(), 10000);
     return () => clearInterval(timer);
   }, [token, screen, sessions.length]);
 
