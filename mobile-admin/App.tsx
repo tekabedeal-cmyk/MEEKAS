@@ -1348,6 +1348,28 @@ export default function App() {
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
         {screen === "home" && (
+          <View style={styles.coffeeHero}>
+            <LinearGradient
+              colors={["#321d15", "#583724", "#845632"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.coffeeHeroImage}>
+              <View style={styles.coffeeHeroImageHalo} />
+              <Ionicons name="cafe-outline" size={54} color="#f1d4b5" />
+              <Text style={styles.coffeeHeroPlaceholder}>COFFEE IMAGE</Text>
+            </View>
+            <View style={styles.coffeeHeroCopy}>
+              <Text style={styles.coffeeHeroEyebrow}>MEEKA’S · ADMIN</Text>
+              <Text style={styles.coffeeHeroTitle}>A warmer way to run service</Text>
+              <Text style={styles.coffeeHeroCaption}>Coffee imagery placeholder</Text>
+            </View>
+            <View style={styles.coffeeHeroBeanOne} />
+            <View style={styles.coffeeHeroBeanTwo} />
+          </View>
+        )}
+        {screen === "home" && (
             <View style={styles.tabs}>
               {(["home", "orders", "waiters", "sessions", "inventory"] as const).map(
                 (item) => (
@@ -1632,8 +1654,8 @@ export default function App() {
               value={formatCurrency(liveSummary.revenue)}
               pulse={bootPulse}
               palette={palette}
-              accent="#c99510"
-              tint="#fff8e8"
+              accent="#965c36"
+              tint="#f4e6d8"
               onPress={() => {
                 setScreen("sessions");
               }}
@@ -1653,8 +1675,8 @@ export default function App() {
               labelFontSize={20}
               pulse={bootPulse}
               palette={palette}
-              accent="#159a9c"
-              tint="#eefafa"
+              accent="#74543e"
+              tint="#f0e8df"
               onPress={() => setScreen("display")}
             />
             <Pressable
@@ -1672,15 +1694,15 @@ export default function App() {
             >
               <LinearGradient
                 pointerEvents="none"
-                colors={["rgba(92,120,200,0.18)", "rgba(92,120,200,0)"]}
+                colors={["rgba(138,96,67,0.2)", "rgba(138,96,67,0)"]}
                 style={styles.metricGlow}
               />
               <Animated.View
                 style={[
                   styles.metricIcon,
                   {
-                    backgroundColor: "#f0f4ff",
-                    borderColor: "rgba(92,120,200,0.38)",
+                    backgroundColor: "#f5ece4",
+                    borderColor: "rgba(138,96,67,0.42)",
                     transform: [
                       {
                         scale: bootPulse.interpolate({
@@ -1702,7 +1724,7 @@ export default function App() {
                 <Ionicons
                   name="calendar-outline"
                   size={32}
-                  color="#5c78c8"
+                  color="#8a6043"
                 />
               </Animated.View>
               <View style={styles.metricCopy}>
@@ -1722,15 +1744,15 @@ export default function App() {
                   icon: "bar-chart-outline",
                   hint: "Explore performance",
                   target: "reports" as const,
-                  accent: "#7d5bc6",
-                  tint: "#f4efff",
+                  accent: "#a26945",
+                  tint: "#f4ebe2",
                 },
                 {
                   label: "HR",
                   icon: "people-outline",
                   hint: "",
                   target: "hr" as const,
-                  accent: "#3b82c4",
+                  accent: "#895b40",
                   tint: "transparent",
                 },
                 {
@@ -1738,16 +1760,16 @@ export default function App() {
                   icon: "close-circle-outline",
                   hint: `${cancellations.length} awaiting review`,
                   target: "cancellations" as const,
-                  accent: "#dd675d",
-                  tint: "#fff0ef",
+                  accent: "#9b5544",
+                  tint: "#f8ece7",
                 },
                 {
                   label: "Finances",
                   icon: "cash-outline",
                   hint: "",
                   target: "finances" as const,
-                  accent: "#2d9d72",
-                  tint: "#edf9f2",
+                  accent: "#76543a",
+                  tint: "#f1ebe3",
                 },
               ].map((item) => (
                 <Pressable
@@ -3391,6 +3413,82 @@ const styles = StyleSheet.create({
   statusTitle: { fontSize: 15, fontWeight: "900" },
   statusMeta: { fontSize: 12, marginTop: 5 },
   statusDot: { width: 12, height: 12, borderRadius: 6 },
+  coffeeHero: {
+    minHeight: 190,
+    marginTop: 18,
+    borderRadius: 28,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(255,244,230,0.72)",
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 18,
+    shadowColor: "#50301f",
+    shadowOpacity: 0.24,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 7,
+  },
+  coffeeHeroImage: {
+    width: 132,
+    height: 152,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "rgba(248,230,210,0.4)",
+    backgroundColor: "rgba(35,20,15,0.36)",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  coffeeHeroImageHalo: {
+    position: "absolute",
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    backgroundColor: "rgba(229,187,143,0.12)",
+  },
+  coffeeHeroPlaceholder: {
+    color: "#ead3ba",
+    fontSize: 9,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    marginTop: 10,
+  },
+  coffeeHeroCopy: { flex: 1, paddingLeft: 16, paddingRight: 2 },
+  coffeeHeroEyebrow: {
+    color: "#e4bd98",
+    fontSize: 9,
+    fontWeight: "900",
+    letterSpacing: 1.7,
+  },
+  coffeeHeroTitle: {
+    color: "#fff8f0",
+    fontSize: 21,
+    lineHeight: 25,
+    fontWeight: "800",
+    marginTop: 8,
+  },
+  coffeeHeroCaption: { color: "#e0c8b2", fontSize: 11, marginTop: 9 },
+  coffeeHeroBeanOne: {
+    position: "absolute",
+    width: 56,
+    height: 90,
+    borderRadius: 50,
+    right: -31,
+    top: -31,
+    backgroundColor: "rgba(205,151,105,0.12)",
+    transform: [{ rotate: "32deg" }],
+  },
+  coffeeHeroBeanTwo: {
+    position: "absolute",
+    width: 34,
+    height: 58,
+    borderRadius: 40,
+    right: 11,
+    bottom: -36,
+    backgroundColor: "rgba(229,187,143,0.12)",
+    transform: [{ rotate: "-28deg" }],
+  },
   card: {
     backgroundColor: "#211b10",
     borderColor: "#5b4515",
