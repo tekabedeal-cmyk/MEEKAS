@@ -1539,7 +1539,7 @@ export default function App() {
               <View style={styles.displayLiveDot} />
             </View>
             <View style={styles.displayBody}>
-              <View style={[styles.displayStations, { backgroundColor: themeMode === "light" ? "#fff3d8" : "#211b10", borderRightColor: `${pageAccent}55` }]}>
+              <View style={[styles.displayStations, { backgroundColor: themeMode === "light" ? "#eee3d8" : "#211b10", borderRightColor: `${pageAccent}55` }]}>
                 {([
                   ["kitchen", "Kitchen", "restaurant-outline"],
                   ["juice", "Juice", "cafe-outline"],
@@ -1557,7 +1557,7 @@ export default function App() {
                   </Pressable>
                 ))}
               </View>
-              <View style={[styles.displayContent, { backgroundColor: themeMode === "light" ? "#fffaf0" : "#151b1b" }]}>
+              <View style={[styles.displayContent, { backgroundColor: themeMode === "light" ? "#f7f1e9" : "#211b1b" }]}>
                 {displayCategory !== "kitchen" ? (
                   <View style={styles.displayComingSoon}>
                     <Ionicons name="time-outline" size={32} color={palette.gold} />
@@ -1579,7 +1579,14 @@ export default function App() {
                         const sentAt = order.sent_at || order.kitchen_sent_at || order.created_at;
                         const orderStatus = String(order.status || "queued").toLowerCase();
                         return (
-                          <View key={String(order.id)} style={[styles.displayTicket, { backgroundColor: themeMode === "light" ? "#fffdf8" : "rgba(24,28,26,0.94)", borderColor: palette.border, borderLeftColor: orderStatus === "ready" ? "#18b981" : orderStatus === "preparing" ? palette.gold : orderStatus === "completed" ? "#64748b" : "#f59e0b" }]}> 
+                          <View
+                            key={String(order.id)}
+                            style={[styles.displayTicket, {
+                              backgroundColor: themeMode === "light" ? "#fffaf4" : "rgba(35,25,20,0.96)",
+                              borderColor: palette.border,
+                              borderLeftColor: orderStatus === "ready" ? "#18b981" : orderStatus === "preparing" ? palette.gold : orderStatus === "completed" ? "#64748b" : "#f59e0b",
+                            }]}
+                          >
                             <Text style={[styles.displayTicketTitle, { color: palette.text }]}>{order.table_name || order.table_number || "Walk-in"}</Text>
                             <Text style={[styles.displayTicketStatus, { color: palette.gold }]}>{orderStatus === "queued" ? "New" : order.status || "Preparing"}</Text>
                             <Text style={[styles.displayTicketTiming, { color: palette.muted }]}>Sent {formatKitchenSentTime(sentAt)} · {formatKitchenElapsed(sentAt, displayClock)}</Text>
@@ -2393,7 +2400,7 @@ export default function App() {
         {screen === "salesDetails" && (
           <View style={[styles.card, styles.reportCard, themedCard, styles.financePageCard, styles.salesDetailsRowsContainer]}>
             <View style={styles.salesDatePickerRow}>
-              <Ionicons name="calendar-outline" size={25} color="#c99510" />
+              <Ionicons name="calendar-outline" size={25} color={pageAccent} />
               <Pressable style={styles.salesDatePickerCopy} onPress={() => setDatePicker("from")}>
                 <Text style={[styles.salesDatePickerLabel, { color: palette.muted }]}>Start date</Text>
                 <Text style={[styles.salesDatePickerValue, { color: palette.text }]}>{formatSessionDate(`${dateKey(salesFrom)}T12:00:00`)}</Text>
@@ -2402,19 +2409,19 @@ export default function App() {
                 <Text style={[styles.salesDatePickerLabel, { color: palette.muted }]}>End date</Text>
                 <Text style={[styles.salesDatePickerValue, { color: palette.text }]}>{formatSessionDate(`${dateKey(salesTo)}T12:00:00`)}</Text>
               </Pressable>
-              <Pressable style={[styles.salesPickDatesButton, { backgroundColor: "#c99510" }]} onPress={() => void loadSelectedSalesDetails()}>
+              <Pressable style={[styles.salesPickDatesButton, { backgroundColor: pageAccent }]} onPress={() => void loadSelectedSalesDetails()}>
                 <Text style={styles.salesPickDatesText}>PICK</Text>
               </Pressable>
             </View>
             <View style={styles.dailySalesRows}>
       {lastSevenSalesRows.map((day) => (
-                <Pressable key={day.dayKey} style={[styles.sessionReportRow, { borderBottomColor: "rgba(201,149,16,0.30)", borderLeftColor: "#c99510", backgroundColor: "#fff8e8" }]} onPress={() => setSelectedSalesDay(day.dayKey)}>
+                <Pressable key={day.dayKey} style={[styles.sessionReportRow, { borderBottomColor: `${pageAccent}45`, borderLeftColor: pageAccent, backgroundColor: "#f7eee5" }]} onPress={() => setSelectedSalesDay(day.dayKey)}>
                   <View style={styles.sessionReportCopy}>
                     <Text style={[styles.orderName, { color: palette.text }]}>Daily sales</Text>
                     <Text style={[styles.orderMeta, { color: palette.muted }]}>{formatCurrency(day.revenue)} total sales</Text>
                   </View>
                   <Text style={[styles.sessionReportDate, { color: palette.muted }]}>{formatSessionDate(`${day.dayKey}T12:00:00`)}</Text>
-                  <Ionicons name="download-outline" size={22} color="#c99510" accessibilityLabel={`Download PDF for ${day.dayKey}`} />
+                  <Ionicons name="download-outline" size={22} color={pageAccent} accessibilityLabel={`Download PDF for ${day.dayKey}`} />
                 </Pressable>
               ))}
             </View>
@@ -2433,7 +2440,7 @@ export default function App() {
                 const report = posSessionReports[String(item.id)] || (String(item.id) === String(session?.id) ? sessionReport : null);
                 const fallbackName = `MEEKAS POS ${String(Math.max(1, sessions.length - index)).padStart(4, "0")}`;
                 return (
-                  <Pressable key={String(item.id)} style={[styles.sessionReportRow, { borderBottomColor: "rgba(201,149,16,0.30)", borderLeftColor: "#c99510", backgroundColor: "#fff8e8" }]} onPress={() => setSelectedPosSession(item)}>
+                  <Pressable key={String(item.id)} style={[styles.sessionReportRow, { borderBottomColor: `${pageAccent}45`, borderLeftColor: pageAccent, backgroundColor: "#f7eee5" }]} onPress={() => setSelectedPosSession(item)}>
                     <View style={styles.sessionReportCopy}>
                       <Text style={[styles.orderName, { color: palette.text }]}>{item.display_name || fallbackName}</Text>
                       <Text style={[styles.orderMeta, { color: palette.muted }]}>{formatCurrency(report?.summary?.revenue)} total sales</Text>
@@ -3544,6 +3551,9 @@ const styles = StyleSheet.create({
     marginBottom: 2,
     flexDirection: "row",
     alignItems: "center",
+    borderRadius: 22,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
   },
   reportBack: { paddingVertical: 4, marginBottom: 2 },
   pageTitle: { fontSize: 25, fontWeight: "900", marginLeft: 8 },
@@ -3572,7 +3582,7 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 12,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 22,
     paddingHorizontal: 12,
     paddingVertical: 10,
     flexDirection: "row",
@@ -3582,8 +3592,8 @@ const styles = StyleSheet.create({
   ordersList: { maxHeight: 560 },
   bankList: { maxHeight: 560, marginTop: 14 },
   bankPageHeading: { flexDirection: "row", alignItems: "center", marginTop: 8, marginBottom: 8, paddingHorizontal: 2 },
-  bankCashSection: { marginTop: 8, padding: 16, borderRadius: 20, shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
-  bankTransfersSection: { marginTop: 10, padding: 16, borderRadius: 20, overflow: "hidden", shadowOpacity: 0.1, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  bankCashSection: { marginTop: 8, padding: 16, borderRadius: 24, shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  bankTransfersSection: { marginTop: 10, padding: 16, borderRadius: 24, overflow: "hidden", shadowOpacity: 0.1, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
   bankTransferTotalsViewport: { marginTop: 12, marginBottom: 10, overflow: "hidden" },
   bankTransferTotalsTrack: { flexDirection: "row", alignItems: "center" },
   bankTransferTotalsTextRow: { flexDirection: "row", gap: 18, paddingHorizontal: 2, paddingVertical: 2, alignItems: "center" },
@@ -3625,7 +3635,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     paddingVertical: 15,
   },
-  bankRowSurface: { borderLeftWidth: 3, borderRadius: 12, paddingHorizontal: 10, marginBottom: 8, borderBottomWidth: 1 },
+  bankRowSurface: { borderLeftWidth: 3, borderRadius: 17, paddingHorizontal: 12, marginBottom: 9, borderBottomWidth: 1 },
   bankPaymentGroup: { marginBottom: 10 },
   bankGroupTitle: { fontSize: 14, fontWeight: "900", letterSpacing: 0.3, paddingVertical: 7, paddingHorizontal: 4 },
   bankRowCopy: { flex: 1, minWidth: 0 },
@@ -3644,7 +3654,7 @@ const styles = StyleSheet.create({
   displayTopBar: { height: "10%", minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: "rgba(216,169,40,0.32)", paddingHorizontal: 8 },
   displayBody: { flex: 1, flexDirection: "row", minHeight: 360, paddingTop: 8 },
   displayStations: { width: "20%", paddingVertical: 8, paddingHorizontal: 6, borderRightWidth: 1, borderRightColor: "rgba(216,169,40,0.24)", gap: 8 },
-  displayStation: { minHeight: 60, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 9, alignItems: "center", justifyContent: "center", gap: 5 },
+  displayStation: { minHeight: 60, borderRadius: 18, paddingHorizontal: 8, paddingVertical: 9, alignItems: "center", justifyContent: "center", gap: 5 },
   displayStationActive: { backgroundColor: "rgba(216,169,40,0.16)", borderWidth: 1, borderColor: "rgba(216,169,40,0.7)", shadowColor: "#d8a928", shadowOpacity: 0.2, shadowRadius: 8, elevation: 2 },
   displayStationText: { fontSize: 10, fontWeight: "900", textAlign: "center" },
   displayContent: { flex: 1, minWidth: 0, paddingLeft: 10 },
@@ -3659,7 +3669,7 @@ const styles = StyleSheet.create({
   displayLiveDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: "#18b981", marginRight: 8 },
   displayOrders: { paddingVertical: 12, paddingHorizontal: 4, width: "100%", flexGrow: 1 },
   displayGrid: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", rowGap: 10 },
-  displayTicket: { width: "19%", borderWidth: 1, borderLeftWidth: 4, borderRadius: 12, padding: 10, backgroundColor: "rgba(24,28,26,0.94)", shadowColor: "#000", shadowOpacity: 0.22, shadowRadius: 8, elevation: 2 },
+  displayTicket: { width: "19%", borderWidth: 1, borderLeftWidth: 4, borderRadius: 18, padding: 12, backgroundColor: "rgba(35,25,20,0.96)", shadowColor: "#000", shadowOpacity: 0.22, shadowRadius: 8, elevation: 2 },
   displayTicketTitle: { fontSize: 15, fontWeight: "900", letterSpacing: 0.4 },
   displayTicketStatus: { fontSize: 9, fontWeight: "900", textTransform: "uppercase", marginTop: 4, marginBottom: 10, letterSpacing: 0.5 },
   displayTicketTiming: { fontSize: 9, fontWeight: "800", marginTop: -5, marginBottom: 9, letterSpacing: 0.2 },
@@ -3679,7 +3689,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
-  sortButtonActive: { backgroundColor: "#d8a928" },
+  sortButtonActive: { backgroundColor: "#965c36" },
   sortText: { color: "#c7bda7", fontSize: 12, fontWeight: "800" },
   sortTextActive: { color: "#17130b" },
   openLink: {
@@ -3706,7 +3716,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 2,
   },
-  tabActive: { backgroundColor: "#d8a928", borderColor: "#b88a25", shadowOpacity: 0.22, elevation: 4 },
+  tabActive: { backgroundColor: "#7c4328", borderColor: "#965c36", shadowOpacity: 0.22, elevation: 4 },
   foodBeveragesTab: { flex: 1.1, paddingHorizontal: 4 },
   inventoryTab: { flex: 1.15 },
   tabText: {
@@ -3716,7 +3726,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     textTransform: "capitalize",
   },
-  tabTextActive: { color: "#17130b" },
+  tabTextActive: { color: "#fff8f0" },
   foodBeveragesTabText: { fontSize: 10 },
   metrics: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 24 },
   quickGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 18 },
@@ -4298,7 +4308,7 @@ const styles = StyleSheet.create({
   sessionReportCopy: { flex: 1, minWidth: 0 },
   sessionReportDate: { fontSize: 11, fontWeight: "800", marginHorizontal: 12 },
   dailySalesRows: { marginTop: 10 },
-  salesDatePickerRow: { minHeight: 72, flexDirection: "row", alignItems: "center", borderRadius: 14, borderWidth: 1, borderColor: "rgba(201,149,16,0.35)", backgroundColor: "#fff8e8", paddingHorizontal: 16, marginTop: 12, marginBottom: 12 },
+  salesDatePickerRow: { minHeight: 72, flexDirection: "row", alignItems: "center", borderRadius: 22, borderWidth: 1, borderColor: "rgba(150,92,54,0.35)", backgroundColor: "#f7eee5", paddingHorizontal: 16, marginTop: 12, marginBottom: 12 },
   salesDatePickerCopy: { flex: 1, marginLeft: 9 },
   salesDatePickerLabel: { fontSize: 11, fontWeight: "800" },
   salesDatePickerValue: { fontSize: 13, fontWeight: "900", marginTop: 2 },
