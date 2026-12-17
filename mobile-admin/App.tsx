@@ -263,46 +263,43 @@ export default function App() {
           gold: "#d8a928",
         }
       : {
-          // The day theme uses the soft, food-inspired palette from the
-          // approved reference while keeping the existing component tree and
-          // spacing unchanged.
-          bg: "#fffaf0",
-          surface: "#fffdf8",
-          border: "#ead8ae",
-          text: "#21180b",
-          muted: "#766b59",
-          gold: "#c99510",
+          bg: "#f5eee5",
+          surface: "#fffaf4",
+          border: "#ddc9b5",
+          text: "#321f16",
+          muted: "#806858",
+          gold: "#965c36",
         };
   const pageAccentByScreen: Record<string, string> = {
-    home: "#c99510",
-    orders: "#ed8a36",
-    reports: "#7d5bc6",
-    waiters: "#7d5bc6",
-    sessions: "#3b82c4",
-    foodBeverages: "#d28a2e",
-    inventory: "#4d8a74",
-    hr: "#3b82c4",
-    cancellations: "#dd675d",
-    finances: "#2d9d72",
-    salesDetails: "#5c78c8",
-    display: "#159a9c",
-    messages: "#d28a2e",
+    home: "#7c4328",
+    orders: "#8f5331",
+    reports: "#a26945",
+    waiters: "#a26945",
+    sessions: "#76472f",
+    foodBeverages: "#aa7144",
+    inventory: "#74543e",
+    hr: "#895b40",
+    cancellations: "#9b5544",
+    finances: "#76543a",
+    salesDetails: "#8a6043",
+    display: "#6e4935",
+    messages: "#a66b40",
   };
   const pageAccent = pageAccentByScreen[screen] || palette.gold;
   const pageTintByScreen: Record<string, string> = {
-    home: "#fffaf0",
-    orders: "#fff4e8",
-    reports: "#f4efff",
-    waiters: "#f4efff",
-    sessions: "#eef7ff",
-    foodBeverages: "#fff6e5",
-    inventory: "#eef8f3",
-    hr: "#eef7ff",
-    cancellations: "#fff0ef",
-    finances: "#edf9f2",
-    salesDetails: "#f0f4ff",
-    display: "#edfafa",
-    messages: "#fff6e5",
+    home: "#f8f1e8",
+    orders: "#f7eee5",
+    reports: "#f4ebe2",
+    waiters: "#f4ebe2",
+    sessions: "#f3e9df",
+    foodBeverages: "#f8efe4",
+    inventory: "#f2ebe3",
+    hr: "#f4ece4",
+    cancellations: "#f8ece7",
+    finances: "#f1ebe3",
+    salesDetails: "#f5ece4",
+    display: "#eee6df",
+    messages: "#f8eee4",
   };
   const pageTint = pageTintByScreen[screen] || palette.surface;
   const themedCard = {
@@ -317,14 +314,14 @@ export default function App() {
   const themedCardTitle = { color: palette.text };
   const themedCardText = { color: palette.muted };
   const themedDepth = {
-    shadowColor: themeMode === "light" ? "#b86b32" : "#000000",
+    shadowColor: themeMode === "light" ? "#70452f" : "#000000",
     shadowOpacity: themeMode === "light" ? 0.15 : 0.25,
     shadowRadius: themeMode === "light" ? 12 : 8,
     shadowOffset: { width: 0, height: themeMode === "light" ? 5 : 3 },
     elevation: themeMode === "light" ? 3 : 2,
   };
   const themedInset = {
-    backgroundColor: themeMode === "light" ? "#fff7ef" : "#2b2110",
+    backgroundColor: themeMode === "light" ? "#f7eee5" : "#2b2110",
     borderColor: palette.border,
     borderWidth: 1,
     ...themedDepth,
