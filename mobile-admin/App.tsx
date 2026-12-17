@@ -245,46 +245,44 @@ export default function App() {
           gold: "#d8a928",
         }
       : {
-          // The day theme uses the soft, food-inspired palette from the
-          // approved reference while keeping the existing component tree and
-          // spacing unchanged.
-          bg: "#fffaf0",
-          surface: "#fffdf8",
-          border: "#ead8ae",
-          text: "#21180b",
-          muted: "#766b59",
-          gold: "#c99510",
+          // Coffee-house palette; visual tokens only.
+          bg: "#fbf6ee",
+          surface: "#fffdf9",
+          border: "#dbc8b0",
+          text: "#2a1a12",
+          muted: "#806b5b",
+          gold: "#9a622f",
         };
   const pageAccentByScreen: Record<string, string> = {
-    home: "#c99510",
-    orders: "#ed8a36",
-    reports: "#7d5bc6",
-    waiters: "#7d5bc6",
-    sessions: "#3b82c4",
-    foodBeverages: "#d28a2e",
-    inventory: "#4d8a74",
-    hr: "#3b82c4",
-    cancellations: "#dd675d",
-    finances: "#2d9d72",
-    salesDetails: "#5c78c8",
-    display: "#159a9c",
-    messages: "#d28a2e",
+    home: "#9a622f",
+    orders: "#7b4b2a",
+    reports: "#a97852",
+    waiters: "#a97852",
+    sessions: "#8d5b3c",
+    foodBeverages: "#b47a45",
+    inventory: "#6f513d",
+    hr: "#8b654b",
+    cancellations: "#a65f4f",
+    finances: "#6d7b5b",
+    salesDetails: "#8b6a4e",
+    display: "#876044",
+    messages: "#b47a45",
   };
   const pageAccent = pageAccentByScreen[screen] || palette.gold;
   const pageTintByScreen: Record<string, string> = {
-    home: "#fffaf0",
-    orders: "#fff4e8",
-    reports: "#f4efff",
-    waiters: "#f4efff",
-    sessions: "#eef7ff",
-    foodBeverages: "#fff6e5",
-    inventory: "#eef8f3",
-    hr: "#eef7ff",
-    cancellations: "#fff0ef",
-    finances: "#edf9f2",
-    salesDetails: "#f0f4ff",
-    display: "#edfafa",
-    messages: "#fff6e5",
+    home: "#fbf6ee",
+    orders: "#f8eee4",
+    reports: "#f5eee8",
+    waiters: "#f5eee8",
+    sessions: "#f3ece5",
+    foodBeverages: "#fbf0e0",
+    inventory: "#f1eee8",
+    hr: "#f2ede8",
+    cancellations: "#faece8",
+    finances: "#eef2e8",
+    salesDetails: "#f4eee8",
+    display: "#f3eee8",
+    messages: "#fbf0e0",
   };
   const pageTint = pageTintByScreen[screen] || palette.surface;
   const themedCard = {
@@ -299,14 +297,14 @@ export default function App() {
   const themedCardTitle = { color: palette.text };
   const themedCardText = { color: palette.muted };
   const themedDepth = {
-    shadowColor: themeMode === "light" ? "#b86b32" : "#000000",
+    shadowColor: themeMode === "light" ? "#8d5b3c" : "#000000",
     shadowOpacity: themeMode === "light" ? 0.15 : 0.25,
     shadowRadius: themeMode === "light" ? 12 : 8,
     shadowOffset: { width: 0, height: themeMode === "light" ? 5 : 3 },
     elevation: themeMode === "light" ? 3 : 2,
   };
   const themedInset = {
-    backgroundColor: themeMode === "light" ? "#fff7ef" : "#2b2110",
+    backgroundColor: themeMode === "light" ? "#f8eee4" : "#2b2110",
     borderColor: palette.border,
     borderWidth: 1,
     ...themedDepth,
@@ -1617,8 +1615,8 @@ export default function App() {
               value={formatCurrency(liveSummary.revenue)}
               pulse={bootPulse}
               palette={palette}
-              accent="#c99510"
-              tint="#fff8e8"
+              accent="#9a622f"
+              tint="#fbf1e5"
               onPress={() => {
                 setScreen("sessions");
               }}
@@ -1638,8 +1636,8 @@ export default function App() {
               labelFontSize={20}
               pulse={bootPulse}
               palette={palette}
-              accent="#159a9c"
-              tint="#eefafa"
+              accent="#876044"
+              tint="#f3eee8"
               onPress={() => setScreen("display")}
             />
             <Pressable
@@ -1657,15 +1655,15 @@ export default function App() {
             >
               <LinearGradient
                 pointerEvents="none"
-                colors={["rgba(92,120,200,0.18)", "rgba(92,120,200,0)"]}
+                colors={["rgba(139,106,78,0.18)", "rgba(139,106,78,0)"]}
                 style={styles.metricGlow}
               />
               <Animated.View
                 style={[
                   styles.metricIcon,
                   {
-                    backgroundColor: "#f0f4ff",
-                    borderColor: "rgba(92,120,200,0.38)",
+                    backgroundColor: "#f4eee8",
+                    borderColor: "rgba(139,106,78,0.38)",
                     transform: [
                       {
                         scale: bootPulse.interpolate({
@@ -1687,7 +1685,7 @@ export default function App() {
                 <Ionicons
                   name="calendar-outline"
                   size={32}
-                  color="#5c78c8"
+                  color="#8b6a4e"
                 />
               </Animated.View>
               <View style={styles.metricCopy}>
@@ -1707,15 +1705,15 @@ export default function App() {
                   icon: "bar-chart-outline",
                   hint: "Explore performance",
                   target: "reports" as const,
-                  accent: "#7d5bc6",
-                  tint: "#f4efff",
+                  accent: "#a97852",
+                  tint: "#f5eee8",
                 },
                 {
                   label: "HR",
                   icon: "people-outline",
                   hint: "",
                   target: "hr" as const,
-                  accent: "#3b82c4",
+                  accent: "#8b654b",
                   tint: "transparent",
                 },
                 {
@@ -1723,16 +1721,16 @@ export default function App() {
                   icon: "close-circle-outline",
                   hint: `${cancellations.length} awaiting review`,
                   target: "cancellations" as const,
-                  accent: "#dd675d",
-                  tint: "#fff0ef",
+                  accent: "#a65f4f",
+                  tint: "#faece8",
                 },
                 {
                   label: "Finances",
                   icon: "cash-outline",
                   hint: "",
                   target: "finances" as const,
-                  accent: "#2d9d72",
-                  tint: "#edf9f2",
+                  accent: "#6d7b5b",
+                  tint: "#eef2e8",
                 },
               ].map((item) => (
                 <Pressable
