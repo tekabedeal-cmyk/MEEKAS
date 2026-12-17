@@ -1212,7 +1212,7 @@ export default function App() {
       <StatusBar style={(themeMode as string) === "dark" ? "light" : "dark"} />
       <View pointerEvents="none" style={styles.backgroundArt}>
         <LinearGradient
-          colors={["#fffaf0", "#fff4df", "#fffaf0"]}
+          colors={["#fbf6ee", "#f1e4d6", "#fbf6ee"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
@@ -1303,10 +1303,10 @@ export default function App() {
               style={[
                 styles.statusBanner,
                 {
-                  backgroundColor: session ? "#edf9f2" : "#fff4e8",
-                  borderColor: session ? "#2d9d72" : "#ed8a36",
+                  backgroundColor: session ? "#eef2e8" : "#f8eee4",
+                  borderColor: session ? "#6d7b5b" : pageAccent,
                   ...themedDepth,
-                  shadowColor: session ? "#2d9d72" : "#ed8a36",
+                  shadowColor: session ? "#6d7b5b" : pageAccent,
                 },
               ]}
             >
@@ -3419,7 +3419,7 @@ const styles = StyleSheet.create({
   themeIcon: { fontSize: 27, fontWeight: "800" },
   signOutButton: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: 20,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
@@ -3576,20 +3576,20 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   loader: { marginTop: 22 },
-  tabs: { width: "100%", height: 48, marginTop: 24, flexDirection: "row", gap: 7 },
+  tabs: { width: "100%", height: 50, marginTop: 20, flexDirection: "row", gap: 8 },
   tab: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(255,255,255,0.58)",
-    borderColor: "rgba(201,149,16,0.34)",
+    borderColor: "rgba(154,98,47,0.28)",
     borderWidth: 1,
-    borderRadius: 15,
+    borderRadius: 22,
     paddingHorizontal: 4,
     paddingVertical: 8,
-    shadowColor: "#b88a25",
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
+    shadowColor: "#8d5b3c",
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
     shadowOffset: { width: 0, height: 3 },
     elevation: 2,
   },
