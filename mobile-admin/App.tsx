@@ -1025,10 +1025,48 @@ export default function App() {
     }
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
     void loadKitchenDisplay();
-    const timer = setInterval(() => void loadKitchenDisplay(), 5000);
+    let active = true;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    const connectKitchenSocket = () => {
+      if (!active || !token) return;
+      const socketBase = API_BASE.replace(/^http/, "ws");
+      socket = new WebSocket(`${socketBase}/ws/kds/${TENANT_ID}?access_token=${encodeURIComponent(token)}`);
+      socket.onmessage = (event) => {
+        if (!active) return;
+        try {
+          const message = JSON.parse(String(event.data || "{}"));
+          const eventName = String(message.event || "");
+          const incoming = message.data;
+          if (!incoming || !incoming.id) return;
+          if (eventName === "ORDER_CANCELLED") {
+            setKitchenOrders((current) => current.filter((order: any) => String(order.id) !== String(incoming.id)));
+            return;
+          }
+          setKitchenOrders((current) => {
+            const index = current.findIndex((order: any) => String(order.id) === String(incoming.id));
+            if (index < 0) return [incoming, ...current];
+            const next = [...current];
+            next[index] = { ...next[index], ...incoming };
+            return next;
+          });
+        } catch {
+          // Ignore malformed socket messages; the fallback refresh remains authoritative.
+        }
+      };
+      socket.onclose = () => {
+        if (active) reconnectTimer = setTimeout(connectKitchenSocket, 5000);
+      };
+      socket.onerror = () => socket?.close();
+    };
+    connectKitchenSocket();
+    const fallbackTimer = setInterval(() => void loadKitchenDisplay(), 30000);
     const clockTimer = setInterval(() => setDisplayClock(Date.now()), 1000);
     return () => {
-      clearInterval(timer);
+      active = false;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      socket?.close();
+      clearInterval(fallbackTimer);
       clearInterval(clockTimer);
     };
   }, [screen, token]);
