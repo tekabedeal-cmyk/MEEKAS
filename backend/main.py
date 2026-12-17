@@ -3555,9 +3555,18 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
 def build_payment_transaction_report(tenant_id: str, session_id: str = "") -> list[dict]:
     orders = list_stored_orders(tenant_id)
     order_map = {order["id"]: order for order in orders if not session_id or order.get("session_id") == session_id}
+    payments_by_order: dict[int, list[dict]] = {}
+    with get_db_connection() as connection:
+        payment_rows = connection.execute(
+            "SELECT * FROM order_payments WHERE tenant_id = ? ORDER BY created_at ASC, id ASC",
+            (tenant_id,),
+        ).fetchall()
+    for payment_row in payment_rows:
+        payment = row_to_payment(payment_row)
+        payments_by_order.setdefault(int(payment["order_id"]), []).append(payment)
     transactions = []
     for order_id, order in order_map.items():
-        for payment in list_order_payments(tenant_id, order_id):
+        for payment in payments_by_order.get(int(order_id), []):
             payment_metadata = payment.get("metadata") or {}
             payment_event_id = str(payment_metadata.get("payment_event_id") or "")
             # Older linked-ticket allocations used a shared reference with a
