@@ -39,6 +39,24 @@ const API_BASE = (
   process.env.EXPO_PUBLIC_API_BASE || "http://77.216.217.129"
 ).replace(/\/$/, "");
 const TENANT_ID = process.env.EXPO_PUBLIC_TENANT_ID || "tenant_001";
+const adminTokenGet = async (key: string) =>
+  Platform.OS === "web"
+    ? (typeof window !== "undefined" ? window.localStorage.getItem(key) : null)
+    : SecureStore.getItemAsync(key);
+const adminTokenSet = async (key: string, value: string) => {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined") window.localStorage.setItem(key, value);
+    return;
+  }
+  await SecureStore.setItemAsync(key, value);
+};
+const adminTokenDelete = async (key: string) => {
+  if (Platform.OS === "web") {
+    if (typeof window !== "undefined") window.localStorage.removeItem(key);
+    return;
+  }
+  await SecureStore.deleteItemAsync(key);
+};
 const bankIconAssets: Record<string, any> = {
   CBE: require("./assets/cbe.png"),
   Telebirr: require("./assets/telebirr.png"),
@@ -583,7 +601,7 @@ export default function App() {
         throw new Error(payload.detail || "PIN sign-in failed.");
       setToken(payload.access_token || null);
       if (payload.access_token)
-        await SecureStore.setItemAsync(
+        await adminTokenSet(
           "meekas-admin-access-token",
           payload.access_token,
         );
@@ -643,7 +661,7 @@ export default function App() {
       const message =
         err instanceof Error ? err.message : "Dashboard could not be loaded.";
       if (/invalid|expired|authorization|token/i.test(message)) {
-        await SecureStore.deleteItemAsync("meekas-admin-access-token");
+        await adminTokenDelete("meekas-admin-access-token");
         setToken(null);
         setSession(null);
         setSessionReport(null);
@@ -1020,10 +1038,10 @@ export default function App() {
 
   useEffect(() => {
     if (screen !== "display") {
-      void ScreenOrientation.unlockAsync();
+      if (Platform.OS !== "web") void ScreenOrientation.unlockAsync();
       return;
     }
-    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
+    if (Platform.OS !== "web") void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE);
     void loadKitchenDisplay();
     let active = true;
     let socket: WebSocket | null = null;
@@ -1076,7 +1094,7 @@ export default function App() {
       setTimeout(resolve, 5000),
     );
     void Promise.all([
-      SecureStore.getItemAsync("meekas-admin-access-token"),
+      adminTokenGet("meekas-admin-access-token"),
       minimumSplash,
     ])
       .then(([savedToken]) => {
@@ -1277,7 +1295,7 @@ export default function App() {
               ]}
               accessibilityLabel="Sign out"
               onPress={() => {
-                void SecureStore.deleteItemAsync("meekas-admin-access-token");
+                void adminTokenDelete("meekas-admin-access-token");
                 setToken(null);
                 setReport(null);
               }}
