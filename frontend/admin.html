@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="manifest" href="admin-manifest.json">
-    <link rel="icon" href="assets/logo_icon.png">
+    <link rel="icon" href="assets/meeka%20icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <link rel="stylesheet" href="assets/gezhi-theme.css">
@@ -19,7 +19,7 @@
 <body class="min-h-screen bg-[#f8f5ed] text-[#21180b]">
     <div class="mx-auto flex min-h-screen max-w-7xl flex-col lg:flex-row">
         <aside class="border-b border-[#ead8ae] bg-[#21180b] p-5 text-white lg:min-h-screen lg:w-72 lg:border-b-0 lg:border-r">
-            <div class="flex items-center gap-3"><img src="assets/logo_icon.png" class="h-12 w-12 rounded-xl object-cover ring-1 ring-[#e4bd37]/50" alt="MEEKAS"><div><p class="text-xs font-black uppercase tracking-[.22em] text-[#f5d77a]">MEEKAS</p><h1 class="text-xl font-black">Admin Hub</h1></div></div>
+            <div class="flex items-center gap-3"><img src="assets/meeka%20icon.png" class="h-12 w-12 rounded-xl object-contain ring-1 ring-[#e4bd37]/50" alt="MEEKAS"><div><p class="text-xs font-black uppercase tracking-[.22em] text-[#f5d77a]">MEEKAS</p><h1 class="text-xl font-black">Admin Hub</h1></div></div>
             <nav class="mt-8 grid grid-cols-2 gap-2 lg:block lg:space-y-2">
                 <a class="flex items-center gap-2 rounded-xl bg-[#e4bd37] px-3 py-3 text-sm font-black text-[#21180b]" href="admin.html"><i data-lucide="layout-dashboard" class="h-4 w-4"></i>Overview</a>
                 <a class="flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-bold text-white/75 hover:bg-white/10" href="dashboard.html"><i data-lucide="bar-chart-3" class="h-4 w-4"></i>Reports</a>
@@ -49,6 +49,8 @@
         function renderAdminNotifications(notifications) { const list = document.getElementById('admin-notification-list'); if (!list) return; list.innerHTML = notifications.length ? notifications.slice(0, 12).map(item => `<article class="flex gap-3 p-4"><span class="mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${item.severity === 'critical' || item.severity === 'error' ? 'bg-red-600' : 'bg-[#c99510]'}"></span><div class="min-w-0"><p class="text-sm font-black text-[#21180b]">${escapeHtml(item.title || 'System notification')}</p><p class="mt-1 text-xs font-semibold text-[#766b59]">${escapeHtml(item.message || '')}</p><p class="mt-1 text-[10px] font-bold uppercase tracking-wide text-[#9a6b06]">${transactionDate(item.created_at)}</p></div></article>`).join('') : '<div class="p-8 text-center text-sm font-semibold text-[#766b59]">No notifications yet.</div>'; }
         const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
         const transactionDate = value => value ? new Date(value).toLocaleString() : '—';
+        const canonicalAdminMethod = value => { const method = String(value || ''); return method.toLowerCase() === 'visa' ? 'Card' : method.toLowerCase() === 'mastercard' ? 'Yagout' : method; };
+        document.querySelectorAll('#transaction-filters .transaction-filter').forEach(button => { const method = canonicalAdminMethod(button.dataset.method); if (method !== button.dataset.method) { button.dataset.method = method; button.textContent = method; } });
         function renderAdminTransactions() {
             const list = document.getElementById('admin-transaction-list'); if (!list) return;
             const filtered = activeTransactionMethod === 'all' ? adminTransactions : adminTransactions.filter(item => String(item.method || '').toLowerCase() === activeTransactionMethod.toLowerCase());

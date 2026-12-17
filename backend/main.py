@@ -319,11 +319,17 @@ class OrderStatusUpdate(BaseModel):
 class OrderPaymentCreate(BaseModel):
     method: str
     amount: float = Field(gt=0)
+    received_amount: float | None = Field(default=None, gt=0)
+    tip_amount: float = Field(default=0, ge=0)
     reference: str = ""
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class PaymentVerificationRequest(BaseModel):
+    note: str = ""
+
+
+class PaymentNotReceivedRequest(BaseModel):
     note: str = ""
 
 
@@ -535,6 +541,8 @@ class EmployeeCreate(BaseModel):
     manager_employee_id: str = ""
     employment_type: str = "Full-time"
     employment_status: str = "Active"
+    weekly_rest_days: list[str] = Field(default_factory=list)
+    shift_start_time: str = "09:00"
     joining_date: str = ""
     probation_end_date: str = ""
     termination_date: str = ""
@@ -583,6 +591,8 @@ class EmployeeUpdate(BaseModel):
     manager_employee_id: str | None = None
     employment_type: str | None = None
     employment_status: str | None = None
+    weekly_rest_days: list[str] | None = None
+    shift_start_time: str | None = None
     joining_date: str | None = None
     probation_end_date: str | None = None
     termination_date: str | None = None
@@ -820,7 +830,12 @@ DEFAULT_MODULE_SETTINGS = {
     "reports": {"enabled": True, "default_range": "Today", "include_archived_orders": False},
 }
 
-ALLOWED_PAYMENT_METHODS = ["Cash", "CBE", "CBE Birr", "Abyssinia Bank", "Other Bank", "Telebirr", "Visa", "Mastercard"]
+ALLOWED_PAYMENT_METHODS = ["Cash", "CBE", "CBE Birr", "Abyssinia Bank", "Other Bank", "Telebirr", "Card", "Yagout"]
+PAYMENT_METHOD_ALIASES = {"visa": "Card", "mastercard": "Yagout"}
+
+def canonical_payment_method_name(method: str) -> str:
+    value = str(method or "").strip()
+    return PAYMENT_METHOD_ALIASES.get(value.lower(), value)
 PRINT_ROUTED_CATEGORIES = {"juice", "juices", "hot drinks", "hot drink", "pastries", "pastry", "traditional coffee", "traditional coffees"}
 KITCHEN_STATIONS = ["Grill", "Bar", "Coffee", "Bakery", "Dessert", "Main Kitchen"]
 TABLE_STATUSES = {"available", "occupied", "reserved", "cleaning"}
@@ -1295,6 +1310,7 @@ def init_db():
             CREATE TABLE IF NOT EXISTS pos_sessions (
                 tenant_id TEXT NOT NULL,
                 id TEXT NOT NULL,
+                display_name TEXT NOT NULL DEFAULT '',
                 cashier_name TEXT NOT NULL,
                 business_date TEXT NOT NULL,
                 status TEXT NOT NULL,
@@ -1311,6 +1327,7 @@ def init_db():
             )
             """
         )
+        ensure_pos_session_columns(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS pos_cash_movements (
@@ -1540,6 +1557,8 @@ def init_db():
                 manager_employee_id TEXT NOT NULL DEFAULT '',
                 employment_type TEXT NOT NULL DEFAULT 'Full-time',
                 employment_status TEXT NOT NULL DEFAULT 'Active',
+                weekly_rest_days TEXT NOT NULL DEFAULT '[]',
+                shift_start_time TEXT NOT NULL DEFAULT '09:00',
                 joining_date TEXT NOT NULL DEFAULT '',
                 probation_end_date TEXT NOT NULL DEFAULT '',
                 termination_date TEXT NOT NULL DEFAULT '',
@@ -1569,6 +1588,7 @@ def init_db():
             )
             """
         )
+        ensure_employee_columns(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS employee_skills (
@@ -1634,6 +1654,8 @@ def init_db():
                 user_id TEXT NOT NULL,
                 attendance_date TEXT NOT NULL,
                 clock_in_at TEXT NOT NULL,
+                attendance_status TEXT NOT NULL DEFAULT 'Present',
+                late_minutes INTEGER NOT NULL DEFAULT 0,
                 source TEXT NOT NULL DEFAULT 'pin',
                 note TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
@@ -1645,6 +1667,7 @@ def init_db():
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_attendance_by_date ON attendance_records (tenant_id, attendance_date, clock_in_at)"
         )
+        ensure_attendance_columns(connection)
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS roles (
@@ -1955,6 +1978,59 @@ def ensure_reference_floor_table_layout(connection: sqlite3.Connection, tenant_i
             """,
             (tenant_id, "B 6", "B 6", '{"layout":{"shape":"square","width":6,"height":10,"x":82,"y":10}}', timestamp, timestamp),
         )
+
+
+def ensure_pos_session_columns(connection: sqlite3.Connection):
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(pos_sessions)").fetchall()}
+    if "display_name" not in columns:
+        connection.execute("ALTER TABLE pos_sessions ADD COLUMN display_name TEXT NOT NULL DEFAULT ''")
+    rows = connection.execute(
+        "SELECT tenant_id, id FROM pos_sessions ORDER BY tenant_id, opened_at, created_at, id"
+    ).fetchall()
+    counters: dict[str, int] = {}
+    for row in rows:
+        tenant_id = str(row["tenant_id"])
+        counters[tenant_id] = counters.get(tenant_id, 0) + 1
+        connection.execute(
+            "UPDATE pos_sessions SET display_name = ? WHERE tenant_id = ? AND id = ?",
+            (f"MEEKAS POS {counters[tenant_id]:04d}", tenant_id, row["id"]),
+        )
+
+
+def next_pos_session_display_name(connection: sqlite3.Connection, tenant_id: str) -> str:
+    rows = connection.execute(
+        "SELECT display_name FROM pos_sessions WHERE tenant_id = ?",
+        (tenant_id,),
+    ).fetchall()
+    highest = 0
+    for row in rows:
+        match = re.fullmatch(r"MEEKAS POS (\d+)", str(row["display_name"] or "").strip(), re.IGNORECASE)
+        if match:
+            highest = max(highest, int(match.group(1)))
+    return f"MEEKAS POS {highest + 1:04d}"
+
+
+def ensure_employee_columns(connection: sqlite3.Connection):
+    """Add schedule fields without changing existing employee records."""
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(employees)").fetchall()}
+    additions = {
+        "weekly_rest_days": "TEXT NOT NULL DEFAULT '[]'",
+        "shift_start_time": "TEXT NOT NULL DEFAULT '09:00'",
+    }
+    for name, definition in additions.items():
+        if name not in columns:
+            connection.execute(f"ALTER TABLE employees ADD COLUMN {name} {definition}")
+
+
+def ensure_attendance_columns(connection: sqlite3.Connection):
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(attendance_records)").fetchall()}
+    additions = {
+        "attendance_status": "TEXT NOT NULL DEFAULT 'Present'",
+        "late_minutes": "INTEGER NOT NULL DEFAULT 0",
+    }
+    for name, definition in additions.items():
+        if name not in columns:
+            connection.execute(f"ALTER TABLE attendance_records ADD COLUMN {name} {definition}")
 
 
 def ensure_user_pin_columns(connection: sqlite3.Connection):
@@ -2551,7 +2627,7 @@ def insert_employee_payload(connection: sqlite3.Connection, tenant_id: str, payl
         "marital_status", "work_email", "personal_email", "work_phone", "mobile_phone",
         "emergency_contact", "emergency_contact_relationship", "employee_number",
         "department_id", "position", "job_title", "manager_employee_id", "employment_type",
-        "employment_status", "joining_date", "probation_end_date", "termination_date",
+        "employment_status", "weekly_rest_days", "shift_start_time", "joining_date", "probation_end_date", "termination_date",
         "work_location", "company", "branch", "address", "city", "state", "country",
         "postal_code", "national_id", "passport_number", "tax_number", "bank_name",
         "account_number", "account_holder", "payment_method", "linked_user_account",
@@ -2583,6 +2659,8 @@ def insert_employee_payload(connection: sqlite3.Connection, tenant_id: str, payl
         payload.get("manager_employee_id", ""),
         payload.get("employment_type", "Full-time"),
         payload.get("employment_status", "Active"),
+        json.dumps(payload.get("weekly_rest_days", [])),
+        payload.get("shift_start_time", "09:00"),
         payload.get("joining_date", ""),
         payload.get("probation_end_date", ""),
         payload.get("termination_date", ""),
@@ -2807,6 +2885,7 @@ def row_to_notification(row: sqlite3.Row) -> dict:
 def row_to_pos_session(row: sqlite3.Row) -> dict:
     return {
         "id": row["id"],
+        "display_name": row["display_name"] if "display_name" in row.keys() else "",
         "cashier_name": row["cashier_name"],
         "business_date": row["business_date"],
         "status": row["status"],
@@ -2962,6 +3041,14 @@ def safe_json_list(value: str) -> list[str]:
         return []
 
 
+def safe_json_object(value: str) -> dict:
+    try:
+        loaded = json.loads(value or "{}")
+        return loaded if isinstance(loaded, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
 def row_to_department(row: sqlite3.Row) -> dict:
     return {
         "id": row["id"],
@@ -3011,6 +3098,8 @@ def row_to_employee(row: sqlite3.Row) -> dict:
         "manager_name": row["manager_name"] if "manager_name" in row.keys() and row["manager_name"] else "",
         "employment_type": row["employment_type"],
         "employment_status": row["employment_status"],
+        "weekly_rest_days": safe_json_list(row["weekly_rest_days"]),
+        "shift_start_time": row["shift_start_time"] or "09:00",
         "joining_date": row["joining_date"],
         "probation_end_date": row["probation_end_date"],
         "termination_date": row["termination_date"],
@@ -3259,12 +3348,13 @@ def build_draft_order_record(tenant_id: str, draft: DraftOrderUpsert, actor: dic
 def seed_default_restaurant_tables(connection: sqlite3.Connection, tenant_id: str):
     timestamp = datetime.now(timezone.utc).isoformat()
     rows = []
-    for prefix, zone, count in (("I", "Inside", 30), ("V", "Varanda", 10), ("T", "Takeaway", 20)):
+    for prefix, zone, count in (("I", "Inside", 30), ("V", "Varanda", 20), ("T", "Takeaway", 20)):
         for number in range(1, count + 1):
             table_id = f"{prefix}-{number}"
             if table_id == "I-4":
                 table_id = "R 4"
-            rows.append((tenant_id, table_id, table_id, zone, "available", 4, 0, None, 0, "{}", timestamp, timestamp))
+            table_name = f"V {number}" if prefix == "V" and number >= 11 else table_id
+            rows.append((tenant_id, table_id, table_name, zone, "available", 4, 0, None, 0, "{}", timestamp, timestamp))
     connection.executemany(
         """
         INSERT OR IGNORE INTO restaurant_tables (
@@ -3278,8 +3368,9 @@ def seed_default_restaurant_tables(connection: sqlite3.Connection, tenant_id: st
 
 
 def validate_payment_method(method: str) -> str:
+    normalized_method = canonical_payment_method_name(method)
     for allowed_method in ALLOWED_PAYMENT_METHODS:
-        if allowed_method.lower() == (method or "").strip().lower():
+        if allowed_method.lower() == normalized_method.lower():
             return allowed_method
     raise HTTPException(
         status_code=422,
@@ -3338,6 +3429,12 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
         if existing is not None:
             return row_to_payment(existing)
     adapter_result = PAYMENT_ADAPTERS[method].authorize(payment.amount, payment.reference, payment.metadata)
+    # Preserve the payment-event metadata supplied by the caller.  A single
+    # cashier payment can be allocated across several linked tickets; the
+    # event id lets reports present those allocations as one payment while
+    # retaining each ticket-level ledger row for audit.
+    payment_metadata = dict(adapter_result.get("metadata") or {})
+    payment_metadata.update(payment.metadata or {})
     timestamp = datetime.now(timezone.utc).isoformat()
     # A payment entered and validated directly in the POS by a cashier/admin
     # is already verified.  The separate cashier-verification workflow is only
@@ -3362,7 +3459,7 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
                 payment.amount,
                 payment.reference,
                 adapter_result["status"],
-                json.dumps(adapter_result["metadata"]),
+                json.dumps(payment_metadata),
                 timestamp,
                 str((processed_by or {}).get("id") or ""),
                 str((processed_by or {}).get("employee_id") or ""),
@@ -3452,8 +3549,20 @@ def build_payment_transaction_report(tenant_id: str, session_id: str = "") -> li
     transactions = []
     for order_id, order in order_map.items():
         for payment in list_order_payments(tenant_id, order_id):
+            payment_metadata = payment.get("metadata") or {}
+            payment_event_id = str(payment_metadata.get("payment_event_id") or "")
+            # Older linked-ticket allocations used a shared reference with a
+            # numeric suffix. Derive the event key for those rows as a
+            # backwards-compatible reporting fallback.
+            if not payment_event_id and re.match(r"^payment-.+-\d+$", str(payment.get("reference") or "")):
+                payment_event_id = re.sub(r"-\d+$", "", str(payment.get("reference") or ""))
             transactions.append({
                 **payment,
+                "display_method": canonical_payment_method_name(payment.get("method", "")),
+                "payment_event_id": payment_event_id or f"payment-row-{payment.get('id')}",
+                "received_amount": round(float(payment_metadata.get("received_amount", payment.get("amount", 0)) or 0), 2),
+                "tip_amount": round(float(payment_metadata.get("tip_amount", 0) or 0), 2),
+                "bank_reconciliation_status": str(payment_metadata.get("bank_reconciliation_status") or "pending"),
                 "order_ticket": order.get("session_ticket_number") or order_id,
                 "session_id": order.get("session_id", ""),
                 "table_number": order.get("table_number", ""),
@@ -3525,6 +3634,142 @@ def verify_order_payment(tenant_id: str, payment_id: int, verifier: dict, note: 
                 if table_id and table_id != "Walk-in":
                     set_restaurant_table_state(connection, tenant_id, table_id, "available", 0, None)
     return verified_payment
+
+
+def mark_order_payment_not_received(tenant_id: str, payment_id: int, actor: dict, note: str = "") -> dict:
+    """Record reconciliation failure without changing the sale or payment amount."""
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM order_payments WHERE tenant_id = ? AND id = ?",
+            (tenant_id, payment_id),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Payment transaction not found")
+        if row["verification_status"] == "verified":
+            raise HTTPException(status_code=409, detail="Verified payments cannot be marked not received")
+        order = get_stored_order(tenant_id, int(row["order_id"]))
+        if order is None:
+            raise HTTPException(status_code=404, detail="Payment order not found")
+        connection.execute(
+            """
+            UPDATE order_payments
+            SET verification_status = 'not_received', verified_by_user_id = ?,
+                verified_by_employee_id = ?, verified_by_role = ?, verified_at = ?,
+                verification_note = ?
+            WHERE tenant_id = ? AND id = ? AND verification_status != 'verified'
+            """,
+            (
+                str(actor.get("id") or ""), str(actor.get("employee_id") or ""),
+                ",".join(actor.get("roles") or []), timestamp, note,
+                tenant_id, payment_id,
+            ),
+        )
+        log_audit(
+            connection, tenant_id, str(actor.get("id") or ""), "Mark Payment Not Received",
+            "order_payments", str(payment_id),
+            {"verification_status": row["verification_status"]},
+            {"verification_status": "not_received", "verified_at": timestamp, "note": note},
+        )
+    transaction = {
+        **row_to_payment(row),
+        "verification_status": "not_received",
+        "verified_at": timestamp,
+        "verification_note": note,
+    }
+    create_notification_record(
+        tenant_id,
+        NotificationCreate(
+            module="payment_reconciliation",
+            title="Payment not received",
+            message=(
+                f"Ticket #{order.get('session_ticket_number') or order.get('id')} · "
+                f"{row['method']} · {float(row['amount'] or 0):,.2f} Br was marked not received."
+            ),
+            severity="warning",
+            metadata={
+                "payment_id": payment_id,
+                "order_id": int(row["order_id"]),
+                "session_id": order.get("session_id", ""),
+                "ticket": order.get("session_ticket_number") or order.get("id"),
+                "method": row["method"],
+                "amount": float(row["amount"] or 0),
+                "table_number": order.get("table_number", ""),
+                "reconciliation_status": "not_received",
+            },
+        ),
+    )
+    return transaction
+
+
+def set_bank_reconciliation_status(tenant_id: str, payment_id: int, actor: dict, status: str, note: str = "") -> dict:
+    """Reconcile a payment independently from POS payment validation."""
+    if status not in {"received", "not_received"}:
+        raise HTTPException(status_code=422, detail="Invalid bank reconciliation status")
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM order_payments WHERE tenant_id = ? AND id = ?",
+            (tenant_id, payment_id),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Payment transaction not found")
+        metadata = safe_json_object(row["metadata_json"])
+        previous = str(metadata.get("bank_reconciliation_status") or "pending")
+        if previous == status:
+            existing = row_to_payment(row)
+            existing["bank_reconciliation_status"] = previous
+            return existing
+        if previous == "received":
+            raise HTTPException(status_code=409, detail="Payment is already reconciled as received")
+        metadata.update({
+            "bank_reconciliation_status": status,
+            "bank_reconciled_at": timestamp,
+            "bank_reconciled_by": str(actor.get("id") or ""),
+            "bank_reconciliation_note": note,
+        })
+        connection.execute(
+            "UPDATE order_payments SET metadata_json = ? WHERE tenant_id = ? AND id = ?",
+            (json.dumps(metadata), tenant_id, payment_id),
+        )
+        log_audit(
+            connection, tenant_id, str(actor.get("id") or ""),
+            "Bank Reconciliation", "order_payments", str(payment_id),
+            {"bank_reconciliation_status": previous},
+            {"bank_reconciliation_status": status, "bank_reconciled_at": timestamp, "note": note},
+        )
+        updated = connection.execute(
+            "SELECT * FROM order_payments WHERE tenant_id = ? AND id = ?",
+            (tenant_id, payment_id),
+        ).fetchone()
+    if status == "not_received":
+        order = get_stored_order(tenant_id, int(row["order_id"]))
+        if order is not None:
+            create_notification_record(
+                tenant_id,
+                NotificationCreate(
+                    module="payment_reconciliation",
+                    title="Payment not received",
+                    message=(
+                        f"Ticket #{order.get('session_ticket_number') or order.get('id')} · "
+                        f"{row['method']} · {float(row['amount'] or 0):,.2f} Br was marked not received."
+                    ),
+                    severity="warning",
+                    metadata={
+                        "payment_id": payment_id,
+                        "order_id": int(row["order_id"]),
+                        "session_id": order.get("session_id", ""),
+                        "ticket": order.get("session_ticket_number") or order.get("id"),
+                        "method": row["method"],
+                        "amount": float(row["amount"] or 0),
+                        "table_number": order.get("table_number", ""),
+                        "reconciliation_status": "not_received",
+                    },
+                ),
+            )
+    result = row_to_payment(updated)
+    result["bank_reconciliation_status"] = status
+    return result
 
 
 def create_notification_record(tenant_id: str, notification: NotificationCreate) -> dict:
@@ -4119,18 +4364,21 @@ def open_pos_session(tenant_id: str, payload: PosSessionOpen, actor_id: str = ""
         "updated_at": now.isoformat(),
     }
     with get_db_connection() as connection:
+        display_name = next_pos_session_display_name(connection, tenant_id)
+        record["display_name"] = display_name
         connection.execute(
             """
             INSERT INTO pos_sessions (
-                tenant_id, id, cashier_name, business_date, status, opening_balance,
+                tenant_id, id, display_name, cashier_name, business_date, status, opening_balance,
                 expected_cash, counted_cash, discrepancy, opened_at, closed_at, note,
                 created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 tenant_id,
                 record["id"],
+                display_name,
                 record["cashier_name"],
                 record["business_date"],
                 record["status"],
@@ -4360,7 +4608,12 @@ def set_stored_order_status(tenant_id: str, order_id: int, status: OrderStatus) 
     if order_record is None:
         return None
 
-    if status == OrderStatus.preparing:
+    if status == OrderStatus.queued:
+        order_record["items"] = [
+            {**item, "status": ItemStatus.queued.value}
+            for item in order_record["items"]
+        ]
+    elif status == OrderStatus.preparing:
         order_record["items"] = [
             {**item, "status": ItemStatus.preparing.value}
             for item in order_record["items"]
@@ -4389,6 +4642,24 @@ def set_stored_order_status(tenant_id: str, order_id: int, status: OrderStatus) 
             return None
 
     return get_stored_order(tenant_id, order_id)
+
+
+def validate_kds_status_transition(order_record: dict, next_status: OrderStatus):
+    """Keep KDS progression bounded even when a stale client calls the API."""
+    current_status = str(order_record.get("status") or OrderStatus.queued.value)
+    requested_status = next_status.value
+    allowed_transitions = {
+        OrderStatus.queued.value: {OrderStatus.queued.value, OrderStatus.preparing.value},
+        # The UI exposes the existing back-step controls for correction.
+        OrderStatus.preparing.value: {OrderStatus.preparing.value, OrderStatus.queued.value, OrderStatus.ready.value},
+        OrderStatus.ready.value: {OrderStatus.ready.value, OrderStatus.preparing.value, OrderStatus.completed.value},
+        OrderStatus.completed.value: {OrderStatus.completed.value, OrderStatus.ready.value},
+    }
+    if requested_status not in allowed_transitions.get(current_status, {current_status}):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Invalid kitchen status transition: {current_status} -> {requested_status}",
+        )
 
 
 def set_stored_order_item_status(
@@ -5882,25 +6153,54 @@ def attendance_now() -> datetime:
     return datetime.now(BUSINESS_TIMEZONE)
 
 
+ATTENDANCE_EXEMPT_EMPLOYEE_IDS = {"cafe-emp-023", "cafe-emp-024"}
+
+
+def attendance_is_exempt(employee_id: str | None) -> bool:
+    return str(employee_id or "") in ATTENDANCE_EXEMPT_EMPLOYEE_IDS
+
+
+def employee_schedule_status(employee: dict, local_time: datetime) -> tuple[str, int]:
+    """Return attendance status and minutes late using the employee schedule."""
+    rest_days = {str(day).strip().lower() for day in (employee.get("weekly_rest_days") or [])}
+    weekday_name = local_time.strftime("%A").lower()
+    if weekday_name in rest_days:
+        return "Day off", 0
+    start_value = str(employee.get("shift_start_time") or "09:00").strip()
+    try:
+        start_time = datetime.strptime(start_value, "%H:%M").time()
+    except ValueError:
+        start_time = datetime.strptime("09:00", "%H:%M").time()
+    scheduled = local_time.replace(hour=start_time.hour, minute=start_time.minute, second=0, microsecond=0)
+    late_minutes = max(0, int((local_time - scheduled).total_seconds() // 60))
+    return ("Late" if late_minutes >= 15 else "Present"), late_minutes
+
+
 def record_pin_attendance(tenant_id: str, user: dict) -> dict | None:
     """Clock an employee in once per Addis Ababa business day after a valid PIN login."""
     employee_id = str(user.get("employee_id") or "")
-    if not employee_id:
+    if not employee_id or attendance_is_exempt(employee_id):
         return None
     now = attendance_now()
     attendance_date = now.date().isoformat()
     timestamp = now.isoformat()
     with get_db_connection() as connection:
+        employee_row = connection.execute(
+            "SELECT * FROM employees WHERE tenant_id = ? AND id = ?",
+            (tenant_id, employee_id),
+        ).fetchone()
+        employee = row_to_employee(employee_row) if employee_row else {"shift_start_time": "09:00", "weekly_rest_days": []}
+        attendance_status, late_minutes = employee_schedule_status(employee, now)
         connection.execute(
             """
             INSERT INTO attendance_records (
                 tenant_id, employee_id, user_id, attendance_date, clock_in_at,
-                source, note, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'pin', '', ?, ?)
+                attendance_status, late_minutes, source, note, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pin', '', ?, ?)
             ON CONFLICT(tenant_id, employee_id, attendance_date) DO UPDATE SET
                 updated_at = excluded.updated_at
             """,
-            (tenant_id, employee_id, user["id"], attendance_date, timestamp, timestamp, timestamp),
+            (tenant_id, employee_id, user["id"], attendance_date, timestamp, attendance_status, late_minutes, timestamp, timestamp),
         )
         row = connection.execute(
             "SELECT * FROM attendance_records WHERE tenant_id = ? AND employee_id = ? AND attendance_date = ?",
@@ -5910,7 +6210,7 @@ def record_pin_attendance(tenant_id: str, user: dict) -> dict | None:
 
 
 def has_active_attendance(tenant_id: str, employee_id: str) -> bool:
-    if not employee_id:
+    if not employee_id or attendance_is_exempt(employee_id):
         return True
     with get_db_connection() as connection:
         row = connection.execute(
@@ -5930,7 +6230,10 @@ def get_attendance_report(tenant_id: str, attendance_date: str = "", period: str
         start_date, end_date = selected.replace(day=1), selected
     else:
         start_date = end_date = selected
-    employees = list_employees(tenant_id, include_inactive=False)
+    employees = [
+        employee for employee in list_employees(tenant_id, include_inactive=False)
+        if not attendance_is_exempt(employee.get("id"))
+    ]
     with get_db_connection() as connection:
         rows = connection.execute(
             "SELECT * FROM attendance_records WHERE tenant_id = ? AND attendance_date BETWEEN ? AND ? ORDER BY clock_in_at ASC",
@@ -5943,15 +6246,18 @@ def get_attendance_report(tenant_id: str, attendance_date: str = "", period: str
     for employee in employees:
         attendance_rows = by_employee.get(employee["id"], [])
         attendance = attendance_rows[-1] if attendance_rows else None
+        scheduled_status, _ = employee_schedule_status(employee, datetime.combine(selected, datetime.min.time(), tzinfo=BUSINESS_TIMEZONE))
+        fallback_status = "Day off" if scheduled_status == "Day off" else "Absent"
         records.append({
             "employee_id": employee["id"],
             "employee_number": employee["employee_id"],
             "employee_name": employee["full_name"],
             "position": employee["position"],
             "department": employee["department_name"],
-            "status": "Present" if attendance else "Absent",
+            "status": (attendance["attendance_status"] if attendance and "attendance_status" in attendance.keys() else fallback_status),
             "clock_in_at": attendance["clock_in_at"] if attendance else "",
             "days_present": len(attendance_rows),
+            "late_minutes": int(attendance["late_minutes"] or 0) if attendance and "late_minutes" in attendance.keys() else 0,
             "profile_photo": employee.get("profile_photo", ""),
         })
     return {
@@ -5960,7 +6266,7 @@ def get_attendance_report(tenant_id: str, attendance_date: str = "", period: str
         "from_date": start_date.isoformat(),
         "to_date": end_date.isoformat(),
         "timezone": "Africa/Addis_Ababa",
-        "summary": {"employee_count": len(records), "present_count": sum(1 for item in records if item["status"] == "Present"), "absent_count": sum(1 for item in records if item["status"] == "Absent"), "attendance_days": len({row["attendance_date"] for row in rows})},
+        "summary": {"employee_count": len(records), "present_count": sum(1 for item in records if item["status"] == "Present"), "late_count": sum(1 for item in records if item["status"] == "Late"), "absent_count": sum(1 for item in records if item["status"] == "Absent"), "day_off_count": sum(1 for item in records if item["status"] == "Day off"), "attendance_days": len({row["attendance_date"] for row in rows})},
         "records": records,
     }
 
@@ -6708,7 +7014,8 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
             paid_total += amount
             payment_method = normalize_pos_payment_method(payment["method"])
             payment_totals[payment_method] = round(payment_totals.get(payment_method, 0) + amount, 2)
-            payment_method_totals[payment["method"]] = round(payment_method_totals.get(payment["method"], 0) + amount, 2)
+            display_method = canonical_payment_method_name(payment.get("method", "")) or "Unrecorded"
+            payment_method_totals[display_method] = round(payment_method_totals.get(display_method, 0) + amount, 2)
             processor = payment.get("processed_by_user_id") or "Unattributed"
             payment_processor_totals.setdefault(processor, {"user_id": processor, "employee_id": payment.get("processed_by_employee_id", ""), "role": payment.get("processed_by_role", ""), "payments": 0, "amount": 0.0})
             payment_processor_totals[processor]["payments"] += 1
@@ -6789,6 +7096,10 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", 
         else:
             target_date = current_date.isoformat() if business_date in {"", "today"} or period == "daily" else business_date
             start_date = end_date = datetime.fromisoformat(target_date).date()
+    else:
+        start_date = end_date = None
+
+    if start_date is not None and end_date is not None:
         filtered_orders = []
         for order in orders:
             try:
@@ -6852,9 +7163,14 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", 
         creator_totals[creator]["orders"] += 1
         creator_totals[creator]["revenue"] = round(creator_totals[creator]["revenue"] + order_total, 2)
         waiter = order.get("waiter_name") or "Unassigned"
-        waiter_totals.setdefault(waiter, {"name": waiter, "orders": 0, "revenue": 0.0})
+        waiter_totals.setdefault(waiter, {"name": waiter, "orders": 0, "revenue": 0.0, "tips": 0.0})
         waiter_totals[waiter]["orders"] += 1
         waiter_totals[waiter]["revenue"] = round(waiter_totals[waiter]["revenue"] + order_total, 2)
+        waiter_totals[waiter]["tips"] = round(waiter_totals[waiter]["tips"] + sum(
+            float((payment.get("metadata") or {}).get("tip_amount", 0) or 0)
+            for payment in list_order_payments(tenant_id, order["id"])
+            if payment.get("status") in {"authorized", "captured"}
+        ), 2)
 
         for item in order["items"]:
             name = item["name"]
@@ -7001,12 +7317,14 @@ async def kitchen_orders(tenant_id: str, authorization: str = Header(default="")
 
 
 @app.patch("/api/kds/{tenant_id}/orders/{order_id}/status")
+@synchronized_pos_mutation
 async def kitchen_order_status(tenant_id: str, order_id: int, status_update: OrderStatusUpdate, authorization: str = Header(default="")):
     user = require_kitchen_user(tenant_id, authorization)
     before = get_stored_order(tenant_id, order_id)
     if before is None:
         raise HTTPException(status_code=404, detail="Order not found")
     require_order_session_active(tenant_id, before)
+    validate_kds_status_transition(before, status_update.status)
     order_record = set_stored_order_status(tenant_id, order_id, status_update.status)
     if order_record is None:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -7303,6 +7621,24 @@ async def get_payment_transactions(tenant_id: str, session_id: str = Query(defau
 async def verify_payment_transaction(tenant_id: str, payment_id: int, payload: PaymentVerificationRequest, authorization: str = Header(default="")):
     verifier = require_pos_reporting_user(tenant_id, authorization)
     return {"status": "success", "payment": verify_order_payment(tenant_id, payment_id, verifier, payload.note)}
+
+
+@app.post("/api/reports/transactions/{tenant_id}/{payment_id}/not-received")
+async def mark_payment_not_received(tenant_id: str, payment_id: int, payload: PaymentNotReceivedRequest, authorization: str = Header(default="")):
+    actor = require_pos_reporting_user(tenant_id, authorization)
+    return {"status": "success", "payment": mark_order_payment_not_received(tenant_id, payment_id, actor, payload.note)}
+
+
+@app.post("/api/reports/transactions/{tenant_id}/{payment_id}/bank-verify")
+async def bank_verify_payment(tenant_id: str, payment_id: int, payload: PaymentVerificationRequest, authorization: str = Header(default="")):
+    actor = require_pos_reporting_user(tenant_id, authorization)
+    return {"status": "success", "payment": set_bank_reconciliation_status(tenant_id, payment_id, actor, "received", payload.note)}
+
+
+@app.post("/api/reports/transactions/{tenant_id}/{payment_id}/bank-not-received")
+async def bank_mark_payment_not_received(tenant_id: str, payment_id: int, payload: PaymentNotReceivedRequest, authorization: str = Header(default="")):
+    actor = require_pos_reporting_user(tenant_id, authorization)
+    return {"status": "success", "payment": set_bank_reconciliation_status(tenant_id, payment_id, actor, "not_received", payload.note)}
 
 
 @app.get("/api/pos/{tenant_id}/sessions/active")
@@ -8319,6 +8655,22 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
     ), 2)
     if float(payment.amount) > group_outstanding + 0.01:
         raise HTTPException(status_code=422, detail="Payment amount cannot exceed the outstanding order total")
+    received_amount = round(float(payment.received_amount if payment.received_amount is not None else payment.amount), 2)
+    tip_amount = round(float(payment.tip_amount or 0), 2)
+    expected_tip = round(received_amount - float(payment.amount), 2)
+    if received_amount + 0.01 < float(payment.amount):
+        raise HTTPException(status_code=422, detail="Received amount cannot be less than the amount applied to the order")
+    if abs(tip_amount - expected_tip) > 0.01:
+        raise HTTPException(status_code=422, detail="Tip must equal the amount received above the order total")
+    # One request is one payment event, even when its amount is allocated over
+    # the original ticket and addition tickets.
+    payment_event_id = str((payment.metadata or {}).get("payment_event_id") or f"evt-{secrets.token_urlsafe(18)}")
+    payment_metadata = {
+        **(payment.metadata or {}),
+        "payment_event_id": payment_event_id,
+        "received_amount": received_amount,
+        "tip_amount": tip_amount,
+    }
     remaining_amount = float(payment.amount)
     payment_records = []
     for index, candidate in enumerate(group_orders):
@@ -8333,7 +8685,7 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
         payment_records.append(add_order_payment(
             tenant_id,
             int(candidate["id"]),
-            OrderPaymentCreate(method=payment.method, amount=allocation, reference=reference, metadata=payment.metadata),
+            OrderPaymentCreate(method=payment.method, amount=allocation, reference=reference, metadata=payment_metadata),
             current_user,
         ))
         remaining_amount = round(remaining_amount - allocation, 2)
@@ -8343,7 +8695,7 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
         raise HTTPException(status_code=409, detail="This order group is already fully paid")
     group_paid = sum(get_order_payment_summary(tenant_id, int(candidate["id"]))["paid_total"] for candidate in group_orders)
     group_total = sum(calculate_order_total(candidate) for candidate in group_orders)
-    payment_summary = {"payments": payment_records, "paid_total": round(group_paid, 2), "group_total": round(group_total, 2), "balance_due": round(max(0.0, group_total - group_paid), 2)}
+    payment_summary = {"payments": payment_records, "paid_total": round(group_paid, 2), "group_total": round(group_total, 2), "balance_due": round(max(0.0, group_total - group_paid), 2), "received_amount": received_amount, "tip_amount": tip_amount}
     response = {"status": "success", "payment": payment_records[-1], "group_order_ids": [item["id"] for item in group_orders], **payment_summary}
     if payment_summary["paid_total"] >= payment_summary["group_total"]:
         table_id = str(order_record.get("table_number") or "")
@@ -8409,6 +8761,7 @@ async def get_payment_methods(tenant_id: str):
 
 
 @app.get("/api/tables/{tenant_id}")
+@synchronized_pos_mutation
 async def get_tables(tenant_id: str):
     return {"tables": list_restaurant_tables(tenant_id)}
 

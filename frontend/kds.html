@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MEEKA'S ERP - Kitchen Display System</title>
-    <link rel="icon" type="image/png" href="assets/logo_icon.png">
+    <link rel="icon" type="image/png" href="assets/meeka%20icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
@@ -12,9 +12,11 @@
         .hover\:bg-geziTeal-light:hover { background-color: #c99510; }
         .text-geziTeal { color: #9a6b06; }
         .border-geziTeal { border-color: #9a6b06; }
-        [data-order-card] { min-width: 0; overflow: hidden; }
-        [data-order-card] [data-order-items] { max-height: 8.5rem; overflow-y: auto; }
-        .kds-lane { align-content: start; grid-auto-rows: minmax(190px, max-content); }
+        [data-order-card] { min-width: 0; overflow: hidden; break-inside: avoid; }
+        [data-order-card] [data-order-items] { max-height: none; overflow: visible; }
+        .kds-lane { align-content: start; grid-auto-rows: max-content; align-items: start; }
+        [data-kds-screen][data-active="false"] { display: none !important; }
+        [data-kds-screen][data-active="true"] { display: flex !important; }
         @media (max-width: 1100px) { .kds-lane { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
         @media (max-width: 680px) { .kds-lane { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
         .kitchen-note { animation: kitchen-note-pulse 1s ease-in-out infinite; }
@@ -28,7 +30,7 @@
 
     <header class="bg-white border-b border-gray-200 px-6 py-3 flex justify-between items-center shrink-0 shadow-sm">
         <div class="flex items-center gap-3">
-            <img src="assets/logo_icon.png" alt="MEEKA'S ERP" class="brand-logo w-12 h-12 rounded-xl object-cover border border-teal-900/10">
+            <img src="assets/meeka%20icon.png" alt="MEEKA'S ERP" class="brand-logo w-12 h-12 rounded-xl object-contain border border-teal-900/10">
             <div>
                 <h1 class="text-lg font-bold text-gray-800">Kitchen Display System (KDS)</h1>
                 <p class="text-xs text-gray-400">MEEKA'S ERP - Main Kitchen</p>
@@ -65,18 +67,18 @@
 
         <main class="flex-1 p-4 overflow-hidden">
 
-            <div id="screen-queued" class="h-full flex flex-col">
+            <div id="screen-queued" data-kds-screen="queued" data-active="true" class="h-full flex flex-col" style="display:flex">
                 <div id="lane-queued" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
             </div>
 
-            <div id="screen-preparing" class="h-full hidden flex flex-col">
+            <div id="screen-preparing" data-kds-screen="preparing" data-active="false" class="h-full hidden flex flex-col" style="display:none">
                 <div id="lane-preparing" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
             </div>
 
-            <div id="screen-ready" class="h-full hidden flex flex-col">
+            <div id="screen-ready" data-kds-screen="ready" data-active="false" class="h-full hidden flex flex-col" style="display:none">
                 <div id="lane-ready" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
             </div>
-            <div id="screen-completed" class="h-full hidden flex flex-col">
+            <div id="screen-completed" data-kds-screen="completed" data-active="false" class="h-full hidden flex flex-col" style="display:none">
                 <div id="lane-completed" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
             </div>
 
@@ -182,6 +184,7 @@
             connectKitchenSocket();
             loadSavedOrders();
             updateColumnCounters();
+            window.addEventListener('resize', () => updateColumnCounters());
         };
 
         async function requestKdsWakeLock() {
@@ -203,7 +206,13 @@
         }
 
         function ticketLabel(order) {
-            return `Ticket #${order.session_ticket_number || order.id}`;
+            return `#${order.session_ticket_number || order.id}`;
+        }
+
+        function ticketAdditionMarker(order) {
+            return order.ticket_type === 'addition'
+                ? '<span class="ml-1 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-700" title="Additional order">+</span>'
+                : '';
         }
 
         function switchKdsScreen(screenMode) {
@@ -215,10 +224,14 @@
 
                 if (mode === screenMode) {
                     screenEl.classList.remove('hidden');
+                    screenEl.style.display = 'flex';
+                    screenEl.dataset.active = 'true';
                     tabEl.className = "px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none bg-white text-gray-800 shadow-sm border border-gray-100";
                     countEl.className = "bg-slate-100 text-gray-600 px-2 py-0.5 rounded-md text-xs font-mono ml-1";
                 } else {
                     screenEl.classList.add('hidden');
+                    screenEl.style.display = 'none';
+                    screenEl.dataset.active = 'false';
                     tabEl.className = "px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none text-gray-500 hover:text-gray-800";
                     countEl.className = "bg-transparent text-gray-400 px-2 py-0.5 rounded-md text-xs font-mono ml-1";
                 }
@@ -358,7 +371,7 @@
                 if (!age) return;
                 const seconds = Math.floor((Date.now() - new Date(card.dataset.createdAt).getTime()) / 1000);
                 age.innerText = formatAge(card.dataset.createdAt);
-                age.className = `text-xs font-mono px-2 py-1 rounded font-black ${seconds >= 900 ? 'bg-red-100 text-red-700' : seconds >= 600 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'}`;
+                age.className = `ml-auto text-base leading-none font-mono px-2.5 py-1.5 rounded-lg font-black whitespace-nowrap shadow-sm ${seconds >= 900 ? 'bg-red-100 text-red-700' : seconds >= 600 ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-700'}`;
             });
         }
 
@@ -385,10 +398,20 @@
             ['queued', 'preparing', 'ready', 'completed'].forEach(state => {
                 const lane = document.getElementById(`lane-${state}`);
                 const count = lane.querySelectorAll('[data-order-card]').length;
+                setLaneColumns(lane, count);
                 document.getElementById(`count-${state}`).innerText = count;
                 toggleEmptyState(state, count);
             });
             renderKitchenReport();
+        }
+
+        // Keep the KDS ticket width stable across order counts. The lane can
+        // still grow and scroll vertically, while single orders do not expand
+        // to fill the entire display.
+        function setLaneColumns(lane, count) {
+            if (!lane) return;
+            const columns = window.innerWidth <= 680 ? 2 : window.innerWidth <= 1100 ? 3 : 5;
+            lane.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
         }
 
         // Keep every kitchen lane newest-first.  The server remains the source
@@ -478,6 +501,22 @@
             }
         }
 
+        function updateStageAction(card, state) {
+            const actionBar = card.querySelector('[data-stage-action]');
+            if (!actionBar) return;
+            const orderId = card.id.replace('order-', '');
+            const actions = {
+                queued: { next: 'preparing', label: 'Start', className: 'bg-geziTeal hover:opacity-90' },
+                preparing: { next: 'ready', label: 'Ready', className: 'bg-emerald-600 hover:bg-emerald-700' },
+                ready: { next: 'completed', label: 'Done', className: 'bg-slate-700 hover:bg-slate-800' },
+                completed: null,
+            };
+            const action = actions[state];
+            actionBar.innerHTML = action
+                ? `<button type="button" onclick="moveOrder('${escapeHtml(orderId)}', '${action.next}')" class="w-full rounded-lg ${action.className} px-2 py-2 text-[10px] font-black uppercase text-white transition">${action.label}</button>`
+                : '';
+        }
+
         function renderOrderCard(orderData, initialState = "queued") {
             const existingCard = document.getElementById(`order-${orderData.id}`);
             if (existingCard) {
@@ -496,29 +535,26 @@
             const orderItems = renderOrderItems(orderData);
             const createdAt = orderData.created_at || new Date().toISOString();
             const cardHtml = `
-                <div id="order-${escapeHtml(orderData.id)}" data-order-card data-state="queued" data-created-at="${escapeHtml(createdAt)}" data-order='${escapeHtml(JSON.stringify(orderData))}' onclick="handleTicketCardClick(event, '${escapeHtml(orderData.id)}')" class="bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-3 border border-gray-200/80 min-h-[190px] relative transition-all duration-300 cursor-pointer">
-                    <div class="flex justify-between items-start mb-1 pr-5">
-                        <div>
-                            <span class="font-bold text-base text-gray-800">${escapeHtml(labelStr)}</span>
-                            <p class="text-xs text-gray-400 mt-0.5">${escapeHtml(ticketLabel(orderData))}${orderData.ticket_type === 'addition' ? ' · ADDITION' : ''}</p>
-                            <p data-waiter-label class="text-xs font-black text-geziTeal mt-1">Waiter: ${escapeHtml(firstName(orderData.waiter_name))}</p>
+                <div id="order-${escapeHtml(orderData.id)}" data-order-card data-state="queued" data-created-at="${escapeHtml(createdAt)}" data-order='${escapeHtml(JSON.stringify(orderData))}' onclick="handleTicketCardClick(event, '${escapeHtml(orderData.id)}')" class="bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-3 border border-gray-200/80 relative transition-all duration-300 cursor-pointer">
+                    <div class="mb-1 pr-5">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="font-bold text-base text-gray-800 truncate">${escapeHtml(labelStr)}</span>
+                            <span data-ticket-label class="text-xs text-gray-400 whitespace-nowrap">${escapeHtml(ticketLabel(orderData))}${ticketAdditionMarker(orderData)}</span>
+                            <span data-ticket-age class="ml-auto text-base leading-none font-mono bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-lg font-black whitespace-nowrap shadow-sm">0m 00s</span>
                         </div>
-                    <span data-ticket-age class="text-xs font-mono bg-slate-100 text-slate-600 px-2 py-1 rounded font-black">0m 00s</span>
+                        <p data-waiter-label class="text-xs font-black text-geziTeal mt-1">Waiter: ${escapeHtml(firstName(orderData.waiter_name))}</p>
                     </div>
-                    <button onclick="moveOrder('${escapeHtml(orderData.id)}', 'queued')" class="absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-0 pointer-events-none" id="back-btn-${escapeHtml(orderData.id)}">
+                    <button data-back-action onclick="moveOrder('${escapeHtml(orderData.id)}', 'queued')" class="absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-0 pointer-events-none" id="back-btn-${escapeHtml(orderData.id)}">
                         <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
                     </button>
                     <ul data-order-items class="text-xs space-y-1 my-2 border-y border-dashed border-gray-100 py-2 text-gray-700">
                         ${orderItems}
                     </ul>
-                    <div class="grid grid-cols-3 gap-1.5 pt-1" onclick="event.stopPropagation()">
-                        <button type="button" onclick="moveOrder('${escapeHtml(orderData.id)}', 'preparing')" class="rounded-lg bg-geziTeal px-2 py-2 text-[10px] font-black uppercase text-white hover:opacity-90">Start</button>
-                        <button type="button" onclick="moveOrder('${escapeHtml(orderData.id)}', 'ready')" class="rounded-lg bg-emerald-600 px-2 py-2 text-[10px] font-black uppercase text-white hover:bg-emerald-700">Ready</button>
-                        <button type="button" onclick="moveOrder('${escapeHtml(orderData.id)}', 'completed')" class="rounded-lg bg-slate-700 px-2 py-2 text-[10px] font-black uppercase text-white hover:bg-slate-800">Done</button>
-                    </div>
+                    <div data-stage-action class="pt-1" onclick="event.stopPropagation()"></div>
                 </div>
             `;
             document.getElementById('lane-queued').insertAdjacentHTML('beforeend', cardHtml);
+            updateStageAction(document.getElementById(`order-${orderData.id}`), initialState);
             if (initialState !== "queued") {
                 moveOrder(String(orderData.id), initialState, false);
             }
@@ -541,16 +577,20 @@
                 return;
             }
 
-            const backBtn = card.querySelector(`button[onclick*="moveOrder('${orderId}',"]`);
+            const backBtn = card.querySelector('[data-back-action]');
             const ticketHint = card.querySelector('[data-ticket-hint]');
-            const tagSpan = card.querySelector('span.text-xs.font-mono');
+            const tagSpan = card.querySelector('[data-ticket-label]');
             clearStageItemMarks(card);
+
+            // A malformed/stale card must not prevent the remaining tickets
+            // from being placed in their correct status lane.
+            if (!backBtn || !tagSpan) return;
 
             if (nextState === 'queued') {
                 card.dataset.state = "queued";
                 tagSpan.className = "text-xs font-mono bg-amber-50 text-amber-700 px-2 py-1 rounded font-bold";
                 tagSpan.innerText = "Order";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-3 border border-gray-200/80 min-h-[190px] relative transition-all duration-300 cursor-pointer";
+                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-amber-500 p-3 border border-gray-200/80 relative transition-all duration-300 cursor-pointer";
 
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-0 pointer-events-none";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'queued')`);
@@ -563,7 +603,7 @@
                 card.dataset.state = "preparing";
                 tagSpan.className = "text-xs font-mono bg-violet-50 text-violet-700 px-2 py-1 rounded font-bold";
                 tagSpan.innerText = "Preparing";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-teal-600 p-3 border border-gray-200/80 min-h-[190px] relative transition-all duration-300 cursor-pointer";
+                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-teal-600 p-3 border border-gray-200/80 relative transition-all duration-300 cursor-pointer";
 
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'queued')`);
@@ -576,7 +616,7 @@
                 card.dataset.state = "ready";
                 tagSpan.className = "text-xs font-mono bg-emerald-50 text-emerald-700 px-2 py-1 rounded font-bold";
                 tagSpan.innerText = "Ready";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-emerald-500 p-3 border border-gray-200/80 min-h-[190px] relative opacity-90 transition-all duration-300 cursor-pointer";
+                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-emerald-500 p-3 border border-gray-200/80 relative opacity-90 transition-all duration-300 cursor-pointer";
 
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'preparing')`);
@@ -589,7 +629,7 @@
                 card.dataset.state = "completed";
                 tagSpan.className = "text-xs font-mono bg-slate-100 text-slate-700 px-2 py-1 rounded font-bold";
                 tagSpan.innerText = "Completed";
-                card.className = "bg-slate-50 rounded-xl shadow-sm border-l-4 border-slate-500 p-3 border border-slate-200 min-h-[190px] relative opacity-90 transition-all duration-300 cursor-pointer";
+                card.className = "bg-slate-50 rounded-xl shadow-sm border-l-4 border-slate-500 p-3 border border-slate-200 relative opacity-90 transition-all duration-300 cursor-pointer";
 
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
                 backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'ready')`);
@@ -613,6 +653,7 @@
                 card.remove();
             }
 
+            updateStageAction(card, nextState);
             lucide.createIcons();
             updateColumnCounters();
         }

@@ -10,7 +10,7 @@
       "android": { "buildType": "apk" }
     },
     "production": {
-      "android": { "buildType": "app-bundle" }
+      "android": { "buildType": "apk" }
     }
   }
 }

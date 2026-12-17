@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "MEEKA Admin",
+    "slug": "meekas-admin",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.meekas.erp.admin",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#17130b"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "5f2391f8-ec7e-4b29-a43c-f66afed7dd02"
+      }
+    },
+    "plugins": [
+      "expo-asset",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "expo-font",
+      "@react-native-community/datetimepicker"
+    ]
+  }
+}

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MEEKA'S ERP - Cashier Counter POS</title>
-    <link rel="icon" type="image/png" href="assets/logo_icon.png">
+    <link rel="icon" type="image/png" href="assets/meeka%20icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -78,6 +78,74 @@
     <link rel="stylesheet" href="assets/gezhi-theme.css">
     <script src="assets/auth.js?v=20261210"></script>
     <script src="assets/theme.js?v=20261212"></script>
+    <style id="meekas-pos-luxury-theme">
+        :root {
+            --pos-obsidian: #15110a;
+            --pos-charcoal: #241b0f;
+            --pos-gold: #c99510;
+            --pos-gold-bright: #f3d77c;
+            --pos-ivory: #fffaf0;
+            --pos-line: rgba(169, 125, 20, .24);
+            --pos-success: #12815e;
+            --pos-danger: #b33d3d;
+            --pos-warning: #a16207;
+            --pos-info: #49657a;
+        }
+        body {
+            background: radial-gradient(circle at 8% 0%, rgba(211,162,35,.22), transparent 28rem),
+                radial-gradient(circle at 94% 8%, rgba(118,78,7,.12), transparent 25rem),
+                linear-gradient(180deg, #fffdf7 0%, #fff8e6 100%) !important;
+            color: #20180b;
+        }
+        body > header {
+            background: linear-gradient(120deg, #1b150c 0%, #2d210e 55%, #171109 100%) !important;
+            border-bottom-color: rgba(243,215,124,.42) !important;
+            box-shadow: 0 10px 30px rgba(52,35,4,.18), inset 0 -1px 0 rgba(255,232,146,.12);
+        }
+        body > header h1 { color: #fff8df !important; }
+        body > header #pos-session-name { color: #cdbb91 !important; }
+        body > header .brand-logo { background: #21190d; border-color: rgba(236,195,77,.7) !important; filter: drop-shadow(0 7px 9px rgba(0,0,0,.32)); }
+        #pos-main-nav summary { color: #f0e4c4 !important; border: 1px solid transparent; transition: background .18s ease, border-color .18s ease, transform .18s ease; }
+        #pos-main-nav summary:hover, #pos-main-nav details[open] summary { background: rgba(243,215,124,.13) !important; border-color: rgba(243,215,124,.28); color: #fff5d6 !important; transform: translateY(-1px); }
+        #pos-main-nav .nav-panel > div { background: rgba(255,253,247,.98) !important; border-color: var(--pos-line) !important; box-shadow: 0 18px 40px rgba(52,35,4,.18) !important; }
+        #pos-main-nav .pos-tab { color: #5f5139 !important; transition: background .18s ease, color .18s ease, transform .18s ease; }
+        #pos-main-nav .pos-tab:hover, #pos-main-nav .pos-tab.is-active { background: linear-gradient(135deg,#d2a52c,#93620a) !important; color: #fffaf0 !important; transform: translateX(2px); }
+        #pos-sync-button { background: rgba(255,250,240,.1) !important; border-color: rgba(243,215,124,.25) !important; color: #e5d4ac !important; }
+        body > header > div > button { background: rgba(255,250,240,.08) !important; border-color: rgba(243,215,124,.28) !important; color: #f7eac8 !important; }
+        body > header > div > button:hover { background: rgba(243,215,124,.16) !important; }
+        #pos-dashboard { background: transparent !important; }
+        #pos-dashboard .pos-dashboard-card,
+        #pos-dashboard > .pos-section > section,
+        #pos-dashboard > .pos-section > div:not(.hidden),
+        #cashier-waiter-collection,
+        #pos-dashboard .bg-white.border-gray-200 {
+            border-color: var(--pos-line) !important;
+            border-radius: 1.15rem !important;
+            box-shadow: 0 14px 32px rgba(82,58,8,.09), inset 0 1px 0 rgba(255,255,255,.72) !important;
+        }
+        #pos-dashboard .pos-dashboard-card { background: linear-gradient(145deg,rgba(255,255,255,.93),rgba(255,248,230,.88)) !important; }
+        #register-action-btn, #floor-close-register-btn, #close-register-selling-btn, #submit-close-register-btn { background: linear-gradient(135deg,#d2a52c,#8c5e05) !important; border-color: #b88308 !important; box-shadow: 0 9px 18px rgba(151,101,5,.2), inset 0 1px 0 rgba(255,244,176,.34); }
+        #register-action-btn:hover, #floor-close-register-btn:hover, #close-register-selling-btn:hover, #submit-close-register-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+        #send-kitchen-btn { background: linear-gradient(135deg,#292117,#0f0d09) !important; border: 1px solid rgba(211,162,35,.48); box-shadow: 0 9px 18px rgba(32,23,8,.16), inset 0 1px 0 rgba(255,237,169,.12); }
+        #send-kitchen-btn:hover { background: linear-gradient(135deg,#473414,#1b140a) !important; transform: translateY(-1px); }
+        #payment-trigger-btn, #validate-payment-btn { background: linear-gradient(135deg,#15956d,#0d694e) !important; box-shadow: 0 9px 18px rgba(18,129,94,.2), inset 0 1px 0 rgba(213,255,236,.22); }
+        #payment-trigger-btn:hover, #validate-payment-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+        #dashboard-cancellation-icon, #cashier-cancel-order-btn, #waiter-cancel-request-btn { box-shadow: 0 9px 18px rgba(179,61,61,.13); }
+        #dashboard-cancellation-icon { border-color: rgba(179,61,61,.32) !important; background: linear-gradient(145deg,#fff5f2,#ffe9e2) !important; }
+        #payment-method-buttons button { border-color: rgba(169,125,20,.16) !important; background: rgba(255,253,247,.92) !important; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+        #payment-method-buttons button:hover, #payment-method-buttons button.border-geziTeal { border-color: var(--pos-gold) !important; box-shadow: 0 9px 18px rgba(151,101,5,.13); transform: translateY(-2px); }
+        #pos-toast-region .pos-toast.success { background: linear-gradient(135deg,#15956d,#0d694e); }
+        #pos-toast-region .pos-toast.error { background: linear-gradient(135deg,#c65252,#8f2929); }
+        #pos-toast-region .pos-toast.warning { background: linear-gradient(135deg,#c18a16,#815507); }
+        button, .floor-table-card, .product-card { transition-property: transform, box-shadow, background-color, border-color, filter; transition-duration: .18s; }
+        button:not(:disabled):active { transform: translateY(1px) scale(.99); }
+        @media (max-width: 760px) {
+            body > header { padding-left: .75rem !important; padding-right: .75rem !important; }
+            body > header > div { gap: .55rem !important; }
+            #pos-main-nav { gap: .25rem !important; }
+            #pos-main-nav summary { padding-left: .55rem !important; padding-right: .55rem !important; }
+        }
+    </style>
 </head>
 <body class="bg-slate-50 text-gray-800 font-sans h-screen flex flex-col overflow-hidden">
     <div id="pos-toast-region" role="status" aria-live="polite"></div>
@@ -85,7 +153,7 @@
     <header class="bg-white border-b border-gray-200 px-5 py-3 shrink-0">
         <div class="flex items-center justify-between gap-4">
             <a href="apps.html" class="flex items-center gap-3 shrink-0">
-                <img src="assets/logo_icon.png" alt="MEEKA'S ERP" class="brand-logo w-11 h-11 rounded-xl object-cover border border-teal-900/10">
+                <img src="assets/meeka%20icon.png" alt="MEEKA'S ERP" class="brand-logo w-11 h-11 rounded-xl object-contain border border-teal-900/10">
                 <div>
                     <h1 class="text-lg font-black text-gray-900 leading-tight">Point of Sale</h1>
                     <p id="pos-session-name" class="text-xs font-bold text-gray-400">MEEKA'S ERP POS</p>
@@ -140,7 +208,7 @@
                         <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Reporting
                     </summary>
                     <div class="mt-1 bg-white border border-gray-200 rounded-lg shadow-sm p-1 space-y-1">
-                        <button type="button" onclick="showPosSection('dashboard'); document.getElementById('admin-cancellation-requests')?.scrollIntoView({behavior:'smooth', block:'start'});" class="w-full px-3 py-2 rounded-md text-xs font-black flex items-center gap-2 text-red-700 hover:bg-red-50">
+                        <button type="button" onclick="openCancellationRequests();" class="w-full px-3 py-2 rounded-md text-xs font-black flex items-center gap-2 text-red-700 hover:bg-red-50">
                             <i data-lucide="triangle-alert" class="w-4 h-4"></i> Cancellation Requests <span id="nav-cancellation-count" class="ml-auto rounded-full bg-red-100 px-1.5 py-0.5 text-[10px]">0</span>
                         </button>
                         <button type="button" data-pos-section="reporting" data-report-focus="sessions" class="pos-tab w-full px-3 py-2 rounded-md text-xs font-black flex items-center gap-2 text-gray-600 hover:bg-slate-100">
@@ -215,6 +283,22 @@
                     <p id="register-business-date" class="text-2xl font-black text-gray-950 mt-2">Today</p>
                 </div>
             </div>
+            <section id="payment-reconciliation-notices" class="hidden rounded-lg border-2 border-red-200 bg-red-50 overflow-hidden">
+                <div class="px-5 py-4 border-b border-red-100">
+                    <h3 class="font-black text-red-800">Payments needing review</h3>
+                    <p class="text-xs font-semibold text-red-700 mt-1">These transfers were marked not received during reconciliation.</p>
+                </div>
+                <div id="payment-reconciliation-notice-list" class="divide-y divide-red-100"></div>
+            </section>
+            <div id="dashboard-cancellation-layout" class="grid grid-cols-[20%_80%] min-h-[7rem] items-start">
+                <div class="pr-3">
+                    <button id="dashboard-cancellation-icon" type="button" onclick="openCancellationRequests();" class="relative w-full min-h-[6rem] rounded-2xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 flex items-center justify-center shadow-sm" aria-label="Open cancellation requests" title="Cancellation requests">
+                        <i data-lucide="triangle-alert" class="w-9 h-9"></i>
+                        <span id="dashboard-cancellation-count" class="absolute -top-2 -right-2 min-w-6 h-6 px-1 rounded-full bg-red-700 text-white text-xs font-black flex items-center justify-center">0</span>
+                    </button>
+                </div>
+                <div id="dashboard-waiter-grid" class="grid grid-cols-4 gap-3 pr-1" aria-label="Live waiter tips"></div>
+            </div>
             <section id="cashier-waiter-collection" class="hidden bg-white border border-gray-200 rounded-lg overflow-hidden">
                 <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
                     <div>
@@ -232,7 +316,7 @@
         </section>
 
         <section id="pos-section-tables" class="pos-section hidden max-w-6xl mx-auto space-y-3">
-            <section id="pos-floor-offline" class="hidden pos-register-splash overflow-hidden rounded-2xl border border-[#9a6b06] p-8 text-white shadow-xl"><div class="mx-auto flex max-w-3xl flex-col items-center gap-5 text-center"><img src="assets/logo_icon.png" alt="MEEKAS" class="h-20 w-20 rounded-2xl object-cover ring-2 ring-[#e4bd37]/60"><p class="text-xs font-black uppercase tracking-[.3em] text-[#e4bd37]">MEEKAS POS</p><h3 class="text-3xl font-black sm:text-4xl">POS not started yet</h3><p class="text-2xl font-black text-[#f5d77a]">ሽያጭ አልተጀመረም!</p><p id="pos-floor-offline-message" class="max-w-xl text-sm font-semibold leading-6 text-[#fff8e6]/80"></p><span class="rounded-full border border-[#e4bd37]/50 bg-black/20 px-4 py-2 text-xs font-black uppercase tracking-wider text-[#f5d77a]">Register closed</span><div class="flex flex-wrap justify-center gap-3"><button id="pos-floor-open-register" type="button" onclick="showPosSection('dashboard')" class="hidden rounded-xl bg-[#e4bd37] px-5 py-3 text-sm font-black text-[#2a2114] hover:bg-[#f5d77a]">Open Register</button><button type="button" onclick="initializeRegisterState()" class="rounded-xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-black text-white hover:bg-white/20">Check again</button><button type="button" onclick="GezhiAuth.logout()" class="rounded-xl border border-white/20 px-5 py-3 text-sm font-black text-white/80 hover:bg-white/10">Sign out</button></div></div></section>
+            <section id="pos-floor-offline" class="hidden pos-register-splash overflow-hidden rounded-2xl border border-[#9a6b06] p-8 text-white shadow-xl"><div class="mx-auto flex max-w-3xl flex-col items-center gap-5 text-center"><img src="assets/meeka%20icon.png" alt="MEEKAS" class="h-20 w-20 rounded-2xl object-contain ring-2 ring-[#e4bd37]/60"><p class="text-xs font-black uppercase tracking-[.3em] text-[#e4bd37]">MEEKAS POS</p><h3 class="text-3xl font-black sm:text-4xl">POS not started yet</h3><p class="text-2xl font-black text-[#f5d77a]">ሽያጭ አልተጀመረም!</p><p id="pos-floor-offline-message" class="max-w-xl text-sm font-semibold leading-6 text-[#fff8e6]/80"></p><span class="rounded-full border border-[#e4bd37]/50 bg-black/20 px-4 py-2 text-xs font-black uppercase tracking-wider text-[#f5d77a]">Register closed</span><div class="flex flex-wrap justify-center gap-3"><button id="pos-floor-open-register" type="button" onclick="showPosSection('dashboard')" class="hidden rounded-xl bg-[#e4bd37] px-5 py-3 text-sm font-black text-[#2a2114] hover:bg-[#f5d77a]">Open Register</button><button type="button" onclick="initializeRegisterState()" class="rounded-xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-black text-white hover:bg-white/20">Check again</button><button type="button" onclick="GezhiAuth.logout()" class="rounded-xl border border-white/20 px-5 py-3 text-sm font-black text-white/80 hover:bg-white/10">Sign out</button></div></div></section>
             <div id="floor-register-controls" class="hidden items-center justify-between gap-3 rounded-xl border border-[#ead8ae] bg-white/80 px-4 py-3"><div><p class="text-xs font-black uppercase tracking-wider text-gray-400">Register</p><p id="floor-register-status" class="text-sm font-black text-gray-900"></p></div><button id="floor-close-register-btn" type="button" onclick="openCloseRegisterModal()" class="rounded-lg bg-geziTeal px-4 py-2.5 text-sm font-black text-white hover:opacity-90">Close Register</button></div>
             <nav id="pos-floor-plan-tabs" class="flex flex-wrap gap-2" aria-label="Floor plans"></nav>
             <div id="pos-floor-editor-toolbar" data-system-admin-only class="hidden rounded-xl border border-[#e7c66f] bg-[#fff9e8] p-4 space-y-3">
@@ -499,11 +583,11 @@
                     <!-- Tender Matrix Calculation Module -->
                     <div class="bg-white p-4 rounded-xl border border-gray-200 space-y-3">
                         <div>
-                            <label class="text-xs font-bold text-gray-400 block mb-1">Tendered Cash Amount</label>
+                            <label class="text-xs font-bold text-gray-400 block mb-1">Actual Amount Received</label>
                             <input type="number" id="cash-tendered-input" oninput="calculateChange()" class="w-full text-right font-black text-xl text-gray-800 bg-slate-50 border border-gray-300 rounded-lg p-2 outline-none focus:border-geziTeal" value="0">
                         </div>
                         <div class="flex justify-between items-center pt-2 border-t border-dashed border-gray-100">
-                            <span class="text-xs font-bold text-gray-500">Change Due:</span>
+                            <span class="text-xs font-bold text-gray-500">Waiter Tip:</span>
                             <span id="cash-change-display" class="font-black text-lg text-amber-600">0.00 Br</span>
                         </div>
                     </div>
@@ -758,9 +842,10 @@
         let selectedIndex = null; 
         let numpadMode = 'qty'; // System states: 'qty', 'disc', 'price'
         let selectedPaymentMethod = 'Cash';
-        let paymentMethods = ['Cash', 'CBE', 'CBE Birr', 'Abyssinia Bank', 'Other Bank', 'Telebirr', 'Visa', 'Mastercard'];
+        let paymentMethods = ['Cash', 'CBE', 'CBE Birr', 'Abyssinia Bank', 'Other Bank', 'Telebirr', 'Card', 'Yagout'];
         let paymentProcessing = false;
         let posReport = { summary: {}, recent_orders: [] };
+        let tipSessionReport = { waiter_totals: [] };
         let paymentTransactions = [];
         let allOrders = [];
         let inventoryItems = [];
@@ -800,6 +885,7 @@
         let tableRefreshSequence = 0;
         let tableOpenSequence = 0;
         let reportRefreshTimer = null;
+        let tipSessionRefreshTimer = null;
 
         function showPosToast(message, type = 'info', timeout = 3600) {
             const region = document.getElementById('pos-toast-region');
@@ -845,6 +931,9 @@
             await loadTables();
             loadPaymentMethods();
             await initializeRegisterState();
+            await loadTipSessionReport();
+            window.clearInterval(tipSessionRefreshTimer);
+            tipSessionRefreshTimer = window.setInterval(loadTipSessionReport, 3000);
             if (isCashierOnly() || isWaiterOnly()) {
                 document.getElementById('register-financial-summary')?.classList.add('hidden');
                 if (isCashierOnly()) document.getElementById('cashier-waiter-collection')?.classList.remove('hidden');
@@ -861,7 +950,6 @@
                 loadInventoryItems();
                 loadPosSessions();
                 loadPosReport();
-                document.getElementById('admin-cancellation-requests')?.classList.remove('hidden');
                 loadCancellationRequests();
                 cancellationRequestTimer = window.setInterval(loadCancellationRequests, 15000);
             }
@@ -1018,7 +1106,7 @@
             const previousValue = tableSelector.value;
             const fallbackTables = [
                 ...Array.from({ length: 30 }, (_, index) => ({ id: `I-${index + 1}`, name: `I-${index + 1}`, zone: 'Inside', status: 'available' })),
-                ...Array.from({ length: 10 }, (_, index) => ({ id: `V-${index + 1}`, name: `V-${index + 1}`, zone: 'Varanda', status: 'available' })),
+                ...Array.from({ length: 20 }, (_, index) => ({ id: `V-${index + 1}`, name: index + 1 >= 11 ? `V ${index + 1}` : `V-${index + 1}`, zone: 'Varanda', status: 'available' })),
                 ...Array.from({ length: 20 }, (_, index) => ({ id: `T-${index + 1}`, name: `T-${index + 1}`, zone: 'Takeaway', status: 'available' }))
             ];
             const rows = tables.length ? tables : fallbackTables;
@@ -1764,10 +1852,11 @@
         function renderRegisterDashboard() {
             const isOpen = Boolean(registerSession?.isOpen);
             const summary = posReport.summary || {};
+            const sessionSummary = isOpen && tipSessionReport.session?.id === registerSession.id ? (tipSessionReport.summary || {}) : null;
             const localOrders = Number(registerSession?.localOrderCount || 0);
             const localSales = Number(registerSession?.localSoldBalance || 0);
-            const reportOrders = Number(summary.total_tickets || 0);
-            const reportSales = Number(summary.revenue || 0);
+            const reportOrders = sessionSummary ? Number(sessionSummary.total_tickets || 0) : Number(summary.total_tickets || 0);
+            const reportSales = sessionSummary ? Number(sessionSummary.revenue || 0) : Number(summary.revenue || 0);
 
             document.getElementById('register-title').innerText = isOpen ? 'Continue Selling' : 'Open Register';
             document.getElementById('register-subtitle').innerText = isOpen
@@ -1775,8 +1864,8 @@
                 : 'Enter the starting balance before selling.';
             document.getElementById('register-action-label').innerText = isOpen ? 'Continue Selling' : 'Open Register';
             document.getElementById('register-starting-balance').innerText = formatMoney(registerSession?.startingBalance || 0);
-            document.getElementById('register-order-count').innerText = String(reportOrders + localOrders);
-            document.getElementById('register-live-sold').innerText = formatMoney(reportSales + localSales);
+            document.getElementById('register-order-count').innerText = String(sessionSummary ? reportOrders : reportOrders + localOrders);
+            document.getElementById('register-live-sold').innerText = formatMoney(sessionSummary ? reportSales : reportSales + localSales);
             const closeSellingButton = document.getElementById('close-register-selling-btn');
             // Register controls stay outside the cart/table workspace.
             closeSellingButton.classList.add('hidden');
@@ -1785,7 +1874,96 @@
             const mayCloseFromDashboard = isOpen && canControlRegister();
             dashboardCloseButton.classList.toggle('hidden', !mayCloseFromDashboard);
             dashboardCloseButton.classList.toggle('flex', mayCloseFromDashboard);
+            renderDashboardWaiterCards();
             lucide.createIcons();
+            void loadPaymentReconciliationNotices();
+        }
+
+        function renderDashboardWaiterCards() {
+            const grid = document.getElementById('dashboard-waiter-grid');
+            if (!grid) return;
+            const totals = tipSessionReport.waiter_totals || [];
+            const waiters = (serviceEmployees || []).slice(0, 8);
+            const photoByName = {
+                'bereket andarge': 'assets/bereket-andarge.png',
+                'bereket': 'assets/bereket-andarge.png',
+                'mihret jembere': 'assets/mihret-jembere.png',
+                'mihret': 'assets/mihret-jembere.png',
+                'sara': 'assets/sara-waiter.png',
+                'danait': 'assets/danait-waiter.png',
+                'tirhas': 'assets/tirhas-waiter.png',
+                'tirahs': 'assets/tirhas-waiter.png',
+                'mulusaw getachew': 'assets/mulusaw-employee.png',
+                'mulusaw': 'assets/mulusaw-employee.png',
+                'frehiwot': 'assets/frehiwot-waiter.png',
+                'frehiywot': 'assets/frehiwot-waiter.png',
+                'mahlet': 'assets/mahlet-waiter.png',
+                'kidst shiferaw': 'assets/kidst-employee.png',
+                'kidist shiferaw': 'assets/kidst-employee.png',
+            };
+            grid.innerHTML = waiters.map((waiter, index) => {
+                const fullName = String(waiter.full_name || waiter.name || `Waiter ${index + 1}`).trim();
+                const key = fullName.toLowerCase();
+                const first = key.split(/\s+/)[0];
+                const summary = totals.find(item => {
+                    const name = String(item.name || '').trim().toLowerCase();
+                    return name === key || name === first || name.startsWith(`${first} `);
+                }) || {};
+                const photo = photoByName[key] || photoByName[first];
+                return `<div class="w-3/4 justify-self-center rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm aspect-square flex flex-col">
+                    <div class="min-h-0 flex-1 flex items-center justify-center overflow-hidden">
+                        ${photo ? `<div class="w-full h-full rounded-xl overflow-hidden"><img src="${photo}" alt="${escapeHtml(fullName)}" class="block w-full h-full rounded-xl object-cover" style="object-position:50% 0%"></div>` : `<div class="w-full h-full rounded-xl bg-slate-200 flex items-center justify-center"><i data-lucide="user-round" class="w-8 h-8 text-gray-300"></i></div>`}
+                    </div>
+                    <div class="h-[10%] min-h-8 px-2 flex items-center justify-between gap-1 border-t border-gray-100 bg-white">
+                        <span class="truncate text-[11px] font-black text-gray-700">${escapeHtml(fullName)}</span>
+                        <span class="shrink-0 text-[11px] font-black text-amber-600">${formatMoney(summary.tips ?? 0)}</span>
+                    </div>
+                </div>`;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        async function loadTipSessionReport() {
+            if (!canManagePosConfiguration() || !registerSession?.id) {
+                tipSessionReport = { waiter_totals: [] };
+                renderDashboardWaiterCards();
+                return;
+            }
+            try {
+                tipSessionReport = await GezhiAuth.authFetch(`/api/pos/${TENANT_ID}/sessions/${encodeURIComponent(registerSession.id)}/report`);
+            } catch (err) {
+                console.warn('Failed to refresh active-session waiter tips:', err);
+                tipSessionReport = { waiter_totals: [] };
+            }
+            renderRegisterDashboard();
+            renderDashboardWaiterCards();
+        }
+
+        async function loadPaymentReconciliationNotices() {
+            const section = document.getElementById('payment-reconciliation-notices');
+            const list = document.getElementById('payment-reconciliation-notice-list');
+            if (!section || !list) return;
+            if (!registerSession?.isOpen) {
+                section.classList.add('hidden');
+                list.innerHTML = '';
+                return;
+            }
+            try {
+                const payload = await GezhiAuth.authFetch(`/api/notifications/${TENANT_ID}?unread_only=true`);
+                const notices = (payload.notifications || []).filter(item =>
+                    item.module === 'payment_reconciliation' &&
+                    (!item.metadata?.session_id || String(item.metadata.session_id) === String(registerSession.id))
+                );
+                section.classList.toggle('hidden', !notices.length);
+                list.innerHTML = notices.map(item => `
+                    <div class="px-5 py-3 text-xs font-bold text-red-800">
+                        ${escapeHtml(item.message || 'Payment marked not received.')}
+                        ${item.metadata?.table_number ? `<span class="ml-2 text-red-600">Table ${escapeHtml(item.metadata.table_number)}</span>` : ''}
+                    </div>
+                `).join('');
+            } catch (err) {
+                console.warn('Could not load payment reconciliation notices:', err);
+            }
         }
 
         async function loadCashierWaiterCollection() {
@@ -1873,6 +2051,13 @@
             renderCancellationRequests();
         }
 
+        function openCancellationRequests() {
+            showPosSection('dashboard');
+            const section = document.getElementById('admin-cancellation-requests');
+            section?.classList.remove('hidden');
+            section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
         function renderCancellationRequests() {
             const list = document.getElementById('admin-cancellation-list');
             const count = document.getElementById('admin-cancellation-count');
@@ -1880,6 +2065,8 @@
             if (count) count.innerText = String(cancellationRequests.length);
             const navCount = document.getElementById('nav-cancellation-count');
             if (navCount) navCount.innerText = String(cancellationRequests.length);
+            const dashboardCount = document.getElementById('dashboard-cancellation-count');
+            if (dashboardCount) dashboardCount.innerText = String(cancellationRequests.length);
             list.innerHTML = cancellationRequests.length ? cancellationRequests.map(entry => {
                 const order = entry.order || {};
                 const request = entry.request || {};
@@ -1903,7 +2090,7 @@
             list.innerHTML = paymentTransactions.length ? paymentTransactions.map(payment => `
                 <div class="px-4 py-3 grid grid-cols-1 lg:grid-cols-[auto_1fr_0.8fr_0.8fr_0.8fr_auto] gap-3 items-center">
                     <input type="checkbox" class="payment-verification-checkbox h-4 w-4 accent-[#006b68]" data-payment-id="${Number(payment.id)}" ${payment.verification_status === 'verified' ? 'disabled' : ''}>
-                    <div><p class="text-sm font-black text-gray-900">Ticket #${escapeHtml(payment.order_ticket)} · ${escapeHtml(payment.method)}</p><p class="text-[11px] font-semibold text-gray-400">${escapeHtml(payment.waiter_name)} · ${escapeHtml(payment.table_number || 'Walk-in')} · ${formatDateTime(payment.created_at)}</p></div>
+                    <div><p class="text-sm font-black text-gray-900">Ticket #${escapeHtml(payment.order_ticket)} · ${escapeHtml(payment.display_method || payment.method)}</p><p class="text-[11px] font-semibold text-gray-400">${escapeHtml(payment.waiter_name)} · ${escapeHtml(payment.table_number || 'Walk-in')} · ${formatDateTime(payment.created_at)}</p><p class="text-[10px] font-black uppercase tracking-wide ${payment.bank_reconciliation_status === 'received' ? 'text-emerald-700' : payment.bank_reconciliation_status === 'not_received' ? 'text-red-700' : 'text-amber-700'}">Bank reconciliation: ${payment.bank_reconciliation_status === 'received' ? 'Received' : payment.bank_reconciliation_status === 'not_received' ? 'Not received' : 'Pending'}</p></div>
                     <p class="text-sm font-black text-gray-900">${formatMoney(payment.amount)}</p>
                     <span class="text-xs font-black ${payment.verification_status === 'verified' ? 'text-emerald-700' : 'text-amber-700'}">${payment.verification_status === 'verified' ? 'Verified' : 'Pending'}</span>
                     <p class="text-[11px] font-semibold text-gray-500">${payment.verification_status === 'verified' ? `By ${escapeHtml(payment.verified_by_employee_id || payment.verified_by_user_id || 'Admin')}` : `Processed by ${escapeHtml(payment.processed_by_employee_id || payment.processed_by_user_id || 'Staff')}`}</p>
@@ -2281,7 +2468,7 @@
                 return `
                     <div class="px-5 py-4 grid grid-cols-1 lg:grid-cols-[1fr_0.7fr_0.9fr_auto] gap-4 items-center">
                         <div>
-                            <p class="font-black text-gray-900">${escapeHtml(session.id)}</p>
+                            <p class="font-black text-gray-900">${escapeHtml(session.display_name || session.id)}</p>
                             <p class="text-xs font-bold text-gray-400">${escapeHtml(session.cashier_name || 'Main Cashier')} • ${formatDateTime(session.opened_at)}${session.closed_at ? ` to ${formatDateTime(session.closed_at)}` : ''}</p>
                             <div class="mt-2 flex flex-wrap gap-2 text-[11px] font-black">
                                 <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-600">Cash ${formatMoney(paymentTotals.Cash || 0)}</span>
@@ -2821,7 +3008,7 @@
             writePdfReport(
                 doc,
                 `POS Session Report`,
-                `${session.id} • ${session.status} • ${formatDateTime(session.opened_at)}${session.closed_at ? ` to ${formatDateTime(session.closed_at)}` : ''}`,
+                `${session.display_name || session.id} • ${session.status} • ${formatDateTime(session.opened_at)}${session.closed_at ? ` to ${formatDateTime(session.closed_at)}` : ''}`,
                 orders,
                 {
                     sessionId: session.id,
@@ -3564,7 +3751,7 @@
                 payView.classList.remove('hidden');
                 let runningTotal = getPaymentOutstandingTotal();
                 document.getElementById('payment-due-total').innerText = `${runningTotal.toFixed(2)} Br`;
-                document.getElementById('cash-tendered-input').value = Math.ceil(runningTotal);
+                document.getElementById('cash-tendered-input').value = runningTotal.toFixed(2);
                 calculateChange();
             } else {
                 payView.classList.add('hidden');
@@ -3587,8 +3774,8 @@
         function calculateChange() {
             let due = getPaymentOutstandingTotal();
             let inputAmount = parseFloat(document.getElementById('cash-tendered-input').value) || 0;
-            let change = inputAmount - due;
-            document.getElementById('cash-change-display').innerText = `${Math.max(0, change).toFixed(2)} Br`;
+            let tip = inputAmount - due;
+            document.getElementById('cash-change-display').innerText = `${Math.max(0, tip).toFixed(2)} Br`;
         }
 
         async function validatePaymentOrder() {
@@ -3598,8 +3785,8 @@
             let due = getPaymentOutstandingTotal();
             let inputAmount = parseFloat(document.getElementById('cash-tendered-input').value) || 0;
             
-            if (selectedPaymentMethod === 'Cash' && inputAmount < due) {
-                alert("Insufficient funds entered for this invoice total!");
+            if (inputAmount < due) {
+                alert("The received amount cannot be less than the invoice total.");
                 return;
             }
 
@@ -3612,18 +3799,20 @@
                 await loadActiveOrderGroup(activeOrderId);
                 due = getPaymentOutstandingTotal();
                 inputAmount = parseFloat(document.getElementById('cash-tendered-input').value) || 0;
-                if (selectedPaymentMethod === 'Cash' && inputAmount < due) throw new Error('Insufficient funds entered for the remaining balance.');
+                if (inputAmount < due) throw new Error('The received amount cannot be less than the remaining balance.');
                 if (due <= 0) throw new Error('This table is already fully paid.');
+                const tipAmount = Math.max(0, Number((inputAmount - due).toFixed(2)));
+                if (tipAmount > 0 && !window.confirm(`Bill: ${due.toFixed(2)} Br\nReceived: ${inputAmount.toFixed(2)} Br\nWaiter tip: ${tipAmount.toFixed(2)} Br\n\nConfirm payment and tip?`)) return;
                 // Keep the same key across a retry so a lost response cannot
                 // create a duplicate payment on the next tap.
                 activePaymentReference ||= `payment-${TENANT_ID}-${activeOrderId}-${makeClientUid()}`;
                 const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${encodeURIComponent(activeOrderId)}/payments`, {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ method: selectedPaymentMethod, amount: due, reference: activePaymentReference })
+                    body: JSON.stringify({ method: selectedPaymentMethod, amount: due, received_amount: inputAmount, tip_amount: tipAmount, reference: activePaymentReference })
                 });
                 if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Payment failed.');
                 const paymentResult = await response.json().catch(() => ({}));
-                showPosToast(`Payment accepted via ${selectedPaymentMethod}. Change due: ${Math.max(0, inputAmount - due).toFixed(2)} Br.`, 'success', 5000);
+                showPosToast(`Payment accepted via ${selectedPaymentMethod}. Waiter tip: ${tipAmount.toFixed(2)} Br.`, 'success', 5000);
                 if (paymentResult.table) applyTableEvent(paymentResult.table);
                 clearCart();
                 activeOrderId = null;

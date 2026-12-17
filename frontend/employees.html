@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MEEKA'S ERP - Employees</title>
-    <link rel="icon" type="image/png" href="assets/meekas-trading-crown.png">
+    <link rel="icon" type="image/png" href="assets/meeka%20icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
@@ -23,7 +23,7 @@
         <aside class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0">
             <div class="px-5 py-5 border-b border-gray-100">
                 <div class="flex items-center gap-3">
-                    <img src="assets/meekas-trading-crown.png" alt="MEEKAS Trading" class="brand-logo trading-crown w-12 h-12 rounded-xl object-contain border border-teal-900/10">
+                    <img src="assets/meeka%20icon.png" alt="MEEKAS" class="brand-logo trading-crown w-12 h-12 rounded-xl object-contain border border-teal-900/10">
                     <div>
                         <h1 class="font-black text-gray-900 leading-tight">Employees</h1>
                         <p class="text-xs text-gray-400">MEEKA'S ERP team</p>
@@ -144,6 +144,21 @@
                     <button type="button" onclick="loadAttendance()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-xs font-black flex items-center gap-2"><i data-lucide="refresh-cw" class="w-4 h-4"></i> Refresh</button>
                 </div>
                 <div class="grid grid-cols-3 gap-4"><div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Employees</p><h3 id="attendance-total" class="metric-value">0</h3></div><div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Present</p><h3 id="attendance-present" class="metric-value text-emerald-600">0</h3></div><div class="bg-white border border-gray-200 rounded-lg p-4"><p class="metric-label">Absent</p><h3 id="attendance-absent" class="metric-value text-red-600">0</h3></div></div>
+                <div class="attendance-command-center">
+                    <section class="attendance-pin-panel" aria-label="Employee PIN attendance">
+                        <div class="attendance-pin-kicker">Secure clock-in</div>
+                        <h3>Enter your PIN</h3>
+                        <p>Use the keyboard or the keypad to record today’s arrival.</p>
+                        <div id="attendance-pin-state" class="attendance-pin-state">Waiting for four digits</div>
+                        <input id="attendance-pin-input" class="attendance-pin-input" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="Four digit employee PIN" placeholder="••••">
+                        <div id="attendance-keypad" class="attendance-keypad" aria-label="PIN keypad"></div>
+                        <div id="attendance-pin-result" class="attendance-pin-result" aria-live="polite"></div>
+                    </section>
+                    <section class="attendance-podium-panel" aria-label="Weekly team podium">
+                        <div class="attendance-podium-heading"><div><div class="attendance-pin-kicker">Weekly recognition</div><h3>Team podium</h3></div><span class="attendance-podium-note">Attendance & punctuality</span></div>
+                        <div id="attendance-podium" class="attendance-podium-grid"></div>
+                    </section>
+                </div>
                 <div class="bg-white border border-gray-200 rounded-lg overflow-hidden"><div class="grid grid-cols-[1.1fr_.8fr_.8fr_.7fr] gap-4 px-5 py-3 bg-slate-50 border-b border-gray-100 text-[10px] font-black uppercase tracking-wider text-gray-400"><span>Employee</span><span>Role</span><span>Status</span><span>Arrival</span></div><div id="attendance-table" class="divide-y divide-gray-100"></div></div>
             </section>
 
@@ -249,7 +264,13 @@
         <form id="employee-form" onsubmit="saveEmployee(event)" class="w-full max-w-6xl max-h-[92vh] overflow-hidden bg-white rounded-xl shadow-2xl border border-white/20 flex flex-col">
             <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
                 <div><p id="employee-kicker" class="text-xs font-black uppercase tracking-[0.24em] text-geziTeal">New employee</p><h3 id="employee-title" class="text-xl font-black text-gray-950 mt-1">Employee Profile</h3></div>
-                <button type="button" onclick="closeEmployeeEditor()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close employee editor"><i data-lucide="x" class="w-5 h-5"></i></button>
+                <div class="flex items-center gap-2">
+                    <div id="employee-exit-actions" class="hidden items-center gap-2">
+                        <button type="button" onclick="setEmployeeExitStatus('Resigned')" class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-black text-amber-800 hover:bg-amber-100">Resigned</button>
+                        <button type="button" onclick="setEmployeeExitStatus('Terminated')" class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-black text-red-700 hover:bg-red-100">Terminated</button>
+                    </div>
+                    <button type="button" onclick="closeEmployeeEditor()" class="w-10 h-10 rounded-lg border border-gray-200 text-gray-500 hover:text-gray-900 hover:bg-slate-50 flex items-center justify-center" aria-label="Close employee editor"><i data-lucide="x" class="w-5 h-5"></i></button>
+                </div>
             </div>
             <div class="flex-1 overflow-y-auto p-5 bg-slate-50 space-y-4">
                 <input id="employee-mode" type="hidden" value="create">
@@ -276,7 +297,9 @@
                         <label class="field"><span>Position</span><input id="emp-position" name="position"></label>
                         <label class="field"><span>Job Title</span><input id="emp-job-title" name="job_title"></label>
                         <label class="field"><span>Employment Type</span><select id="emp-type" name="employment_type"><option>Full-time</option><option>Part-time</option><option>Contract</option><option>Intern</option></select></label>
-                        <label class="field"><span>Status</span><select id="emp-status" name="employment_status"><option>Active</option><option>On Leave</option><option>Probation</option><option>Terminated</option></select></label>
+                        <label class="field"><span>Status</span><select id="emp-status" name="employment_status"><option>Active</option><option>On Leave</option><option>Probation</option><option>Resigned</option><option>Terminated</option></select></label>
+                        <label class="field"><span>Shift Start</span><input id="emp-shift-start" name="shift_start_time" type="time" value="09:00"></label>
+                        <label class="field"><span>Weekly Day Off</span><select id="emp-rest-days" name="weekly_rest_days" multiple size="3"><option value="monday">Monday</option><option value="tuesday">Tuesday</option><option value="wednesday">Wednesday</option><option value="thursday">Thursday</option><option value="friday">Friday</option><option value="saturday">Saturday</option><option value="sunday">Sunday</option></select></label>
                         <label class="field"><span>Joining Date</span><input id="emp-joining-date" name="joining_date" type="date"></label>
                         <label class="field"><span>Probation End</span><input id="emp-probation-end" name="probation_end_date" type="date"></label>
                         <label class="field"><span>Work Location</span><input id="emp-location" name="work_location"></label>
@@ -395,6 +418,11 @@
             document.querySelectorAll('.view-tab').forEach(tab => tab.addEventListener('click', () => switchView(tab.dataset.view)));
             document.getElementById('emp-first-name').addEventListener('input', syncEmployeeSlug);
             document.getElementById('emp-last-name').addEventListener('input', syncEmployeeSlug);
+            document.getElementById('attendance-pin-input').addEventListener('keydown', event => {
+                if (event.key === 'Enter') { event.preventDefault(); submitAttendancePin(); }
+                if (event.key === 'Escape') clearAttendancePin();
+            });
+            renderAttendanceKeypad();
             document.getElementById('dept-name').addEventListener('input', event => {
                 if (!activeDepartmentId) document.getElementById('dept-id').value = slugify(event.target.value);
             });
@@ -412,6 +440,41 @@
                 .field span { display: block; margin-bottom: .25rem; font-size: .75rem; font-weight: 800; color: #6b7280; }
                 .form-heading { font-weight: 900; color: #111827; }
                 .mini-button { width: 2.25rem; height: 2.25rem; border-radius: .5rem; border: 1px solid #e5e7eb; color: #64748b; display: flex; align-items: center; justify-content: center; }
+                .attendance-command-center { display: grid; grid-template-columns: minmax(260px, 30%) minmax(0, 1fr); gap: 1.25rem; align-items: stretch; }
+                .attendance-pin-panel, .attendance-podium-panel { border: 1px solid rgba(201,149,16,.30); border-radius: 1.25rem; background: radial-gradient(circle at 20% 0%, rgba(255,226,143,.28), transparent 42%), #fffdf7; box-shadow: 0 16px 38px rgba(72,52,15,.10); }
+                .attendance-pin-panel { padding: 1.35rem; display: flex; flex-direction: column; justify-content: center; min-height: 360px; }
+                .attendance-pin-kicker { color: #9a6b06; font-size: .65rem; font-weight: 900; letter-spacing: .18em; text-transform: uppercase; }
+                .attendance-pin-panel h3, .attendance-podium-panel h3 { margin: .35rem 0 0; color: #172033; font-size: 1.25rem; font-weight: 950; }
+                .attendance-pin-panel > p { color: #7b8492; font-size: .78rem; font-weight: 650; line-height: 1.35; margin: .45rem 0 1rem; }
+                .attendance-pin-state { color: #9aa1ad; font-size: .72rem; font-weight: 800; min-height: 1.1rem; }
+                .attendance-pin-input { width: 100%; margin: .55rem 0 .9rem; border: 1px solid #e5c96d; border-radius: .85rem; background: #fff; color: #172033; text-align: center; font-size: 1.75rem; font-weight: 950; letter-spacing: .38em; padding: .65rem .5rem .65rem .85rem; outline: none; box-shadow: inset 0 2px 8px rgba(64,45,4,.06); }
+                .attendance-pin-input:focus { border-color: #c99510; box-shadow: 0 0 0 4px rgba(201,149,16,.14); }
+                .attendance-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
+                .attendance-key { border: 1px solid #ead9a1; border-radius: .7rem; background: rgba(255,255,255,.86); color: #253047; font-size: .9rem; font-weight: 900; min-height: 2.25rem; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease; }
+                .attendance-key:hover { transform: translateY(-2px); box-shadow: 0 5px 12px rgba(72,52,15,.12); }
+                .attendance-key-muted { color: #8b6d27; background: #fff8e7; font-size: .68rem; }
+                .attendance-key-gold { color: #fff; border-color: #b88308; background: linear-gradient(135deg,#c99510,#8b5e04); font-size: .68rem; }
+                .attendance-pin-result { min-height: 2.4rem; margin-top: .75rem; color: #18a66f; font-size: .76rem; font-weight: 850; text-align: center; }
+                .attendance-pin-result.is-error { color: #c44d4d; }
+                .attendance-pin-result.is-success::before { content: '✓'; display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem; margin-right: .35rem; border-radius: 50%; color: #fff; background: #18a66f; box-shadow: 0 4px 12px rgba(24,166,111,.26); }
+                .attendance-podium-panel { padding: 1.25rem; }
+                .attendance-podium-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+                .attendance-podium-note { color: #9aa1ad; font-size: .68rem; font-weight: 800; text-align: right; }
+                .attendance-podium-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; align-items: end; margin-top: 1.1rem; }
+                .attendance-podium-column { min-width: 0; border: 1px solid rgba(201,149,16,.20); border-radius: 1rem; padding: .7rem; background: rgba(255,255,255,.72); }
+                .attendance-podium-column h4 { margin: 0 0 .65rem; color: #536071; font-size: .7rem; font-weight: 950; text-transform: uppercase; letter-spacing: .08em; }
+                .attendance-podium-list { display: flex; flex-direction: column; align-items: center; justify-content: end; gap: .5rem; min-height: 220px; }
+                .attendance-podium-person { width: 100%; border-radius: .9rem; padding: .5rem .35rem; text-align: center; background: linear-gradient(180deg,#fff,#f8f0d9); border: 1px solid rgba(201,149,16,.25); }
+                .attendance-podium-person.rank-1 { min-height: 142px; }
+                .attendance-podium-person.rank-2 { min-height: 116px; transform: scale(.94); }
+                .attendance-podium-person.rank-3 { min-height: 94px; transform: scale(.88); }
+                .attendance-podium-person img, .attendance-podium-photo-placeholder { width: 3.25rem; height: 3.25rem; margin: 0 auto .3rem; border-radius: .8rem; object-fit: cover; object-position: center 40%; border: 2px solid #d5ae3e; background: #f5ead0; }
+                .attendance-podium-person.rank-1 img, .attendance-podium-person.rank-1 .attendance-podium-photo-placeholder { width: 4.15rem; height: 4.15rem; border-color: #c99510; }
+                .attendance-podium-rank { color: #a87908; font-size: .66rem; font-weight: 950; }
+                .attendance-podium-name { overflow: hidden; color: #253047; font-size: .68rem; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
+                .attendance-podium-score { color: #8d96a4; font-size: .58rem; font-weight: 800; }
+                @media (max-width: 900px) { .attendance-command-center { grid-template-columns: 1fr; } .attendance-pin-panel { max-width: 360px; width: 100%; margin: 0 auto; } }
+                @media (max-width: 640px) { .attendance-podium-grid { grid-template-columns: repeat(3, 190px); overflow-x: auto; padding-bottom: .5rem; } }
             `;
             document.head.appendChild(style);
         }
@@ -487,22 +550,109 @@
             const table = document.getElementById('attendance-table');
             if (!table) return;
             try {
-                attendanceData = await apiFetch(`/api/attendance/${TENANT_ID}/report`);
+                const [dailyPayload, weeklyPayload] = await Promise.all([
+                    apiFetch(`/api/attendance/${TENANT_ID}/report`),
+                    apiFetch(`/api/attendance/${TENANT_ID}/report?period=weekly`)
+                ]);
+                attendanceData = dailyPayload;
                 const summary = attendanceData.summary || {};
                 document.getElementById('attendance-date-label').innerText = `Attendance · ${attendanceData.business_date || 'Today'} (${attendanceData.timezone || ''})`;
                 document.getElementById('attendance-total').innerText = summary.employee_count || 0;
                 document.getElementById('attendance-present').innerText = summary.present_count || 0;
                 document.getElementById('attendance-absent').innerText = summary.absent_count || 0;
+                renderAttendancePodium(weeklyPayload.records || []);
                 table.innerHTML = (attendanceData.records || []).map(record => {
                     const present = record.status === 'Present';
+                    const late = record.status === 'Late';
+                    const dayOff = record.status === 'Day off';
                     const arrival = record.clock_in_at ? new Date(record.clock_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
-                    return `<div class="grid grid-cols-[1.1fr_.8fr_.8fr_.7fr] gap-4 px-5 py-4 items-center"><div><p class="font-black text-gray-900">${escapeHtml(record.employee_name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(record.employee_number)}</p></div><p class="text-sm font-bold text-gray-600">${escapeHtml(record.position || 'Employee')}</p><span class="w-fit rounded-md px-2 py-1 text-xs font-black ${present ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}">${escapeHtml(record.status)}</span><p class="text-sm font-black text-gray-700">${arrival}</p></div>`;
+                    return `<div class="grid grid-cols-[1.1fr_.8fr_.8fr_.7fr] gap-4 px-5 py-4 items-center"><div><p class="font-black text-gray-900">${escapeHtml(record.employee_name)}</p><p class="text-xs font-bold text-gray-400">${escapeHtml(record.employee_number)}</p></div><p class="text-sm font-bold text-gray-600">${escapeHtml(record.position || 'Employee')}</p><span class="w-fit rounded-md px-2 py-1 text-xs font-black ${present ? 'bg-emerald-50 text-emerald-700' : late ? 'bg-amber-50 text-amber-700' : dayOff ? 'bg-slate-100 text-slate-600' : 'bg-red-50 text-red-600'}">${escapeHtml(record.status)}</span><p class="text-sm font-black text-gray-700">${arrival}</p></div>`;
                 }).join('') || emptyRow('No employee attendance records found.');
             } catch (err) {
                 console.error('Attendance load failed:', err);
                 table.innerHTML = emptyRow('Attendance could not be loaded. Administrator access is required.');
             }
             lucide.createIcons();
+        }
+
+        function renderAttendanceKeypad() {
+            const keypad = document.getElementById('attendance-keypad');
+            if (!keypad) return;
+            keypad.innerHTML = [1,2,3,4,5,6,7,8,9,'clear',0,'enter'].map(key => {
+                if (key === 'clear') return '<button type="button" class="attendance-key attendance-key-muted" onclick="clearAttendancePin()">Clear</button>';
+                if (key === 'enter') return '<button type="button" class="attendance-key attendance-key-gold" onclick="submitAttendancePin()">Enter</button>';
+                return `<button type="button" class="attendance-key" onclick="appendAttendancePin('${key}')">${key}</button>`;
+            }).join('');
+        }
+
+        function appendAttendancePin(digit) {
+            const input = document.getElementById('attendance-pin-input');
+            if (!input || input.value.length >= 4) return;
+            input.value += String(digit);
+            document.getElementById('attendance-pin-state').innerText = `${input.value.length}/4 digits`;
+            if (input.value.length === 4) submitAttendancePin();
+            input.focus();
+        }
+
+        function clearAttendancePin() {
+            const input = document.getElementById('attendance-pin-input');
+            if (input) input.value = '';
+            const state = document.getElementById('attendance-pin-state');
+            if (state) state.innerText = 'Waiting for four digits';
+            const result = document.getElementById('attendance-pin-result');
+            if (result) { result.className = 'attendance-pin-result'; result.innerText = ''; }
+            input?.focus();
+        }
+
+        async function submitAttendancePin() {
+            const input = document.getElementById('attendance-pin-input');
+            const result = document.getElementById('attendance-pin-result');
+            if (!input || !result || !/^\d{4}$/.test(input.value)) {
+                if (result) { result.className = 'attendance-pin-result is-error'; result.innerText = 'Enter four digits'; }
+                return;
+            }
+            result.className = 'attendance-pin-result';
+            result.innerText = 'Checking…';
+            try {
+                const response = await fetch(`${API_BASE}/api/auth/${TENANT_ID}/pin-login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: input.value }) });
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(payload.detail || 'Invalid PIN');
+                const user = payload.user || {};
+                result.className = 'attendance-pin-result is-success';
+                result.innerText = `${user.employee_name || user.username || 'Employee'} checked in · ${user.attendance_status || 'Recorded'}`;
+                document.getElementById('attendance-pin-state').innerText = 'Attendance recorded';
+                input.value = '';
+                await loadAttendance();
+            } catch (err) {
+                result.className = 'attendance-pin-result is-error';
+                result.innerText = err.message || 'PIN could not be verified';
+                input.select();
+            }
+            input.focus();
+        }
+
+        function podiumGroup(record) {
+            const text = `${record.position || ''} ${record.department || ''}`.toLowerCase();
+            if (/waiter|server|service/.test(text)) return 'Waiters';
+            if (/chef|kitchen|cook|barista|baker/.test(text)) return 'Chefs';
+            return 'Employees';
+        }
+
+        function renderAttendancePodium(records) {
+            const podium = document.getElementById('attendance-podium');
+            if (!podium) return;
+            const groups = { Waiters: [], Chefs: [], Employees: [] };
+            (records || []).forEach(record => groups[podiumGroup(record)].push(record));
+            const order = ['Waiters', 'Chefs', 'Employees'];
+            podium.innerHTML = order.map(group => {
+                const ranked = groups[group].sort((a,b) => (Number(b.days_present || 0) - Number(a.days_present || 0)) || (Number(a.late_minutes || 0) - Number(b.late_minutes || 0))).slice(0,3);
+                return `<div class="attendance-podium-column"><h4>${group} of the week</h4><div class="attendance-podium-list">${[0,1,2].map(index => {
+                    const record = ranked[index];
+                    if (!record) return `<div class="attendance-podium-person rank-${index+1}"><div class="attendance-podium-photo-placeholder"></div><div class="attendance-podium-rank">#${index+1}</div><div class="attendance-podium-name">Open place</div><div class="attendance-podium-score">Awaiting data</div></div>`;
+                    const photo = record.profile_photo ? `<img src="${escapeHtml(record.profile_photo)}" alt="${escapeHtml(record.employee_name)}">` : '<div class="attendance-podium-photo-placeholder"></div>';
+                    return `<div class="attendance-podium-person rank-${index+1}">${photo}<div class="attendance-podium-rank">#${index+1}</div><div class="attendance-podium-name">${escapeHtml(record.employee_name)}</div><div class="attendance-podium-score">${Number(record.days_present || 0)} days · ${Number(record.late_minutes || 0)}m late</div></div>`;
+                }).join('')}</div></div>`;
+            }).join('');
         }
 
         function renderAll() {
@@ -773,6 +923,8 @@
             document.getElementById('employee-error').innerText = "";
             document.getElementById('profile-extras').classList.toggle('hidden', !employeeId);
             document.getElementById('employee-mode').value = employeeId ? 'edit' : 'create';
+            document.getElementById('employee-exit-actions').classList.toggle('hidden', !employeeId);
+            document.getElementById('employee-exit-actions').classList.toggle('flex', Boolean(employeeId));
             document.getElementById('employee-kicker').innerText = employeeId ? 'Employee profile' : 'New employee';
             document.getElementById('employee-title').innerText = 'Employee Profile';
             document.getElementById('emp-id').readOnly = Boolean(employeeId);
@@ -792,12 +944,13 @@
                 id: 'emp-id', employee_id: 'emp-employee-id', first_name: 'emp-first-name', middle_name: 'emp-middle-name', last_name: 'emp-last-name', preferred_name: 'emp-preferred-name',
                 gender: 'emp-gender', date_of_birth: 'emp-date-of-birth', nationality: 'emp-nationality', employee_number: 'emp-number', department_id: 'emp-department',
                 manager_employee_id: 'emp-manager', position: 'emp-position', job_title: 'emp-job-title', employment_type: 'emp-type', employment_status: 'emp-status',
-                joining_date: 'emp-joining-date', probation_end_date: 'emp-probation-end', work_location: 'emp-location', branch: 'emp-branch', work_email: 'emp-work-email',
+                joining_date: 'emp-joining-date', probation_end_date: 'emp-probation-end', work_location: 'emp-location', branch: 'emp-branch', work_email: 'emp-work-email', shift_start_time: 'emp-shift-start',
                 personal_email: 'emp-personal-email', mobile_phone: 'emp-mobile-phone', emergency_contact: 'emp-emergency-contact', address: 'emp-address',
                 city: 'emp-city', national_id: 'emp-national-id', tax_number: 'emp-tax-number', bank_name: 'emp-bank-name', account_number: 'emp-account-number',
                 linked_user_account: 'emp-linked-user'
             };
             Object.entries(map).forEach(([key, id]) => document.getElementById(id).value = employee[key] || "");
+            Array.from(document.getElementById('emp-rest-days').options).forEach(option => option.selected = (employee.weekly_rest_days || []).includes(option.value));
             document.getElementById('emp-roles').value = (employee.roles || []).join(', ');
         }
 
@@ -819,9 +972,35 @@
             const form = document.getElementById('employee-form');
             const data = Object.fromEntries(new FormData(form).entries());
             data.roles = String(data.roles || "").split(',').map(item => item.trim()).filter(Boolean);
+            data.weekly_rest_days = Array.from(document.getElementById('emp-rest-days').selectedOptions).map(option => option.value);
             data.permissions = data.roles.includes('HR') ? ['employees:read', 'employees:write', 'departments:write'] : ['profile:read', 'documents:read'];
-            data.is_active = data.employment_status !== 'Terminated';
+            data.is_active = !['Resigned', 'Terminated'].includes(data.employment_status);
             return data;
+        }
+
+        async function setEmployeeExitStatus(status) {
+            if (!activeEmployeeId) return;
+            const employee = employees.find(item => item.id === activeEmployeeId);
+            const name = employee?.full_name || document.getElementById('employee-title')?.innerText || 'this employee';
+            if (!confirm(`Mark ${name} as ${status}? This will revoke system access and remove the employee from active operational lists while preserving historical records.`)) return;
+            setSyncStatus(`Marking employee ${status.toLowerCase()}...`);
+            try {
+                await apiFetch(`/api/employees/${TENANT_ID}/${encodeURIComponent(activeEmployeeId)}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ employment_status: status, is_active: false }),
+                });
+                const linkedUser = users.find(user => String(user.employee_id || '') === String(activeEmployeeId));
+                if (linkedUser?.id) {
+                    await apiFetch(`/api/users/${TENANT_ID}/${encodeURIComponent(linkedUser.id)}/deactivate`, { method: 'POST' });
+                }
+                closeEmployeeEditor();
+                await refreshEmployees();
+                setSyncStatus(`Employee marked ${status.toLowerCase()}`);
+            } catch (err) {
+                console.error(`Employee ${status.toLowerCase()} failed:`, err);
+                document.getElementById('employee-error').innerText = `Employee could not be marked ${status.toLowerCase()}.`;
+                setSyncStatus(`${status} failed`, true);
+            }
         }
 
         async function saveEmployee(event) {
