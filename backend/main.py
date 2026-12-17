@@ -2090,6 +2090,9 @@ def ensure_order_columns(connection: sqlite3.Connection):
     connection.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_session_ticket ON orders (tenant_id, session_id, session_ticket_number) WHERE session_id != '' AND session_ticket_number > 0"
     )
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_tenant_created ON orders (tenant_id, created_at)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_tenant_session_created ON orders (tenant_id, session_id, created_at)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_tenant_status_created ON orders (tenant_id, status, created_at)")
 
 
 def ensure_payment_columns(connection: sqlite3.Connection):
@@ -2108,6 +2111,12 @@ def ensure_payment_columns(connection: sqlite3.Connection):
     for column_name, definition in additions.items():
         if column_name not in columns:
             connection.execute(f"ALTER TABLE order_payments ADD COLUMN {column_name} {definition}")
+    # Reporting and reconciliation indexes. These do not alter data or API
+    # behavior; they only avoid full-table scans for tenant/session reports.
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_order_payments_tenant_order ON order_payments (tenant_id, order_id)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_order_payments_tenant_created ON order_payments (tenant_id, created_at)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_order_payments_tenant_method_created ON order_payments (tenant_id, method, created_at)")
+    connection.execute("CREATE INDEX IF NOT EXISTS idx_order_payments_tenant_status ON order_payments (tenant_id, verification_status)")
 
 
 def ensure_inventory_movement_columns(connection: sqlite3.Connection):
