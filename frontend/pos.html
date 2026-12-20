@@ -1128,6 +1128,7 @@
                             status: ['ORDER_CANCELLED', 'CANCELLATION_DECIDED'].includes(eventPayload.event) ? 'available' : 'occupied',
                             current_order_id: eventOrder.id,
                             guest_count: eventOrder.guest_count || 0,
+                            waiter_name: eventOrder.waiter_name || '',
                             order_status: eventOrder.status
                         });
                         if (['ORDER_CANCELLED', 'CANCELLATION_DECIDED'].includes(eventPayload.event)) void loadTables();
@@ -1256,6 +1257,7 @@
                 status,
                 current_order_id: status === 'available' ? null : (event.current_order_id ?? event.id ?? table.current_order_id ?? null),
                 guest_count: event.guest_count ?? table.guest_count ?? 0,
+                waiter_name: status === 'available' ? '' : (event.waiter_name ?? table.waiter_name ?? ''),
                 draft_order: event.order_status === 'draft' || event.draft_order === true
             } : table);
             renderTableOptions(floorTables);
@@ -1338,6 +1340,7 @@
                 const shape = ['square', 'round', 'rectangle'].includes(layout.shape) ? layout.shape : defaultShape;
                 const disabled = !floorEditing && (!registerOpen || ['reserved', 'cleaning'].includes(table.status));
                 const label = table.status === 'available' ? 'Free' : table.status === 'occupied' ? 'Occupied' : `${table.status[0].toUpperCase()}${table.status.slice(1)}`;
+                const waiterLabel = table.status === 'occupied' && table.waiter_name ? `<span class="max-w-full truncate text-[9px] font-extrabold normal-case tracking-normal opacity-90" title="Waiter: ${escapeHtml(table.waiter_name)}">${escapeHtml(firstName(table.waiter_name))}</span>` : '';
                 const statusTone = table.status === 'occupied' ? 'bg-white/15 text-white' : 'bg-white/70 text-current';
                 const x = Number.isFinite(Number(layout.x)) ? Number(layout.x) : defaultX;
                 const y = Number.isFinite(Number(layout.y)) ? Number(layout.y) : defaultY;
@@ -1345,7 +1348,7 @@
                 const position = visualMap ? ` style="left:${x}%;top:${y}%;${dimensions}"` : '';
                 const classes = `floor-table-card floor-${escapeHtml(table.status)} ${shape === 'rectangle' ? 'large-floor-table' : ''} ${shape === 'round' ? 'round-floor-table' : ''} rounded-xl border-2 p-3 text-center flex flex-col items-center justify-center gap-2 disabled:opacity-60`;
                 const draftBadge = table.draft_order ? '<span class="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-[11px] font-black text-white shadow-sm" title="Draft order">!</span>' : '';
-                return `<button ${disabled ? 'disabled' : ''} data-floor-table="${escapeHtml(table.id)}"${position} class="${classes} relative">${draftBadge}<span class="text-xl font-black leading-tight">${escapeHtml(table.name)}</span><span class="table-status-label rounded-full ${statusTone} px-2 py-1 text-[9px] font-black uppercase tracking-wide">${escapeHtml(label)}</span></button>`;
+                return `<button ${disabled ? 'disabled' : ''} data-floor-table="${escapeHtml(table.id)}"${position} class="${classes} relative">${draftBadge}<span class="text-xl font-black leading-tight">${escapeHtml(table.name)}</span><span class="table-status-label rounded-full ${statusTone} px-2 py-1 text-[9px] font-black uppercase tracking-wide">${escapeHtml(label)}</span>${waiterLabel}</button>`;
             }).join('');
             grid.querySelectorAll('[data-floor-table]').forEach(button => {
                 button.addEventListener('click', () => {

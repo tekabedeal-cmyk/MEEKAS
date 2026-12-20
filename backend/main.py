@@ -4155,7 +4155,7 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
         if order_ids:
             placeholders = ",".join("?" for _ in order_ids)
             linked_orders = connection.execute(
-                f"SELECT id, status, session_id, metadata_json FROM orders WHERE tenant_id = ? AND id IN ({placeholders})",
+                f"SELECT id, status, session_id, metadata_json, waiter_name FROM orders WHERE tenant_id = ? AND id IN ({placeholders})",
                 [tenant_id, *order_ids],
             ).fetchall()
             order_statuses = {int(item["id"]): item["status"] for item in linked_orders}
@@ -4176,7 +4176,7 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value,
         }
         active_rows = connection.execute(
-            "SELECT id, table_number, status, session_id, guest_count, updated_at, created_at, metadata_json FROM orders WHERE tenant_id = ? AND status IN (?, ?, ?, ?, ?, ?)",
+            "SELECT id, table_number, status, session_id, guest_count, updated_at, created_at, metadata_json, waiter_name FROM orders WHERE tenant_id = ? AND status IN (?, ?, ?, ?, ?, ?)",
             [tenant_id, *sorted(active_statuses)],
         ).fetchall()
         active_by_table = {}
@@ -4255,6 +4255,11 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             status = None
         table["order_status"] = status or ""
         table["draft_order"] = status == OrderStatus.draft.value
+        current_order_id = table.get("current_order_id")
+        table["waiter_name"] = next(
+            (str(item["waiter_name"] or "").strip() for item in active_rows if current_order_id is not None and int(item["id"]) == int(current_order_id)),
+            "",
+        )
         tables.append(table)
     return tables
 
@@ -8923,7 +8928,7 @@ async def create_order_draft(tenant_id: str, draft: DraftOrderUpsert, authorizat
     save_order(tenant_id, record)
     with get_db_connection() as connection:
         set_restaurant_table_state(connection, tenant_id, str(draft.table_number), "occupied", draft.guest_count, draft.id)
-    await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": str(draft.table_number), "status": "occupied", "current_order_id": draft.id, "guest_count": draft.guest_count}})
+    await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": str(draft.table_number), "status": "occupied", "current_order_id": draft.id, "guest_count": draft.guest_count, "waiter_name": record.get("waiter_name", "")}})
     return {"status": "success", "order": record}
 
 
@@ -8949,7 +8954,9 @@ async def update_order_draft(tenant_id: str, order_id: int, draft: DraftOrderUps
         if old_table_id and old_table_id != new_table_id and old_table_id != "Walk-in":
             set_restaurant_table_state(connection, tenant_id, old_table_id, "available", 0, None)
         set_restaurant_table_state(connection, tenant_id, str(draft.table_number), "occupied", draft.guest_count, order_id)
-    await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": str(draft.table_number), "status": "occupied", "current_order_id": order_id, "guest_count": draft.guest_count}})
+    if old_table_id and old_table_id != new_table_id and old_table_id != "Walk-in":
+        await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": old_table_id, "status": "available", "current_order_id": None, "guest_count": 0, "waiter_name": ""}})
+    await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": str(draft.table_number), "status": "occupied", "current_order_id": order_id, "guest_count": draft.guest_count, "waiter_name": record.get("waiter_name", "")}})
     return {"status": "success", "order": record}
 
 
@@ -8968,7 +8975,7 @@ async def discard_order_draft(tenant_id: str, order_id: int, authorization: str 
     if table_id and table_id != "Walk-in":
         with get_db_connection() as connection:
             set_restaurant_table_state(connection, tenant_id, table_id, "available", 0, None)
-        await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": table_id, "status": "available", "current_order_id": None, "guest_count": 0}})
+        await broadcast_order_event(tenant_id, {"event": "TABLE_UPDATED", "data": {"table_id": table_id, "status": "available", "current_order_id": None, "guest_count": 0, "waiter_name": ""}})
     return {"status": "success", "order": discarded}
 
 
@@ -9317,6 +9324,7 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
                     "status": table.get("status", "available"),
                     "current_order_id": table.get("current_order_id"),
                     "guest_count": table.get("guest_count", 0),
+                    "waiter_name": table.get("waiter_name", ""),
                 }})
     return response
 
