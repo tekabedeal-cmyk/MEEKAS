@@ -97,6 +97,16 @@ DB_PATH = Path(os.environ.get("GEZI_SQLITE_DB_PATH", Path(__file__).with_name("g
 FRONTEND_PATH = Path(__file__).resolve().parent.parent / "frontend"
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 
+# Stable table IDs remain private storage keys; these are the corresponding
+# user-facing names from the approved POS floor plan.
+DEFAULT_INSIDE_TABLE_NAMES = {
+    "I-1": "R 3", "I-2": "R 2", "I-3": "R 1", "R 4": "R 4", "I-5": "R 5", "I-6": "R 6",
+    "I-7": "CO 1", "I-8": "CO 2", "I-9": "CO 3", "I-10": "B 2", "I-11": "B 1",
+    "I-12": "C 1", "I-13": "C 2", "I-14": "C 3", "I-15": "C 5", "I-16": "C 6", "I-17": "C 7",
+    "I-18": "C 9", "I-19": "C 10", "I-20": "C 11", "I-21": "C 13", "I-22": "C 14", "I-23": "C 15",
+    "I-24": "B 3", "I-25": "B 4", "I-26": "B 5", "I-27": "C 4", "I-28": "C 8", "I-29": "C 12", "I-30": "C 16",
+}
+
 # Never use a wildcard origin with credentialed browser requests.  Production
 # deployments should set GEZI_CORS_ORIGINS to a comma-separated list of their
 # HTTPS application origins; the defaults keep the current IP and local setup
@@ -206,6 +216,7 @@ class ItemStatus(str, Enum):
 
 
 class OrderItem(BaseModel):
+    line_id: str = Field(default_factory=lambda: secrets.token_hex(12))
     product_id: str | None = None
     name: str
     price: float = Field(ge=0)
@@ -221,6 +232,9 @@ class OrderItem(BaseModel):
     category: str = ""
     category_label: str = ""
     routing: str = "kds"
+    is_cancelled: bool = False
+    cancellation_status: str = ""
+    cancellation_request_id: str = ""
 
 
 class OrderCreate(BaseModel):
@@ -327,6 +341,7 @@ class OrderPaymentCreate(BaseModel):
 
 class PaymentVerificationRequest(BaseModel):
     note: str = ""
+    received_amount: float | None = Field(default=None, ge=0)
 
 
 class PaymentNotReceivedRequest(BaseModel):
@@ -359,6 +374,10 @@ class OrderActionRequest(BaseModel):
 class CancellationRequestCreate(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
     cancel_all: bool = False
+
+
+class ItemCancellationRequestCreate(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class CancellationDecisionRequest(BaseModel):
@@ -1328,6 +1347,12 @@ def init_db():
             """
         )
         ensure_pos_session_columns(connection)
+        # A restaurant has one shared live register session. This constraint
+        # remains effective even if another process reaches the database.
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_pos_sessions_one_active_per_tenant "
+            "ON pos_sessions (tenant_id) WHERE status = 'active'"
+        )
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS pos_cash_movements (
@@ -1885,6 +1910,59 @@ def init_db():
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pos_item_cancellation_requests (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                order_id INTEGER NOT NULL,
+                line_id TEXT NOT NULL,
+                session_id TEXT NOT NULL DEFAULT '',
+                ticket_number INTEGER NOT NULL DEFAULT 0,
+                table_number TEXT NOT NULL DEFAULT '',
+                waiter_name TEXT NOT NULL DEFAULT '',
+                item_snapshot_json TEXT NOT NULL DEFAULT '{}',
+                reason TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                requested_by_user_id TEXT NOT NULL DEFAULT '',
+                requested_by_employee_id TEXT NOT NULL DEFAULT '',
+                requested_by_name TEXT NOT NULL DEFAULT '',
+                requested_by_role TEXT NOT NULL DEFAULT '',
+                requested_at TEXT NOT NULL,
+                decided_by_user_id TEXT NOT NULL DEFAULT '',
+                decided_by_employee_id TEXT NOT NULL DEFAULT '',
+                decided_by_name TEXT NOT NULL DEFAULT '',
+                decided_by_role TEXT NOT NULL DEFAULT '',
+                decision_note TEXT NOT NULL DEFAULT '',
+                decided_at TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_item_cancellations_recent ON pos_item_cancellation_requests (tenant_id, requested_at DESC)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_item_cancellations_session ON pos_item_cancellation_requests (tenant_id, session_id, requested_at DESC)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_item_cancellations_status ON pos_item_cancellation_requests (tenant_id, status, requested_at DESC)")
+        # Give every existing order line a persistent identifier so a request
+        # continues to target the same line after reloads or order edits.
+        for order_row in connection.execute("SELECT tenant_id, id, items_json FROM orders").fetchall():
+            try:
+                stored_items = json.loads(order_row["items_json"] or "[]")
+            except (TypeError, ValueError):
+                continue
+            changed = False
+            for item in stored_items:
+                if not item.get("line_id"):
+                    item["line_id"] = secrets.token_hex(12)
+                    changed = True
+                for key, default in (("is_cancelled", False), ("cancellation_status", ""), ("cancellation_request_id", "")):
+                    if key not in item:
+                        item[key] = default
+                        changed = True
+            if changed:
+                connection.execute(
+                    "UPDATE orders SET items_json = ? WHERE tenant_id = ? AND id = ?",
+                    (json.dumps(stored_items), order_row["tenant_id"], order_row["id"]),
+                )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_orders_lookup ON orders (tenant_id, status, table_number, created_at)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_order_payments_order ON order_payments (tenant_id, order_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_kitchen_print_jobs_status ON kitchen_print_jobs (tenant_id, status, created_at)")
@@ -1901,23 +1979,19 @@ def init_db():
         clear_seeded_menu_images_once(connection, "tenant_001")
         seed_default_hr(connection, "tenant_001")
         seed_default_security(connection, "tenant_001")
+        migrate_restaurant_table_ids_to_names(connection, "tenant_001")
         seed_default_restaurant_tables(connection, "tenant_001")
         ensure_reference_floor_table_layout(connection, "tenant_001")
+        migrate_legacy_session_report_table_names(connection, "tenant_001")
 
 
 def ensure_reference_floor_table_layout(connection: sqlite3.Connection, tenant_id: str):
-    """Keep the named Inside layout from the approved café floor plan in sync.
+    """Repair legacy default names while preserving names edited in the POS.
 
-    Geometry remains editable through the admin UI; this migration only fills the
-    named table positions and adds the requested B 6 position when absent.
+    Stable IDs are internal references. The restaurant_tables.name field is the
+    canonical user-facing name. Only rows that still carry an old I-* label are
+    migrated; a later name chosen in the frontend must survive server restarts.
     """
-    names = {
-        "I-1": "R 3", "I-2": "R 2", "I-3": "R 1", "R 4": "R 4", "I-5": "R 5", "I-6": "R 6",
-        "I-7": "CO 1", "I-8": "CO 2", "I-9": "CO 3", "I-10": "B 2", "I-11": "B 1",
-        "I-12": "C 1", "I-13": "C 2", "I-14": "C 3", "I-15": "C 5", "I-16": "C 6", "I-17": "C 7",
-        "I-18": "C 9", "I-19": "C 10", "I-20": "C 11", "I-21": "C 13", "I-22": "C 14", "I-23": "C 15",
-        "I-24": "B 3", "I-25": "B 4", "I-26": "B 5", "I-27": "C 4", "I-28": "C 8", "I-29": "C 12", "I-30": "C 16",
-    }
     # ``B 3`` was previously seeded as a separate Main Floor record.  The
     # approved frontend floor plan uses I-24 as the only B 3 table.  Remove
     # that legacy duplicate only when it has no order references; historical
@@ -1936,9 +2010,9 @@ def ensure_reference_floor_table_layout(connection: sqlite3.Connection, tenant_i
                 "DELETE FROM restaurant_tables WHERE tenant_id = ? AND id = ? AND name = ? AND zone = ?",
                 (tenant_id, "B 3", "B 3", "Main Floor"),
             )
-    for table_id, name in names.items():
+    for table_id, name in DEFAULT_INSIDE_TABLE_NAMES.items():
         connection.execute(
-            "UPDATE restaurant_tables SET name = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND zone = 'Inside'",
+            "UPDATE restaurant_tables SET name = ?, updated_at = ? WHERE tenant_id = ? AND id = ? AND zone = 'Inside' AND (name = id OR name LIKE 'I-%')",
             (name, datetime.now(timezone.utc).isoformat(), tenant_id, table_id),
         )
     layout_rows = connection.execute(
@@ -1978,6 +2052,147 @@ def ensure_reference_floor_table_layout(connection: sqlite3.Connection, tenant_i
             """,
             (tenant_id, "B 6", "B 6", '{"layout":{"shape":"square","width":6,"height":10,"x":82,"y":10}}', timestamp, timestamp),
         )
+
+
+def migrate_restaurant_table_ids_to_names(connection, tenant_id: str):
+    """Make the approved POS table labels the stored IDs and migrate references."""
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS restaurant_table_aliases (
+            tenant_id TEXT NOT NULL, alias_id TEXT NOT NULL, table_id TEXT NOT NULL,
+            PRIMARY KEY (tenant_id, alias_id)
+        )"""
+    )
+    rows = connection.execute(
+        "SELECT id, name FROM restaurant_tables WHERE tenant_id = ? ORDER BY id", (tenant_id,)
+    ).fetchall()
+    renames = {str(row["id"]): str(row["name"]).strip() for row in rows
+               if str(row["id"]) != str(row["name"]).strip()}
+    if not renames:
+        return
+    targets = [name for name in renames.values()]
+    if len(set(targets)) != len(targets):
+        raise RuntimeError("Cannot canonicalize table IDs: frontend table names are not unique")
+    occupied = {str(row["id"]) for row in rows}
+    for old_id, new_id in renames.items():
+        if new_id in occupied and new_id not in renames:
+            raise RuntimeError(f"Cannot canonicalize table ID {old_id}: {new_id} is already assigned")
+    for old_id, new_id in renames.items():
+        connection.execute(
+            "INSERT INTO restaurant_table_aliases (tenant_id, alias_id, table_id) VALUES (?, ?, ?) "
+            "ON CONFLICT(tenant_id, alias_id) DO UPDATE SET table_id = excluded.table_id",
+            (tenant_id, old_id, new_id),
+        )
+    # Preserve compatibility for any aliases recorded by an earlier migration.
+    for old_id, new_id in renames.items():
+        connection.execute(
+            "UPDATE restaurant_table_aliases SET table_id = ? WHERE tenant_id = ? AND table_id = ?",
+            (new_id, tenant_id, old_id),
+        )
+    for table, column in (("orders", "table_number"),
+                          ("restaurant_reservations", "table_id"),
+                          ("pos_item_cancellation_requests", "table_number")):
+        for old_id, new_id in renames.items():
+            connection.execute(
+                f"UPDATE {table} SET {column} = ? WHERE tenant_id = ? AND {column} = ?",
+                (new_id, tenant_id, old_id),
+            )
+    def rewrite_json(value):
+        if isinstance(value, dict):
+            rewritten = {}
+            for key, item in value.items():
+                if key in {"table_id", "table_number", "table"} and isinstance(item, str):
+                    rewritten[key] = renames.get(item, item)
+                else:
+                    rewritten[key] = rewrite_json(item)
+            return rewritten
+        if isinstance(value, list):
+            return [rewrite_json(item) for item in value]
+        return value
+    for table, key_column, json_column in (
+        ("kitchen_print_jobs", "id", "payload_json"),
+        ("pos_sync_events", "id", "payload_json"),
+        ("orders", "id", "metadata_json"),
+        ("notifications", "id", "metadata_json"),
+        ("pos_session_report_snapshots", "session_id", "report_json"),
+    ):
+        rows_json = connection.execute(
+            f"SELECT {key_column}, {json_column} FROM {table} WHERE tenant_id = ?", (tenant_id,)
+        ).fetchall()
+        for row in rows_json:
+            try:
+                value = rewrite_json(json.loads(row[json_column] or "{}"))
+                serialized = json.dumps(value, sort_keys=True, separators=(",", ":"))
+            except (TypeError, ValueError):
+                continue
+            if serialized != row[json_column]:
+                if table == "pos_session_report_snapshots":
+                    digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+                    connection.execute(
+                        f"UPDATE {table} SET {json_column} = ?, report_hash = ? WHERE tenant_id = ? AND {key_column} = ?",
+                        (serialized, digest, tenant_id, row[key_column]),
+                    )
+                else:
+                    connection.execute(
+                        f"UPDATE {table} SET {json_column} = ? WHERE tenant_id = ? AND {key_column} = ?",
+                        (serialized, tenant_id, row[key_column]),
+                    )
+    staged = {}
+    for index, old_id in enumerate(renames, start=1):
+        temporary_id = f"__table_key_migration_{index}_{secrets.token_hex(4)}__"
+        staged[old_id] = temporary_id
+        connection.execute(
+            "UPDATE restaurant_tables SET id = ? WHERE tenant_id = ? AND id = ?",
+            (temporary_id, tenant_id, old_id),
+        )
+    for old_id, new_id in renames.items():
+        connection.execute(
+            "UPDATE restaurant_tables SET id = ?, name = ?, updated_at = ? WHERE tenant_id = ? AND id = ?",
+            (new_id, new_id, datetime.now(timezone.utc).isoformat(), tenant_id, staged[old_id]),
+        )
+
+
+def migrate_legacy_session_report_table_names(connection, tenant_id: str):
+    """Persist current frontend names into old locked reports without touching totals."""
+    table_names = dict(DEFAULT_INSIDE_TABLE_NAMES)
+    table_names.update({
+        str(row["id"]): str(row["name"])
+        for row in connection.execute(
+            "SELECT id, name FROM restaurant_tables WHERE tenant_id = ?",
+            (tenant_id,),
+        ).fetchall()
+    })
+    snapshots = connection.execute(
+        "SELECT session_id, report_json FROM pos_session_report_snapshots WHERE tenant_id = ?",
+        (tenant_id,),
+    ).fetchall()
+    for snapshot in snapshots:
+        try:
+            report = json.loads(snapshot["report_json"] or "{}")
+        except (TypeError, ValueError):
+            continue
+        changed = False
+        for section in ("orders", "recent_orders"):
+            entries = report.get(section) or []
+            if not isinstance(entries, list):
+                continue
+            for order in entries:
+                if not isinstance(order, dict):
+                    continue
+                table_id = str(order.get("table_number") or "")
+                if table_id in {"", "Walk-in", "99"}:
+                    display_name = "Walk-in"
+                else:
+                    display_name = table_names.get(table_id) or order.get("table_name") or table_id
+                if order.get("table_name") != display_name:
+                    order["table_name"] = display_name
+                    changed = True
+        if changed:
+            serialized = json.dumps(report, sort_keys=True, separators=(",", ":"))
+            digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+            connection.execute(
+                "UPDATE pos_session_report_snapshots SET report_json = ?, report_hash = ? WHERE tenant_id = ? AND session_id = ?",
+                (serialized, digest, tenant_id, snapshot["session_id"]),
+            )
 
 
 def ensure_pos_session_columns(connection: sqlite3.Connection):
@@ -2107,6 +2322,10 @@ def ensure_payment_columns(connection: sqlite3.Connection):
         "verified_by_role": "TEXT NOT NULL DEFAULT ''",
         "verified_at": "TEXT NOT NULL DEFAULT ''",
         "verification_note": "TEXT NOT NULL DEFAULT ''",
+        "cashier_received_amount": "REAL NOT NULL DEFAULT 0",
+        "cashier_handoff_status": "TEXT NOT NULL DEFAULT 'pending'",
+        "cashier_received_at": "TEXT NOT NULL DEFAULT ''",
+        "cashier_received_by_user_id": "TEXT NOT NULL DEFAULT ''",
     }
     for column_name, definition in additions.items():
         if column_name not in columns:
@@ -2768,6 +2987,7 @@ def normalize_order_items(items: list[dict]) -> list[dict]:
     normalized_items = []
     for item in items:
         item_record = dict(item)
+        item_record.setdefault("line_id", secrets.token_hex(12))
         item_record.setdefault("recipe", "")
         item_record.setdefault("status", ItemStatus.queued.value)
         item_record.setdefault("entered_by", "")
@@ -2777,6 +2997,9 @@ def normalize_order_items(items: list[dict]) -> list[dict]:
         item_record.setdefault("note", "")
         item_record.setdefault("category", "")
         item_record.setdefault("category_label", "")
+        item_record.setdefault("is_cancelled", False)
+        item_record.setdefault("cancellation_status", "")
+        item_record.setdefault("cancellation_request_id", "")
         category = str(item_record.get("category_label") or item_record.get("category") or "").strip().lower()
         item_record["routing"] = "printer+kds" if category in PRINT_ROUTED_CATEGORIES else "kds"
         normalized_items.append(item_record)
@@ -2790,9 +3013,17 @@ def row_to_order(row: sqlite3.Row) -> dict:
             metadata = json.loads(row["metadata_json"] or "{}")
         except json.JSONDecodeError:
             metadata = {}
+    table_number = str(row["table_number"] or "")
+    stored_table_name = row["table_name"] if "table_name" in row.keys() else ""
+    table_name = str(stored_table_name or "")
+    if table_number in {"", "Walk-in", "99"}:
+        table_name = "Walk-in"
+    elif not table_name or table_name == table_number:
+        table_name = DEFAULT_INSIDE_TABLE_NAMES.get(table_number, table_name or table_number)
     return {
         "id": row["id"],
         "table_number": row["table_number"],
+        "table_name": table_name,
         "waiter_name": row["waiter_name"] if "waiter_name" in row.keys() else "Unassigned",
         "items": normalize_order_items(json.loads(row["items_json"])),
         "status": row["status"],
@@ -2838,6 +3069,9 @@ def row_to_payment(row: sqlite3.Row) -> dict:
         "verified_by_role": row["verified_by_role"] if "verified_by_role" in row.keys() else "",
         "verified_at": row["verified_at"] if "verified_at" in row.keys() else "",
         "verification_note": row["verification_note"] if "verification_note" in row.keys() else "",
+        "cashier_received_amount": float(row["cashier_received_amount"] or 0) if "cashier_received_amount" in row.keys() else 0.0,
+        "cashier_handoff_status": row["cashier_handoff_status"] if "cashier_handoff_status" in row.keys() else "pending",
+        "cashier_received_at": row["cashier_received_at"] if "cashier_received_at" in row.keys() else "",
         "metadata": json.loads(row["metadata_json"] or "{}"),
         "created_at": row["created_at"],
     }
@@ -3248,6 +3482,19 @@ def row_to_reservation(row: sqlite3.Row) -> dict:
 
 def save_order(tenant_id: str, order_record: dict):
     with get_db_connection() as connection:
+        table_number = str(order_record.get("table_number") or "")
+        if table_number in {"", "Walk-in", "99"}:
+            order_record["table_name"] = "Walk-in"
+        else:
+            table_row = connection.execute(
+                "SELECT name FROM restaurant_tables WHERE tenant_id = ? AND id = ?",
+                (tenant_id, table_number),
+            ).fetchone()
+            order_record["table_name"] = (
+                str(table_row["name"])
+                if table_row and table_row["name"]
+                else DEFAULT_INSIDE_TABLE_NAMES.get(table_number, table_number)
+            )
         connection.execute(
             """
             INSERT INTO orders (
@@ -3359,10 +3606,14 @@ def seed_default_restaurant_tables(connection: sqlite3.Connection, tenant_id: st
     rows = []
     for prefix, zone, count in (("I", "Inside", 30), ("V", "Varanda", 20), ("T", "Takeaway", 20)):
         for number in range(1, count + 1):
-            table_id = f"{prefix}-{number}"
-            if table_id == "I-4":
-                table_id = "R 4"
-            table_name = f"V {number}" if prefix == "V" and number >= 11 else table_id
+            legacy_id = f"{prefix}-{number}"
+            if prefix == "I":
+                table_name = DEFAULT_INSIDE_TABLE_NAMES.get(legacy_id, "R 4" if number == 4 else legacy_id)
+            elif prefix == "V" and number >= 11:
+                table_name = f"V {number}"
+            else:
+                table_name = legacy_id
+            table_id = table_name
             rows.append((tenant_id, table_id, table_name, zone, "available", 4, 0, None, 0, "{}", timestamp, timestamp))
     connection.executemany(
         """
@@ -3400,6 +3651,26 @@ def list_order_payments(tenant_id: str, order_id: int) -> list[dict]:
     return [row_to_payment(row) for row in rows]
 
 
+def list_order_payments_for_orders(tenant_id: str, order_ids: list[int]) -> dict[int, list[dict]]:
+    """Load payment rows for many orders in bounded SQL batches."""
+    order_ids = list(dict.fromkeys(int(order_id) for order_id in order_ids))
+    payments_by_order: dict[int, list[dict]] = {order_id: [] for order_id in order_ids}
+    if not order_ids:
+        return payments_by_order
+    with get_db_connection() as connection:
+        for offset in range(0, len(order_ids), 500):
+            batch = order_ids[offset:offset + 500]
+            placeholders = ",".join("?" for _ in batch)
+            rows = connection.execute(
+                f"SELECT * FROM order_payments WHERE tenant_id = ? AND order_id IN ({placeholders}) ORDER BY created_at ASC, id ASC",
+                (tenant_id, *batch),
+            ).fetchall()
+            for row in rows:
+                payment = row_to_payment(row)
+                payments_by_order.setdefault(int(payment["order_id"]), []).append(payment)
+    return payments_by_order
+
+
 def enqueue_kitchen_print_jobs(tenant_id: str, order_record: dict) -> list[dict]:
     """Queue printer-routed items without removing them from the KDS flow."""
     routed = [item for item in order_record.get("items", []) if item.get("routing") == "printer+kds"]
@@ -3408,7 +3679,14 @@ def enqueue_kitchen_print_jobs(tenant_id: str, order_record: dict) -> list[dict]
     station = order_record.get("kitchen_station") or "Main Kitchen"
     key = f"{order_record['id']}:{order_record.get('updated_at', '')}:{station}"
     timestamp = datetime.now(timezone.utc).isoformat()
-    payload = {"order_id": order_record["id"], "ticket": order_record.get("session_ticket_number"), "table": order_record.get("table_number"), "station": station, "items": routed}
+    payload = {
+        "order_id": order_record["id"],
+        "ticket": order_record.get("session_ticket_number"),
+        "table": order_record.get("table_name") or DEFAULT_INSIDE_TABLE_NAMES.get(str(order_record.get("table_number") or ""), order_record.get("table_number")),
+        "table_id": order_record.get("table_number"),
+        "station": station,
+        "items": routed,
+    }
     with get_db_connection() as connection:
         connection.execute(
             """
@@ -3445,12 +3723,10 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
     payment_metadata = dict(adapter_result.get("metadata") or {})
     payment_metadata.update(payment.metadata or {})
     timestamp = datetime.now(timezone.utc).isoformat()
-    # A payment entered and validated directly in the POS by a cashier/admin
-    # is already verified.  The separate cashier-verification workflow is only
-    # for waiter handoffs, where the payment must remain pending until a
-    # cashier confirms receipt.
-    direct_pos_payment = not is_waiter_only_user(processed_by or {})
-    verification_status = "verified" if direct_pos_payment else "pending"
+    # POS validation confirms the customer's payment. Cashier-to-waiter cash
+    # handoff is tracked separately and must not gate sales or table release.
+    direct_pos_payment = True
+    verification_status = "verified"
     with get_db_connection() as connection:
         row = connection.execute(
             """
@@ -3584,6 +3860,7 @@ def build_payment_transaction_report(tenant_id: str, session_id: str = "") -> li
                 "order_ticket": order.get("session_ticket_number") or order_id,
                 "session_id": order.get("session_id", ""),
                 "table_number": order.get("table_number", ""),
+                "table_name": order.get("table_name") or order.get("table_number", ""),
                 "tab_label": order.get("tab_label") or order.get("metadata", {}).get("tab_label", ""),
                 "waiter_name": first_name(order.get("waiter_name") or "Unassigned"),
                 "order_status": order.get("status", ""),
@@ -3824,14 +4101,16 @@ def get_session_unsettled_table_orders(tenant_id: str, session_id: str) -> list[
     """Do not close a live register while any sale remains unpaid."""
     blocked = []
     excluded_statuses = {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}
-    for order in list_stored_orders(tenant_id):
-        if order.get("session_id") != session_id or order.get("status") in excluded_statuses:
+    orders = list_stored_orders(tenant_id, session_id)
+    payments_by_order = list_order_payments_for_orders(tenant_id, [order["id"] for order in orders])
+    for order in orders:
+        if order.get("status") in excluded_statuses:
             continue
         total = calculate_order_total(order)
-        paid = get_order_payment_summary(tenant_id, order["id"])["paid_total"]
+        paid = round(sum(payment["amount"] for payment in payments_by_order.get(int(order["id"]), []) if payment["status"] in {"authorized", "captured"}), 2)
         if paid + 0.009 < total:
             blocked.append({
-                "id": order["id"], "table_number": str(order.get("table_number", "")), "order_ref": order.get("order_ref", ""),
+                "id": order["id"], "table_number": str(order.get("table_number", "")), "table_name": order.get("table_name") or order.get("table_number", ""), "order_ref": order.get("order_ref", ""),
                 "status": order.get("status", "draft"), "total": total, "paid_total": paid,
                 "balance_due": round(total - paid, 2), "waiter_name": order.get("waiter_name", ""),
             })
@@ -3981,12 +4260,7 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
 
 
 def resolve_restaurant_table_id(tenant_id: str, requested: Any) -> str | None:
-    """Accept either a stable table ID or the visible table name.
-
-    Older POS pages sent the display name (for example ``C 5``) while newer
-    pages send the stable ID (for example ``I-15``). Resolving both prevents a
-    harmless client-version difference from becoming "Table not found".
-    """
+    """Resolve canonical frontend table keys and pre-migration QR/client aliases."""
     value = str(requested or "").strip()
     if not value or value == "Walk-in":
         return value or None
@@ -3996,6 +4270,13 @@ def resolve_restaurant_table_id(tenant_id: str, requested: Any) -> str | None:
             return str(table["id"])
         if re.sub(r"\s+", "", str(table.get("name") or "")).casefold() == compact:
             return str(table["id"])
+    with get_db_connection() as connection:
+        alias = connection.execute(
+            "SELECT table_id FROM restaurant_table_aliases WHERE tenant_id = ? AND alias_id = ?",
+            (tenant_id, value),
+        ).fetchone()
+    if alias:
+        return str(alias["table_id"])
     return None
 
 
@@ -4119,11 +4400,68 @@ def copy_order_with_updates(order: dict, **updates) -> dict:
 
 def get_pending_cancellation_requests(tenant_id: str) -> list[dict]:
     requests = []
-    for order in list_stored_orders(tenant_id):
-        request = (order.get("metadata") or {}).get("cancellation_request") or {}
-        if request.get("status") == "pending":
-            requests.append({"order": order, "request": request})
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM pos_item_cancellation_requests WHERE tenant_id = ? AND status = 'pending' ORDER BY requested_at DESC",
+            (tenant_id,),
+        ).fetchall()
+    for row in rows:
+        order = get_stored_order(tenant_id, int(row["order_id"]))
+        if order is None:
+            continue
+        request = dict(row)
+        request["item"] = json.loads(request.pop("item_snapshot_json") or "{}")
+        request["table_name"] = order.get("table_name") or request.get("table_number") or "Walk-in"
+        requests.append({"order": order, "request": request})
     return sorted(requests, key=lambda item: item["request"].get("requested_at", ""), reverse=True)
+
+
+def order_has_recorded_payment(tenant_id: str, order_ids: list[int]) -> bool:
+    if not order_ids:
+        return False
+    placeholders = ",".join("?" for _ in order_ids)
+    with get_db_connection() as connection:
+        row = connection.execute(
+            f"SELECT 1 FROM order_payments WHERE tenant_id = ? AND order_id IN ({placeholders}) LIMIT 1",
+            (tenant_id, *order_ids),
+        ).fetchone()
+    return row is not None
+
+
+def cancellation_request_from_row(row: sqlite3.Row) -> dict:
+    request = dict(row)
+    request["item"] = json.loads(request.pop("item_snapshot_json") or "{}")
+    return request
+
+
+def restore_inventory_for_cancelled_item(tenant_id: str, order: dict, item: dict, request_id: str):
+    """Return recipe stock only when a queued item was cancelled before prep."""
+    if str(item.get("status") or ItemStatus.queued.value) != ItemStatus.queued.value:
+        return
+    if (order.get("metadata") or {}).get("draft"):
+        return
+    with get_db_connection() as connection:
+        product_id = item.get("product_id")
+        if not product_id:
+            row = connection.execute(
+                "SELECT id FROM products WHERE tenant_id = ? AND name = ? ORDER BY sort_order ASC LIMIT 1",
+                (tenant_id, item.get("name", "")),
+            ).fetchone()
+            product_id = row["id"] if row else None
+        if not product_id:
+            return
+        recipe_rows = connection.execute(
+            "SELECT inventory_item_id, quantity FROM product_recipes WHERE tenant_id = ? AND product_id = ?",
+            (tenant_id, product_id),
+        ).fetchall()
+        for recipe_row in recipe_rows:
+            quantity = float(recipe_row["quantity"]) * float(item.get("qty", 0))
+            if quantity:
+                apply_stock_move(
+                    connection, tenant_id, recipe_row["inventory_item_id"], quantity,
+                    "customer", "stock", "Approved pre-preparation item cancellation",
+                    f"cancel-request:{request_id}:order:{order['id']}:line:{item.get('line_id')}:{product_id}", "return",
+                )
 
 
 def run_order_action(tenant_id: str, order_id: int, action: str, payload: OrderActionRequest) -> dict:
@@ -4153,11 +4491,7 @@ def run_order_action(tenant_id: str, order_id: int, action: str, payload: OrderA
         return updated
 
     if action == "void":
-        if not payload.authorized_by:
-            raise HTTPException(status_code=403, detail="Void transaction requires authorization")
-        updated = copy_order_with_updates(order, status=OrderStatus.cancelled.value, metadata=metadata)
-        save_order(tenant_id, updated)
-        return updated
+        raise HTTPException(status_code=409, detail="Select the specific menu item and submit an item cancellation request.")
 
     if action == "refund":
         if payload.payment is None:
@@ -4257,15 +4591,21 @@ def set_restaurant_table_state(
     )
 
 
-def list_stored_orders(tenant_id: str) -> List[dict]:
+def list_stored_orders(tenant_id: str, session_id: str = "") -> List[dict]:
     with get_db_connection() as connection:
+        session_clause = " AND orders.session_id = ?" if session_id else ""
+        params = (tenant_id, session_id) if session_id else (tenant_id,)
         rows = connection.execute(
-            """
-            SELECT * FROM orders
-            WHERE tenant_id = ?
-            ORDER BY created_at ASC
+            f"""
+            SELECT orders.*, COALESCE(restaurant_tables.name, orders.table_number) AS table_name
+            FROM orders
+            LEFT JOIN restaurant_tables
+              ON restaurant_tables.tenant_id = orders.tenant_id
+             AND restaurant_tables.id = orders.table_number
+            WHERE orders.tenant_id = ?{session_clause}
+            ORDER BY orders.created_at ASC
             """,
-            (tenant_id,),
+            params,
         ).fetchall()
     return [row_to_order(row) for row in rows]
 
@@ -4273,7 +4613,14 @@ def list_stored_orders(tenant_id: str) -> List[dict]:
 def get_stored_order(tenant_id: str, order_id: int) -> dict | None:
     with get_db_connection() as connection:
         row = connection.execute(
-            "SELECT * FROM orders WHERE tenant_id = ? AND id = ?",
+            """
+            SELECT orders.*, COALESCE(restaurant_tables.name, orders.table_number) AS table_name
+            FROM orders
+            LEFT JOIN restaurant_tables
+              ON restaurant_tables.tenant_id = orders.tenant_id
+             AND restaurant_tables.id = orders.table_number
+            WHERE orders.tenant_id = ? AND orders.id = ?
+            """,
             (tenant_id, order_id),
         ).fetchone()
     return row_to_order(row) if row else None
@@ -4284,7 +4631,14 @@ def get_order_by_client_uid(tenant_id: str, client_order_uid: str) -> dict | Non
         return None
     with get_db_connection() as connection:
         row = connection.execute(
-            "SELECT * FROM orders WHERE tenant_id = ? AND client_order_uid = ?",
+            """
+            SELECT orders.*, COALESCE(restaurant_tables.name, orders.table_number) AS table_name
+            FROM orders
+            LEFT JOIN restaurant_tables
+              ON restaurant_tables.tenant_id = orders.tenant_id
+             AND restaurant_tables.id = orders.table_number
+            WHERE orders.tenant_id = ? AND orders.client_order_uid = ?
+            """,
             (tenant_id, client_order_uid),
         ).fetchone()
     return row_to_order(row) if row else None
@@ -4304,21 +4658,16 @@ def first_name(value: str) -> str:
     return (value or "").strip().split()[0] if (value or "").strip() else "Unassigned"
 
 
-def get_active_pos_session(tenant_id: str, cashier_name: str = "") -> dict | None:
-    params: list[Any] = [tenant_id, PosSessionStatus.active.value]
-    cashier_clause = ""
-    if cashier_name:
-        cashier_clause = "AND cashier_name = ?"
-        params.append(cashier_name)
+def get_active_pos_session(tenant_id: str) -> dict | None:
     with get_db_connection() as connection:
         row = connection.execute(
-            f"""
+            """
             SELECT * FROM pos_sessions
-            WHERE tenant_id = ? AND status = ? {cashier_clause}
+            WHERE tenant_id = ? AND status = ?
             ORDER BY opened_at DESC
             LIMIT 1
             """,
-            params,
+            (tenant_id, PosSessionStatus.active.value),
         ).fetchone()
     return row_to_pos_session(row) if row else None
 
@@ -4360,7 +4709,9 @@ def list_pos_cash_movements(tenant_id: str, session_id: str) -> list[dict]:
 
 def open_pos_session(tenant_id: str, payload: PosSessionOpen, actor_id: str = "") -> dict:
     cashier_name = payload.cashier_name.strip() or "Main Cashier"
-    active_session = get_active_pos_session(tenant_id, cashier_name)
+    # All cashiers share the restaurant's active session. The signed-in user
+    # who opens each order/payment is still recorded on that transaction.
+    active_session = get_active_pos_session(tenant_id)
     if active_session:
         return active_session
     now = datetime.now(timezone.utc)
@@ -4628,22 +4979,22 @@ def set_stored_order_status(tenant_id: str, order_id: int, status: OrderStatus) 
 
     if status == OrderStatus.queued:
         order_record["items"] = [
-            {**item, "status": ItemStatus.queued.value}
+            {**item, "status": item.get("status", ItemStatus.queued.value) if item.get("is_cancelled") else ItemStatus.queued.value}
             for item in order_record["items"]
         ]
     elif status == OrderStatus.preparing:
         order_record["items"] = [
-            {**item, "status": ItemStatus.preparing.value}
+            {**item, "status": item.get("status", ItemStatus.queued.value) if item.get("is_cancelled") else ItemStatus.preparing.value}
             for item in order_record["items"]
         ]
     elif status == OrderStatus.ready:
         order_record["items"] = [
-            {**item, "status": ItemStatus.ready.value}
+            {**item, "status": item.get("status", ItemStatus.queued.value) if item.get("is_cancelled") else ItemStatus.ready.value}
             for item in order_record["items"]
         ]
     elif status == OrderStatus.completed:
         order_record["items"] = [
-            {**item, "status": ItemStatus.completed.value}
+            {**item, "status": item.get("status", ItemStatus.queued.value) if item.get("is_cancelled") else ItemStatus.completed.value}
             for item in order_record["items"]
         ]
 
@@ -4692,9 +5043,14 @@ def set_stored_order_item_status(
     if item_index < 0 or item_index >= len(order_record["items"]):
         raise HTTPException(status_code=404, detail="Order item not found")
 
+    if order_record["items"][item_index].get("is_cancelled"):
+        raise HTTPException(status_code=409, detail="A cancelled menu item cannot be advanced in the kitchen")
     order_record["items"][item_index]["status"] = status.value
-    item_statuses = {item.get("status", ItemStatus.queued.value) for item in order_record["items"]}
-    if item_statuses == {ItemStatus.completed.value}:
+    active_items = [item for item in order_record["items"] if not item.get("is_cancelled")]
+    item_statuses = {item.get("status", ItemStatus.queued.value) for item in active_items}
+    if not active_items:
+        order_record["status"] = OrderStatus.cancelled.value
+    elif item_statuses == {ItemStatus.completed.value}:
         order_record["status"] = OrderStatus.completed.value
     elif item_statuses.issubset({ItemStatus.ready.value, ItemStatus.completed.value}):
         order_record["status"] = OrderStatus.ready.value
@@ -5688,6 +6044,8 @@ def replace_product_recipe(
 def consume_inventory_for_order(tenant_id: str, order_record: dict):
     with get_db_connection() as connection:
         for order_item in order_record["items"]:
+            if order_item.get("is_cancelled"):
+                continue
             product_id = order_item.get("product_id")
             if not product_id:
                 product_row = connection.execute(
@@ -5731,6 +6089,8 @@ def restore_inventory_for_order(tenant_id: str, order_record: dict):
     """Reverse a prior POS consumption before replacing a sent ticket."""
     with get_db_connection() as connection:
         for order_item in order_record["items"]:
+            if order_item.get("is_cancelled"):
+                continue
             product_id = order_item.get("product_id")
             if not product_id:
                 product_row = connection.execute(
@@ -6957,6 +7317,8 @@ def save_settings(tenant_id: str, settings: TenantSettings) -> dict:
 def calculate_order_total(order: dict) -> float:
     total = 0.0
     for item in order["items"]:
+        if item.get("is_cancelled"):
+            continue
         price = float(item.get("price", 0))
         qty = float(item.get("qty", 0))
         discount = float(item.get("discount", 0))
@@ -6979,14 +7341,25 @@ def normalize_pos_payment_method(method: str) -> str:
     return "Cash"
 
 
-def calculate_session_expected_cash(tenant_id: str, session: dict) -> float:
+def calculate_session_expected_cash(
+    tenant_id: str,
+    session: dict,
+    orders: list[dict] | None = None,
+    payments_by_order: dict[int, list[dict]] | None = None,
+    movements: list[dict] | None = None,
+) -> float:
+    if orders is None:
+        orders = list_stored_orders(tenant_id, str(session["id"]))
+    if payments_by_order is None:
+        payments_by_order = list_order_payments_for_orders(tenant_id, [order["id"] for order in orders])
     cash_sales = sum(
         payment["amount"]
-        for order in list_stored_orders(tenant_id) if order["session_id"] == session["id"]
-        for payment in list_order_payments(tenant_id, order["id"])
+        for order in orders
+        for payment in payments_by_order.get(int(order["id"]), [])
         if payment["status"] in {"authorized", "captured"} and normalize_pos_payment_method(payment["method"]) == "Cash"
     )
-    cash_movements = sum(movement["amount"] for movement in list_pos_cash_movements(tenant_id, session["id"]))
+    movements = movements if movements is not None else list_pos_cash_movements(tenant_id, session["id"])
+    cash_movements = sum(movement["amount"] for movement in movements)
     return round(float(session["opening_balance"]) + cash_sales + cash_movements, 2)
 
 
@@ -6997,9 +7370,15 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
     if allow_snapshot and session["status"] == PosSessionStatus.closed.value:
         locked_report = get_locked_pos_session_report(tenant_id, session_id)
         if locked_report is not None:
+            table_names = {str(table["id"]): str(table["name"]) for table in list_restaurant_tables(tenant_id)}
+            for key in ("orders", "recent_orders"):
+                for order in locked_report.get(key, []):
+                    table_number = str(order.get("table_number") or "")
+                    order["table_name"] = "Walk-in" if table_number in {"", "Walk-in", "99"} else table_names.get(table_number, table_number)
             return locked_report
 
-    orders = [order for order in list_stored_orders(tenant_id) if order["session_id"] == session_id]
+    orders = list_stored_orders(tenant_id, session_id)
+    payments_by_order = list_order_payments_for_orders(tenant_id, [order["id"] for order in orders])
     movements = list_pos_cash_movements(tenant_id, session_id)
     counted_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value}
     void_statuses = {OrderStatus.cancelled.value, OrderStatus.refunded.value}
@@ -7025,7 +7404,7 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
             continue
 
         paid_total = 0.0
-        for payment in list_order_payments(tenant_id, order["id"]):
+        for payment in payments_by_order.get(int(order["id"]), []):
             if payment["status"] not in {"authorized", "captured"}:
                 continue
             amount = float(payment["amount"])
@@ -7052,6 +7431,8 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
         creator_totals[creator]["revenue"] = round(creator_totals[creator]["revenue"] + order_total, 2)
 
         for item in order["items"]:
+            if item.get("is_cancelled"):
+                continue
             name = item.get("name") or "Unnamed item"
             qty = float(item.get("qty", 0))
             line_total = round(float(item.get("price", 0)) * qty * (1 - float(item.get("discount", 0)) / 100), 2)
@@ -7064,7 +7445,7 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
     cash_movements_total = round(sum(movement["amount"] for movement in movements), 2)
     opening_cash = round(float(session["opening_balance"]), 2)
     cash_sales = round(payment_totals.get("Cash", 0), 2)
-    expected_cash = calculate_session_expected_cash(tenant_id, session)
+    expected_cash = calculate_session_expected_cash(tenant_id, session, orders, payments_by_order, movements)
     counted_cash = round(float(session["counted_cash"]), 2)
     discrepancy = round(counted_cash - expected_cash, 2) if session["status"] == PosSessionStatus.closed.value else round(float(session["discrepancy"]), 2)
     revenue = round(sum(payment_totals.values()), 2)
@@ -7127,6 +7508,7 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", 
             if start_date <= order_date <= end_date:
                 filtered_orders.append(order)
         orders = filtered_orders
+    payments_by_order = list_order_payments_for_orders(tenant_id, [order["id"] for order in orders])
     active_orders = [order for order in orders if order["status"] != OrderStatus.archived.value]
     completed_orders = [order for order in orders if order["status"] == OrderStatus.completed.value]
     # A sent ticket is a sale even while the kitchen is still preparing it.
@@ -7160,7 +7542,8 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", 
     for order in counted_sales_orders:
         order_total = calculate_order_total(order)
         paid_total = 0.0
-        for payment in list_order_payments(tenant_id, order["id"]):
+        order_payments = payments_by_order.get(int(order["id"]), [])
+        for payment in order_payments:
             if payment.get("status") not in {"authorized", "captured"}:
                 continue
             amount = float(payment.get("amount", 0))
@@ -7186,11 +7569,13 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", 
         waiter_totals[waiter]["revenue"] = round(waiter_totals[waiter]["revenue"] + order_total, 2)
         waiter_totals[waiter]["tips"] = round(waiter_totals[waiter]["tips"] + sum(
             float((payment.get("metadata") or {}).get("tip_amount", 0) or 0)
-            for payment in list_order_payments(tenant_id, order["id"])
+            for payment in order_payments
             if payment.get("status") in {"authorized", "captured"}
         ), 2)
 
         for item in order["items"]:
+            if item.get("is_cancelled"):
+                continue
             name = item["name"]
             qty = float(item.get("qty", 0))
             item_total = float(item.get("price", 0)) * qty * (1 - float(item.get("discount", 0)) / 100)
@@ -7222,18 +7607,32 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", 
     }
 
 
+def cashier_handoff_event_key(payment: dict) -> str:
+    metadata = payment.get("metadata") or {}
+    event_id = str(metadata.get("payment_event_id") or "")
+    reference = str(payment.get("reference") or "")
+    if not event_id and re.match(r"^payment-.+-\d+$", reference):
+        event_id = re.sub(r"-\d+$", "", reference)
+    return event_id or f"payment-row-{payment.get('id')}"
+
+
 def build_cashier_waiter_collection(tenant_id: str, session_id: str) -> dict:
     """Return only the waiter collection view needed by an active cashier."""
-    orders = [order for order in list_stored_orders(tenant_id) if order.get("session_id") == session_id]
+    orders = list_stored_orders(tenant_id, session_id)
+    payments_by_order = list_order_payments_for_orders(tenant_id, [order["id"] for order in orders])
     sale_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value}
     totals: dict[str, dict[str, Any]] = {}
     for order in orders:
         if order.get("status") not in sale_statuses:
             continue
         waiter = first_name(order.get("waiter_name") or "Unassigned")
-        record = totals.setdefault(waiter, {"name": waiter, "orders": 0, "order_total": 0.0, "paid": 0.0, "verified": 0.0, "pending_verification": 0.0, "unpaid": 0.0, "outstanding": 0.0, "pending_payments": []})
+        record = totals.setdefault(waiter, {"name": waiter, "orders": 0, "order_total": 0.0, "paid": 0.0, "verified": 0.0, "pending_verification": 0.0, "unpaid": 0.0, "outstanding": 0.0, "pending_payments": [], "_payment_events": {}})
         order_total = calculate_order_total(order)
-        payments = [payment for payment in list_order_payments(tenant_id, order["id"]) if payment.get("status") in {"authorized", "captured"}]
+        payments = [payment for payment in payments_by_order.get(int(order["id"]), []) if payment.get("status") in {"authorized", "captured"}]
+        waiter_processed_payments = [
+            payment for payment in payments
+            if "WAITER" in str(payment.get("processed_by_role") or "").upper()
+        ]
         paid = sum(float(payment.get("amount", 0)) for payment in payments)
         verified = sum(float(payment.get("amount", 0)) for payment in payments if payment.get("verification_status") == "verified")
         record["orders"] += 1
@@ -7243,7 +7642,49 @@ def build_cashier_waiter_collection(tenant_id: str, session_id: str) -> dict:
         record["pending_verification"] = round(record["pending_verification"] + max(0.0, paid - verified), 2)
         record["unpaid"] = round(record["unpaid"] + max(0.0, order_total - paid), 2)
         record["outstanding"] = round(record["pending_verification"] + record["unpaid"], 2)
-        record["pending_payments"].extend({"id": payment.get("id"), "amount": float(payment.get("amount", 0)), "method": payment.get("method", ""), "ticket": order.get("session_ticket_number") or order.get("id"), "created_at": payment.get("created_at", "")} for payment in payments if payment.get("verification_status") != "verified")
+        for payment in waiter_processed_payments:
+            metadata = payment.get("metadata") or {}
+            event_id = cashier_handoff_event_key(payment)
+            event = record["_payment_events"].setdefault(event_id, {
+                "id": int(payment.get("id") or 0), "payment_event_id": event_id, "payment_ids": [],
+                "amount": 0.0, "method": payment.get("method", ""), "received_amount": float(metadata.get("received_amount", 0) or 0),
+                "tip_amount": float(metadata.get("tip_amount", 0) or 0), "ticket_numbers": [], "table_numbers": [],
+                "order_total": 0.0, "created_at": payment.get("created_at", ""), "handoff_statuses": [],
+                "cashier_received_amount": 0.0, "_order_totals": {},
+            })
+            payment_id = int(payment.get("id") or 0)
+            event["id"] = min(event["id"], payment_id) if event["id"] else payment_id
+            event["payment_ids"].append(payment_id)
+            event["amount"] += float(payment.get("amount", 0) or 0)
+            if "received_amount" in metadata:
+                event["received_amount"] = max(event["received_amount"], float(metadata.get("received_amount") or 0))
+            else:
+                event["received_amount"] += float(payment.get("amount", 0) or 0)
+            event["tip_amount"] = max(event["tip_amount"], float(metadata.get("tip_amount", 0) or 0))
+            ticket = str(order.get("session_ticket_number") or order.get("id"))
+            table = str(order.get("table_name") or order.get("table_number") or "Walk-in")
+            if ticket not in event["ticket_numbers"]:
+                event["ticket_numbers"].append(ticket)
+            if table not in event["table_numbers"]:
+                event["table_numbers"].append(table)
+            event["_order_totals"][int(order["id"])] = order_total
+            event["created_at"] = max(event["created_at"], str(payment.get("created_at", "")))
+            event["handoff_statuses"].append(str(payment.get("cashier_handoff_status", "pending")))
+            event["cashier_received_amount"] += float(payment.get("cashier_received_amount", 0) or 0)
+    for record in totals.values():
+        for event in record.pop("_payment_events").values():
+            event["amount"] = round(event["amount"], 2)
+            event["received_amount"] = round(event["received_amount"] or event["amount"], 2)
+            event["tip_amount"] = round(event["tip_amount"], 2)
+            event["order_total"] = round(sum(event.pop("_order_totals").values()), 2)
+            event["cashier_received_amount"] = round(event["cashier_received_amount"], 2)
+            ticket_numbers = event.pop("ticket_numbers")
+            event["ticket_label"] = ("Order #" if len(ticket_numbers) == 1 else "Orders ") + " + ".join(f"#{ticket}" for ticket in ticket_numbers)
+            event["table"] = ", ".join(event.pop("table_numbers"))
+            handoff_statuses = event.pop("handoff_statuses")
+            event["handoff_status"] = "received" if handoff_statuses and all(status == "received" for status in handoff_statuses) else "pending"
+            record["pending_payments"].append(event)
+        record["pending_payments"].sort(key=lambda item: (item.get("created_at", ""), int(item.get("id", 0))), reverse=True)
     return {"session_id": session_id, "waiters": sorted(totals.values(), key=lambda item: item["outstanding"], reverse=True)}
 
 
@@ -7314,6 +7755,7 @@ def kitchen_order_payload(order: dict, tenant_id: str = "") -> dict:
                 "note": item.get("note", ""), "routing": item.get("routing", "kds"),
             }
             for item in order.get("items", [])
+            if not item.get("is_cancelled")
         ],
     }
 
@@ -7331,6 +7773,7 @@ async def kitchen_orders(tenant_id: str, authorization: str = Header(default="")
     # Drafts reserve a table but have not been sent to the kitchen. They must
     # never appear as queued tickets on the operational display.
     orders = [order for order in orders if order.get("status") != OrderStatus.draft.value]
+    orders = [order for order in orders if order.get("status") not in {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}]
     return {"orders": [kitchen_order_payload(order, tenant_id) for order in orders]}
 
 
@@ -7660,9 +8103,9 @@ async def bank_mark_payment_not_received(tenant_id: str, payment_id: int, payloa
 
 
 @app.get("/api/pos/{tenant_id}/sessions/active")
-async def active_pos_session(tenant_id: str, cashier_name: str = Query(default=""), authorization: str = Header(default="")):
+async def active_pos_session(tenant_id: str, authorization: str = Header(default="")):
     require_pos_service_user(tenant_id, authorization)
-    return {"session": get_active_pos_session(tenant_id, cashier_name)}
+    return {"session": get_active_pos_session(tenant_id)}
 
 
 @app.get("/api/pos/{tenant_id}/waiters")
@@ -7687,9 +8130,53 @@ async def cashier_waiter_collection(tenant_id: str, session_id: str = Query(defa
 
 
 @app.post("/api/pos/{tenant_id}/cashier/waiter-collection/{payment_id}/verify")
+@synchronized_pos_mutation
 async def cashier_verify_waiter_payment(tenant_id: str, payment_id: int, payload: PaymentVerificationRequest, authorization: str = Header(default="")):
     verifier = require_pos_register_control(tenant_id, authorization)
-    return {"status": "success", "payment": verify_order_payment(tenant_id, payment_id, verifier, payload.note)}
+    if payload.received_amount is None:
+        raise HTTPException(status_code=422, detail="Enter the amount received from the waiter")
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        row = connection.execute("SELECT * FROM order_payments WHERE tenant_id = ? AND id = ?", (tenant_id, payment_id)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Payment transaction not found")
+        target_payment = row_to_payment(row)
+        if "WAITER" not in str(target_payment.get("processed_by_role") or "").upper():
+            raise HTTPException(status_code=403, detail="Only waiter-processed payments can be received as a cashier handoff")
+        group_orders = linked_order_group(tenant_id, int(row["order_id"]))
+        order_ids = sorted({int(item["id"]) for item in group_orders}) or [int(row["order_id"])]
+        placeholders = ",".join("?" for _ in order_ids)
+        event_rows = connection.execute(
+            f"SELECT * FROM order_payments WHERE tenant_id = ? AND order_id IN ({placeholders}) ORDER BY id ASC",
+            (tenant_id, *order_ids),
+        ).fetchall()
+        payment_event_id = cashier_handoff_event_key(target_payment)
+        matching_rows = [candidate for candidate in event_rows if cashier_handoff_event_key(row_to_payment(candidate)) == payment_event_id]
+        if not matching_rows:
+            matching_rows = [row]
+        if any("WAITER" not in str(candidate["processed_by_role"] or "").upper() for candidate in matching_rows):
+            raise HTTPException(status_code=409, detail="This cart payment event has inconsistent waiter ownership")
+        if all(str(candidate["cashier_handoff_status"] or "pending") == "received" for candidate in matching_rows):
+            raise HTTPException(status_code=409, detail="This waiter payment handoff is already received")
+        matching_ids = sorted({int(candidate["id"]) for candidate in matching_rows})
+        canonical_payment_id = matching_ids[0]
+        matching_placeholders = ",".join("?" for _ in matching_ids)
+        connection.execute(
+            f"""UPDATE order_payments SET
+                cashier_received_amount = CASE WHEN id = ? THEN ? ELSE 0 END,
+                cashier_handoff_status = 'received', cashier_received_at = ?, cashier_received_by_user_id = ?
+                WHERE tenant_id = ? AND id IN ({matching_placeholders})""",
+            (canonical_payment_id, payload.received_amount, timestamp, str(verifier.get("id") or ""), tenant_id, *matching_ids),
+        )
+        updated_rows = connection.execute(
+            f"SELECT * FROM order_payments WHERE tenant_id = ? AND id IN ({matching_placeholders}) ORDER BY id ASC",
+            (tenant_id, *matching_ids),
+        ).fetchall()
+        updated = next((candidate for candidate in updated_rows if int(candidate["id"]) == canonical_payment_id), updated_rows[0])
+        log_audit(connection, tenant_id, str(verifier.get("id") or ""), "Receive Waiter Payment Handoff", "order_payments", str(canonical_payment_id),
+            {"payment_event_id": payment_event_id, "payment_ids": matching_ids, "handoff_status": "pending"},
+            {"payment_event_id": payment_event_id, "payment_ids": matching_ids, "handoff_status": "received", "cashier_received_amount": payload.received_amount, "received_at": timestamp})
+    return {"status": "success", "payment": row_to_payment(updated), "payment_event_id": payment_event_id, "payment_ids": matching_ids}
 
 
 @app.get("/api/pos/{tenant_id}/sessions")
@@ -7732,6 +8219,7 @@ async def post_pos_cash_movement(tenant_id: str, payload: PosCashMovementCreate,
 
 
 @app.post("/api/pos/{tenant_id}/sessions/open")
+@synchronized_pos_mutation
 async def open_pos_session_endpoint(tenant_id: str, payload: PosSessionOpen, authorization: str = Header(default="")):
     user = require_pos_register_control(tenant_id, authorization)
     # The operator identity comes from the signed-in token, never the browser.
@@ -7740,6 +8228,7 @@ async def open_pos_session_endpoint(tenant_id: str, payload: PosSessionOpen, aut
 
 
 @app.post("/api/pos/{tenant_id}/sessions/{session_id}/close")
+@synchronized_pos_mutation
 async def close_pos_session_endpoint(tenant_id: str, session_id: str, payload: PosSessionClose, authorization: str = Header(default="")):
     user = require_pos_register_control(tenant_id, authorization)
     session = close_pos_session(tenant_id, session_id, payload, user["id"])
@@ -8074,10 +8563,11 @@ async def get_public_order_context(tenant_id: str):
 @app.get("/public/tables/{tenant_id}/{table_id}/qr.svg")
 async def get_table_order_qr(tenant_id: str, table_id: str, request: Request):
     """Return a printable QR code that opens the public ordering menu for one table."""
-    table = next((item for item in list_restaurant_tables(tenant_id) if item["id"] == table_id), None)
-    if table is None or table_id == "Walk-in":
+    canonical_table_id = resolve_restaurant_table_id(tenant_id, table_id)
+    table = next((item for item in list_restaurant_tables(tenant_id) if item["id"] == canonical_table_id), None)
+    if table is None or canonical_table_id == "Walk-in":
         raise HTTPException(status_code=404, detail="Table not found")
-    order_url = f"{str(request.base_url).rstrip('/')}/order.html?table={quote(table_id, safe='')}"
+    order_url = f"{str(request.base_url).rstrip('/')}/order.html?table={quote(canonical_table_id, safe='')}"
     qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=10, border=4)
     qr.add_data(order_url)
     qr.make(fit=True)
@@ -8113,6 +8603,7 @@ async def create_public_order(tenant_id: str, public_order: PublicOrderCreate):
     while get_stored_order(tenant_id, order_id) is not None:
         order_id += 1
     table_number = public_order.table_number.strip()[:60]
+    table_number = resolve_restaurant_table_id(tenant_id, table_number) or table_number
     table = next((item for item in list_restaurant_tables(tenant_id) if item["id"] == table_number), None)
     if table is None:
         raise HTTPException(status_code=404, detail="Scan the QR code on your table to start a self-order")
@@ -8227,69 +8718,87 @@ async def get_order_group(tenant_id: str, order_id: int, authorization: str = He
 @app.post("/api/orders/{tenant_id}/{order_id}/cancellation-request")
 @synchronized_pos_mutation
 async def request_order_cancellation(tenant_id: str, order_id: int, payload: CancellationRequestCreate, authorization: str = Header(default="")):
+    require_pos_service_user(tenant_id, authorization)
+    raise HTTPException(status_code=409, detail="Select the specific menu item to request its cancellation.")
+
+
+@app.post("/api/orders/{tenant_id}/{order_id}/items/{line_id}/cancellation-request")
+@synchronized_pos_mutation
+async def request_item_cancellation(tenant_id: str, order_id: int, line_id: str, payload: ItemCancellationRequestCreate, authorization: str = Header(default="")):
     requester = require_pos_service_user(tenant_id, authorization)
     order = get_stored_order(tenant_id, order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    require_order_session_active(tenant_id, order)
     if is_waiter_only_user(requester) and str(order.get("waiter_name") or "") not in service_worker_order_names(requester):
         raise HTTPException(status_code=403, detail="Waiters can only request cancellation of their own orders")
-    if order.get("status") in {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}:
+    if order.get("status") in {OrderStatus.draft.value, OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}:
         raise HTTPException(status_code=409, detail="This order is already closed")
-    existing_request = (order.get("metadata") or {}).get("cancellation_request") or {}
-    if existing_request.get("status") == "pending":
-        raise HTTPException(status_code=409, detail="Cancellation is already awaiting approval")
+    item = next((line for line in order.get("items", []) if str(line.get("line_id") or "") == line_id), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail="The selected menu item was not found on this ticket")
+    if item.get("is_cancelled"):
+        raise HTTPException(status_code=409, detail="This menu item has already been cancelled")
+    is_appeal = item.get("cancellation_status") == "rejected"
+    if item.get("cancellation_status") == "pending":
+        raise HTTPException(status_code=409, detail="This menu item is already awaiting cancellation review")
+    related_order_ids = [int(candidate["id"]) for candidate in linked_order_group(tenant_id, order_id)]
+    if order_has_recorded_payment(tenant_id, related_order_ids):
+        raise HTTPException(status_code=409, detail="This ticket already has a payment record. Resolve payment/refund separately before requesting an item cancellation.")
+    if not is_waiter_only_user(requester):
+        require_pos_register_control(tenant_id, authorization)
+        sent_at = (order.get("metadata") or {}).get("kitchen_sent_at") or order.get("created_at")
+        try:
+            sent_datetime = datetime.fromisoformat(str(sent_at).replace("Z", "+00:00"))
+            if sent_datetime.tzinfo is None:
+                sent_datetime = sent_datetime.replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            sent_datetime = datetime.now(timezone.utc)
+        if not is_appeal and (datetime.now(timezone.utc) - sent_datetime).total_seconds() > 600:
+            raise HTTPException(status_code=409, detail="Cashier cancellation requests are available for 10 minutes after the order is sent.")
     timestamp = datetime.now(timezone.utc).isoformat()
-    metadata = dict(order.get("metadata") or {})
-    metadata["cancellation_request"] = {
-        "status": "pending", "reason": payload.reason.strip(), "requested_by": str(requester.get("id") or ""),
-        "requested_by_employee_id": str(requester.get("employee_id") or ""), "requested_at": timestamp,
-    }
-    updated = copy_order_with_updates(order, metadata=metadata)
+    request_id = f"icr-{secrets.token_urlsafe(15)}"
+    roles = sorted(set(requester.get("roles") or []))
+    item["cancellation_status"] = "pending"
+    item["cancellation_request_id"] = request_id
+    updated = copy_order_with_updates(order, items=order["items"])
     save_order(tenant_id, updated)
+    with get_db_connection() as connection:
+        connection.execute(
+            """INSERT INTO pos_item_cancellation_requests (
+                tenant_id,id,order_id,line_id,session_id,ticket_number,table_number,waiter_name,
+                item_snapshot_json,reason,status,requested_by_user_id,requested_by_employee_id,
+                requested_by_name,requested_by_role,requested_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (tenant_id, request_id, order_id, line_id, str(order.get("session_id") or ""),
+             int(order.get("session_ticket_number") or 0), str(order.get("table_number") or ""),
+             str(order.get("waiter_name") or ""), json.dumps(item), payload.reason.strip(), "pending",
+             str(requester.get("id") or ""), str(requester.get("employee_id") or ""),
+             str(requester.get("employee_name") or requester.get("username") or "Staff"),
+             ",".join(roles), timestamp),
+        )
     notification = create_notification_record(tenant_id, NotificationCreate(
-        module="pos", title="Cancellation request awaiting approval",
-        message=f"{first_name(order.get('waiter_name') or requester.get('employee_name') or 'Staff')} requested cancellation of Ticket #{order.get('session_ticket_number') or order_id}: {payload.reason.strip()}",
-        severity="warning", metadata={"order_id": order_id, "session_id": order.get("session_id", ""), "table_number": order.get("table_number", "")},
+        module="pos", title="Item cancellation awaiting review",
+        message=f"{item.get('name', 'Menu item')} · Ticket #{order.get('session_ticket_number') or order_id}: {payload.reason.strip()}",
+        severity="warning", metadata={"order_id": order_id, "line_id": line_id, "request_id": request_id,
+            "session_id": order.get("session_id", ""), "table_number": order.get("table_number", "")},
     ))
-    await pos_hub.broadcast_order(tenant_id, {"event": "CANCELLATION_REQUESTED", "data": {"order_id": order_id, "notification": notification, "request": metadata["cancellation_request"]}})
-    return {"status": "success", "order": updated, "request": metadata["cancellation_request"]}
+    request = {"id": request_id, "order_id": order_id, "line_id": line_id, "session_id": str(order.get("session_id") or ""),
+        "ticket_number": int(order.get("session_ticket_number") or 0), "table_number": str(order.get("table_number") or ""),
+        "table_name": order.get("table_name") or order.get("table_number") or "Walk-in",
+        "waiter_name": str(order.get("waiter_name") or ""), "item": item, "reason": payload.reason.strip(),
+        "status": "pending", "requested_by_name": requester.get("employee_name") or requester.get("username") or "Staff",
+        "requested_by_role": ",".join(roles), "requested_at": timestamp}
+    await pos_hub.broadcast_order(tenant_id, {"event": "CANCELLATION_REQUESTED", "data": {
+        "order_id": order_id, "line_id": line_id, "notification": notification, "request": request}})
+    return {"status": "success", "order": updated, "request": request}
 
 
 @app.post("/api/orders/{tenant_id}/{order_id}/cashier-cancel")
 @synchronized_pos_mutation
 async def cashier_cancel_order(tenant_id: str, order_id: int, payload: CancellationRequestCreate, authorization: str = Header(default="")):
-    actor = require_pos_register_control(tenant_id, authorization)
-    order = get_stored_order(tenant_id, order_id)
-    if order is None:
-        raise HTTPException(status_code=404, detail="Order not found")
-    if order.get("status") in {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}:
-        raise HTTPException(status_code=409, detail="This order is already closed")
-    sent_at = (order.get("metadata") or {}).get("kitchen_sent_at") or order.get("created_at")
-    try:
-        sent_datetime = datetime.fromisoformat(str(sent_at).replace("Z", "+00:00"))
-        if sent_datetime.tzinfo is None:
-            sent_datetime = sent_datetime.replace(tzinfo=timezone.utc)
-    except (TypeError, ValueError):
-        sent_datetime = datetime.now(timezone.utc)
-    elapsed = (datetime.now(timezone.utc) - sent_datetime).total_seconds()
-    if elapsed > 600:
-        raise HTTPException(status_code=409, detail="Cashier cancellation is only available for 10 minutes after ordering")
-    timestamp = datetime.now(timezone.utc).isoformat()
-    metadata = dict(order.get("metadata") or {})
-    metadata["cashier_cancellation"] = {
-        "reason": payload.reason.strip(), "cancelled_by": str(actor.get("id") or ""),
-        "cancelled_by_employee_id": str(actor.get("employee_id") or ""), "cancelled_at": timestamp,
-        "scope": "cart" if payload.cancel_all else "ticket",
-    }
-    updated = copy_order_with_updates(order, metadata=metadata, status=OrderStatus.cancelled.value)
-    save_order(tenant_id, updated)
-    if str(order.get("table_number", "")) not in {"", "Walk-in"}:
-        active_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value, OrderStatus.held.value}
-        remaining = next((candidate for candidate in list_stored_orders(tenant_id) if candidate.get("id") != order_id and str(candidate.get("table_number")) == str(order.get("table_number")) and candidate.get("status") in active_statuses), None)
-        with get_db_connection() as connection:
-            set_restaurant_table_state(connection, tenant_id, str(order["table_number"]), "occupied" if remaining else "available", remaining.get("guest_count", 1) if remaining else 0, remaining.get("id") if remaining else None)
-    await broadcast_order_event(tenant_id, {"event": "ORDER_CANCELLED", "data": kitchen_order_payload(updated, tenant_id)})
-    return {"status": "success", "order": updated}
+    require_pos_register_control(tenant_id, authorization)
+    raise HTTPException(status_code=409, detail="Select the specific menu item to request its cancellation.")
 
 
 @app.get("/api/cancellation-requests/{tenant_id}")
@@ -8298,28 +8807,89 @@ async def list_cancellation_requests(tenant_id: str, authorization: str = Header
     return {"requests": get_pending_cancellation_requests(tenant_id)}
 
 
-@app.post("/api/cancellation-requests/{tenant_id}/{order_id}/decision")
+@app.get("/api/cancellation-requests/{tenant_id}/history")
+async def list_cancellation_history(tenant_id: str, days: int = Query(default=7, ge=1, le=30), authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
+    business_zone = timezone(timedelta(hours=3))
+    local_today = datetime.now(business_zone).date()
+    cutoff = datetime.combine(local_today - timedelta(days=days - 1), datetime.min.time(), tzinfo=business_zone).astimezone(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM pos_item_cancellation_requests WHERE tenant_id = ? AND requested_at >= ? ORDER BY requested_at DESC",
+            (tenant_id, cutoff),
+        ).fetchall()
+    records = []
+    for row in rows:
+        request = cancellation_request_from_row(row)
+        request["order"] = get_stored_order(tenant_id, int(row["order_id"]))
+        request["table_name"] = (request["order"] or {}).get("table_name") or request.get("table_number") or "Walk-in"
+        session = get_pos_session(tenant_id, str(row["session_id"] or ""))
+        request["session_name"] = (session or {}).get("display_name") or (session or {}).get("cashier_name") or "Session unavailable"
+        records.append(request)
+    return {"requests": records}
+
+
+@app.post("/api/cancellation-requests/{tenant_id}/{request_id}/decision")
 @synchronized_pos_mutation
-async def decide_cancellation_request(tenant_id: str, order_id: int, payload: CancellationDecisionRequest, authorization: str = Header(default="")):
+async def decide_cancellation_request(tenant_id: str, request_id: str, payload: CancellationDecisionRequest, authorization: str = Header(default="")):
     approver = require_pos_reporting_user(tenant_id, authorization)
+    with get_db_connection() as connection:
+        row = connection.execute("SELECT * FROM pos_item_cancellation_requests WHERE tenant_id = ? AND id = ?", (tenant_id, request_id)).fetchone()
+    if row is None:
+        # Legacy full-ticket requests are not approvable as item cancellations.
+        raise HTTPException(status_code=404, detail="Item cancellation request not found")
+    request = cancellation_request_from_row(row)
+    if request.get("status") != "pending":
+        raise HTTPException(status_code=409, detail="This cancellation request has already been decided")
+    order_id = int(request["order_id"])
     order = get_stored_order(tenant_id, order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    metadata = dict(order.get("metadata") or {})
-    request = dict(metadata.get("cancellation_request") or {})
-    if request.get("status") != "pending":
-        raise HTTPException(status_code=409, detail="No pending cancellation request exists")
+    request["table_name"] = order.get("table_name") or request.get("table_number") or "Walk-in"
+    item = next((line for line in order.get("items", []) if str(line.get("line_id") or "") == str(request["line_id"])), None)
+    if item is None or item.get("is_cancelled") or str(item.get("cancellation_request_id") or "") != request_id:
+        raise HTTPException(status_code=409, detail="The requested menu item changed or is no longer available")
+    related_order_ids = [int(candidate["id"]) for candidate in linked_order_group(tenant_id, order_id)]
+    if order_has_recorded_payment(tenant_id, related_order_ids):
+        raise HTTPException(status_code=409, detail="The ticket has a payment record; item cancellation cannot change its settled amount")
     timestamp = datetime.now(timezone.utc).isoformat()
-    request.update({"status": "approved" if payload.approve else "rejected", "decided_by": str(approver.get("id") or ""), "decided_by_employee_id": str(approver.get("employee_id") or ""), "decided_at": timestamp, "decision_note": payload.note.strip()})
-    metadata["cancellation_request"] = request
-    updated = copy_order_with_updates(order, metadata=metadata, status=OrderStatus.cancelled.value if payload.approve else order.get("status"))
+    role_names = ",".join(sorted(set(approver.get("roles") or [])))
+    request_status = "approved" if payload.approve else "rejected"
+    item["cancellation_status"] = request_status
+    if payload.approve:
+        item["is_cancelled"] = True
+        # Keep the request's item snapshot in the cancellation ledger, but
+        # remove only the approved line from the live POS order/cart.
+        updated_items = [line for line in order.get("items", []) if str(line.get("line_id") or "") != str(request["line_id"])]
+    else:
+        # A declined item stays on the order. POS permits a new request with
+        # additional reasoning, which keeps the appeal linked to this exact line.
+        updated_items = order.get("items", [])
+    active_items = [line for line in updated_items if not line.get("is_cancelled")]
+    next_status = OrderStatus.cancelled.value if not active_items else order.get("status")
+    updated = copy_order_with_updates(order, items=updated_items, status=next_status)
     save_order(tenant_id, updated)
-    if payload.approve and str(order.get("table_number", "")) not in {"", "Walk-in"}:
+    with get_db_connection() as connection:
+        connection.execute(
+            """UPDATE pos_item_cancellation_requests SET status = ?, decided_by_user_id = ?,
+                decided_by_employee_id = ?, decided_by_name = ?, decided_by_role = ?,
+                decision_note = ?, decided_at = ? WHERE tenant_id = ? AND id = ? AND status = 'pending'""",
+            (request_status, str(approver.get("id") or ""), str(approver.get("employee_id") or ""),
+             str(approver.get("employee_name") or approver.get("username") or "Admin"), role_names,
+             payload.note.strip(), timestamp, tenant_id, request_id),
+        )
+    if payload.approve:
+        restore_inventory_for_cancelled_item(tenant_id, order, item, request_id)
+    if payload.approve and not active_items and str(order.get("table_number", "")) not in {"", "Walk-in"}:
         active_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value, OrderStatus.held.value}
         remaining = next((candidate for candidate in list_stored_orders(tenant_id) if candidate.get("id") != order_id and str(candidate.get("table_number")) == str(order.get("table_number")) and candidate.get("status") in active_statuses), None)
         with get_db_connection() as connection:
             set_restaurant_table_state(connection, tenant_id, str(order["table_number"]), "occupied" if remaining else "available", remaining.get("guest_count", 1) if remaining else 0, remaining.get("id") if remaining else None)
-    await broadcast_order_event(tenant_id, {"event": "CANCELLATION_DECIDED", "data": kitchen_order_payload(updated, tenant_id)})
+    request.update({"status": request_status, "decided_by_user_id": str(approver.get("id") or ""),
+        "decided_by_employee_id": str(approver.get("employee_id") or ""), "decided_by_name": approver.get("employee_name") or approver.get("username") or "Admin",
+        "decided_by_role": role_names, "decided_at": timestamp, "decision_note": payload.note.strip()})
+    await pos_hub.broadcast_order(tenant_id, {"event": "CANCELLATION_DECIDED", "data": {"request": request, "order": updated}})
+    await broadcast_order_event(tenant_id, {"event": "ORDER_UPDATED", "data": kitchen_order_payload(updated, tenant_id)})
     return {"status": "success", "order": updated, "request": request}
 
 
@@ -8547,6 +9117,8 @@ async def update_order_status(tenant_id: str, order_id: int, status_update: Orde
     existing = get_stored_order(tenant_id, order_id)
     if existing is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    if status_update.status == OrderStatus.cancelled:
+        raise HTTPException(status_code=409, detail="Whole-ticket cancellation is disabled. Request cancellation for a specific menu item.")
     require_order_session_active(tenant_id, existing)
     order_record = set_stored_order_status(tenant_id, order_id, status_update.status)
     if order_record is None:
@@ -8601,6 +9173,23 @@ async def update_order(
         "items": normalize_order_items([item.model_dump() for item in order_update.items]),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+    existing_by_line = {str(item.get("line_id")): item for item in existing.get("items", [])}
+    incoming_line_ids = {str(item.get("line_id")) for item in updated["items"]}
+    for item in updated["items"]:
+        prior = existing_by_line.get(str(item.get("line_id")))
+        if prior:
+            for key in ("is_cancelled", "cancellation_status", "cancellation_request_id"):
+                item[key] = prior.get(key, item.get(key))
+    if any(item.get("cancellation_status") == "pending" and str(item.get("line_id")) not in incoming_line_ids for item in existing.get("items", [])):
+        raise HTTPException(status_code=409, detail="A menu item awaiting cancellation review cannot be removed or edited.")
+    incoming_by_line = {str(item.get("line_id")): item for item in updated["items"]}
+    protected_item_fields = ("product_id", "name", "price", "qty", "discount", "note")
+    for prior in existing.get("items", []):
+        if prior.get("cancellation_status") != "pending":
+            continue
+        incoming = incoming_by_line.get(str(prior.get("line_id"))) or {}
+        if any(incoming.get(field) != prior.get(field) for field in protected_item_fields):
+            raise HTTPException(status_code=409, detail="A menu item awaiting cancellation review cannot be changed until the administrator decides.")
     updated_metadata = dict(existing.get("metadata", {}))
     updated_metadata["tab_label"] = str(order_update.tab_label or existing.get("tab_label") or "").strip()[:80]
     was_draft = existing.get("status") == OrderStatus.draft.value
@@ -8667,6 +9256,8 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
     # Addition tickets are separate kitchen cards but remain one customer bill.
     # Allocate one cashier payment across the parent and its linked additions.
     group_orders = linked_order_group(tenant_id, order_id)
+    if any(item.get("cancellation_status") == "pending" for candidate in group_orders for item in candidate.get("items", [])):
+        raise HTTPException(status_code=409, detail="A menu item cancellation is awaiting administrator review. Payment is paused until the request is decided.")
     group_outstanding = round(sum(
         max(0.0, calculate_order_total(candidate) - get_order_payment_summary(tenant_id, int(candidate["id"]))["paid_total"])
         for candidate in group_orders

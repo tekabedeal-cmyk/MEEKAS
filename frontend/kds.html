@@ -262,6 +262,12 @@
                         updateColumnCounters();
                         renderKitchenReport();
                     } else if (payload && ["ORDER_STATUS_UPDATED", "ORDER_UPDATED"].includes(payload.event)) {
+                        if (payload.data.status === 'cancelled') {
+                            document.getElementById(`order-${payload.data.id}`)?.remove();
+                            updateColumnCounters();
+                            renderKitchenReport();
+                            return;
+                        }
                         const screenState = mapBackendStatusToKdsState(payload.data.status);
                         if (!document.getElementById(`order-${payload.data.id}`)) {
                             loadSavedOrders(kdsSessionGeneration);

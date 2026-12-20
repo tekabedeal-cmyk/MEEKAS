@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MEEKAS · Order PIN</title>
   <link rel="icon" type="image/png" href="assets/meeka%20icon.png">
-  <script src="assets/auth.js?v=20261210"></script>
+  <script src="assets/auth.js?v=20261219-waiter-flow-v2"></script>
   <style>
     :root{--gold:#d2a52c;--gold2:#f5d878;--ink:#1c2433;--red:#d55b5b}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;color:#fff8df;font-family:Inter,system-ui,sans-serif;background:radial-gradient(circle at 50% 8%,rgba(211,162,35,.27),transparent 34%),linear-gradient(145deg,#030303,#171209 55%,#030303)}.card{width:min(100%,390px);padding:30px 26px 26px;border:1px solid rgba(224,176,51,.58);border-radius:30px;text-align:center;background:linear-gradient(145deg,rgba(35,30,19,.96),rgba(8,8,8,.98));box-shadow:0 24px 70px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,221,114,.2)}.logo{width:82px;height:72px;object-fit:contain;margin-bottom:14px;filter:drop-shadow(0 8px 8px rgba(211,162,35,.3))}.pin{width:min(230px,100%);margin:8px 0 17px;padding:13px 12px;border:1px solid #dfbd59;border-radius:17px;background:rgba(255,255,255,.92);color:var(--ink);font-size:28px;font-weight:950;letter-spacing:.42em;text-align:center;outline:0}.pin:focus{box-shadow:0 0 0 5px rgba(201,149,16,.18)}.keys{width:min(230px,100%);margin:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.key{min-height:43px;border:1px solid #ebd898;border-radius:13px;background:rgba(255,255,255,.9);color:#2a3445;font-size:16px;font-weight:950;cursor:pointer}.key.primary{color:#fff;background:linear-gradient(135deg,#d3a52b,#8d6005);border-color:#a9790e}.key.muted{font-size:11px;color:#96721d;background:#fff8e6}.result{min-height:28px;margin-top:15px;color:#24c993;font-size:12px;font-weight:900}.result.error{color:var(--red)}.check{display:inline-grid;place-items:center;width:25px;height:25px;border-radius:50%;background:#16a878;color:#fff;font-size:16px}
     .card{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:min(640px,calc(100vh - 48px));overflow:hidden}.logo,.pin,.keys,.result{flex:0 0 auto}.pin,.keys{width:min(230px,100%)}.pin{display:block;margin:14px 0 18px}.keys{margin:0 auto}.result{width:100%;text-align:center}
@@ -21,11 +21,12 @@
   </main>
   <script>
     const pin=document.getElementById('pin'),result=document.getElementById('result');
-    function clearPin(){pin.value='';result.className='result';result.textContent='';pin.focus()}
-    async function submitPin(){if(!/^\d{4}$/.test(pin.value)){result.className='result error';result.textContent='•';return}result.className='result';result.textContent='';try{await GezhiAuth.loginWithPin(pin.value);window.location.replace('pos.html?screen=sell')}catch(error){result.className='result error';result.textContent='•';pin.select()}pin.focus()}
-    function addDigit(d){if(pin.value.length<4)pin.value+=d;if(pin.value.length===4)submitPin();pin.focus()}
+    let pinSubmitting=false;
+    function clearPin(){if(pinSubmitting)return;pin.value='';result.className='result';result.textContent='';pin.focus()}
+    async function submitPin(){if(pinSubmitting)return;if(!/^\d{4}$/.test(pin.value)){result.className='result error';result.textContent='•';return}pinSubmitting=true;pin.disabled=true;document.querySelectorAll('.key').forEach(button=>button.disabled=true);result.className='result';result.textContent='';try{await GezhiAuth.loginWithPin(pin.value);window.location.replace('pos.html?screen=sell')}catch(error){result.className='result error';result.textContent='•';pin.select()}finally{pinSubmitting=false;pin.disabled=false;document.querySelectorAll('.key').forEach(button=>button.disabled=false);pin.focus()}}
+    function addDigit(d){if(pinSubmitting||pin.value.length>=4)return;pin.value+=d;if(pin.value.length===4)void submitPin();pin.focus()}
     document.getElementById('keys').innerHTML=[1,2,3,4,5,6,7,8,9,'clear',0,'enter'].map(k=>k==='clear'?'<button class="key muted" type="button" onclick="clearPin()">Clear</button>':k==='enter'?'<button class="key primary" type="button" onclick="submitPin()">Enter</button>':'<button class="key" type="button" onclick="addDigit('+k+')">'+k+'</button>').join('');
-    pin.addEventListener('input',()=>{pin.value=pin.value.replace(/\D/g,'').slice(0,4);if(pin.value.length===4)submitPin()});
+    pin.addEventListener('input',()=>{pin.value=pin.value.replace(/\D/g,'').slice(0,4);if(pin.value.length===4)void submitPin()});
     pin.addEventListener('keydown',event=>{if(event.key==='Enter')submitPin();if(event.key==='Escape')clearPin()});
     document.addEventListener('keydown',event=>{if(event.ctrlKey||event.metaKey||event.altKey)return;if(/^\d$/.test(event.key)){if(document.activeElement!==pin)pin.focus();addDigit(event.key);event.preventDefault()}else if(event.key==='Enter'&&document.activeElement!==pin){pin.focus();submitPin();event.preventDefault()}});
     window.addEventListener('load',()=>pin.focus());pin.focus();

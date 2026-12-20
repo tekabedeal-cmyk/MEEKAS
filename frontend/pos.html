@@ -26,7 +26,46 @@
             min-width: 190px;
         }
         .nav-panel summary::-webkit-details-marker { display: none; }
-        .product-card { min-height: 6.5rem; }
+        .product-card { min-height: 4.25rem; }
+        #category-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .55rem;
+            min-height: 2.65rem;
+            overflow: visible;
+        }
+        .cat-btn {
+            position: relative;
+            flex: 0 0 auto;
+            width: fit-content;
+            max-width: 100%;
+            min-height: 2.65rem;
+            padding: .55rem .75rem;
+            border: 1px solid var(--category-color);
+            border-radius: .8rem;
+            background: var(--category-color);
+            color: #fff;
+            font-size: .72rem;
+            font-weight: 850;
+            line-height: 1.2;
+            text-align: center;
+            box-shadow: 0 2px 5px rgba(61,42,5,.07);
+            transition: transform .16s ease, box-shadow .16s ease, outline-color .16s ease;
+        }
+        .cat-btn:hover { transform: translateY(-1px); box-shadow: 0 5px 12px rgba(61,42,5,.12); }
+        .cat-btn.is-active {
+            outline: 2px solid #3b2a1b;
+            outline-offset: 2px;
+            box-shadow: 0 4px 10px rgba(61,42,5,.16);
+        }
+        .product-card .product-info { padding: .45rem .6rem; }
+        .product-card .product-name { font-size: .78rem; line-height: 1.15; }
+        .product-card .product-description { margin-top: .2rem; font-size: .65rem; line-height: 1.2; }
+        .product-card .product-price { margin-top: .35rem; font-size: .78rem; line-height: 1.1; }
+        @media (max-width: 640px) {
+            .product-card { min-height: 4rem; }
+        }
         /* The Inside floor plan mirrors the café layout while remaining responsive. */
         #pos-floor-grid {
             display: grid;
@@ -76,7 +115,18 @@
         @keyframes pos-toast-in { from { opacity: 0; transform: translateY(.5rem); } to { opacity: 1; transform: translateY(0); } }
     </style>
     <link rel="stylesheet" href="assets/gezhi-theme.css">
-    <script src="assets/auth.js?v=20261210"></script>
+    <script src="assets/auth.js?v=20261219-waiter-flow-v2"></script>
+    <style>
+        html.waiter-entry-pending #pos-dashboard .pos-section:not(#pos-section-tables) { display: none !important; }
+        html.waiter-entry-pending #pos-section-tables { display: block !important; }
+        html.waiter-entry-pending #pos-main-nav,
+        html.waiter-entry-pending #pos-sync-button { visibility: hidden !important; }
+    </style>
+    <script>
+        if (new URLSearchParams(window.location.search).get('screen') === 'sell') {
+            document.documentElement.classList.add('waiter-entry-pending');
+        }
+    </script>
     <script src="assets/theme.js?v=20261212"></script>
     <style id="meekas-pos-luxury-theme">
         :root {
@@ -124,15 +174,44 @@
             box-shadow: 0 14px 32px rgba(82,58,8,.09), inset 0 1px 0 rgba(255,255,255,.72) !important;
         }
         #pos-dashboard .pos-dashboard-card { background: linear-gradient(145deg,rgba(255,255,255,.93),rgba(255,248,230,.88)) !important; }
+        .waiter-payment-handoff {
+            background: linear-gradient(135deg, rgba(210,165,44,.24) 0%, rgba(243,215,124,.18) 52%, rgba(255,250,240,.96) 100%) !important;
+            border-color: rgba(184,131,8,.48) !important;
+        }
+        #pos-section-dashboard > .pos-dashboard-card {
+            background: radial-gradient(circle at 90% 14%, rgba(211,162,35,.16), transparent 36%), linear-gradient(135deg,#2b2115 0%,#41301b 55%,#251b10 100%) !important;
+            border-color: rgba(201,149,16,.42) !important;
+        }
+        #pos-section-dashboard > .pos-dashboard-card .text-geziTeal { color: #e3bf65 !important; }
+        #pos-section-dashboard > .pos-dashboard-card #register-title { color: #fff8e8 !important; }
+        #pos-section-dashboard > .pos-dashboard-card #register-subtitle { color: #e2d7c4 !important; }
         #register-action-btn, #floor-close-register-btn, #close-register-selling-btn, #submit-close-register-btn { background: linear-gradient(135deg,#d2a52c,#8c5e05) !important; border-color: #b88308 !important; box-shadow: 0 9px 18px rgba(151,101,5,.2), inset 0 1px 0 rgba(255,244,176,.34); }
         #register-action-btn:hover, #floor-close-register-btn:hover, #close-register-selling-btn:hover, #submit-close-register-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
         #send-kitchen-btn { background: linear-gradient(135deg,#292117,#0f0d09) !important; border: 1px solid rgba(211,162,35,.48); box-shadow: 0 9px 18px rgba(32,23,8,.16), inset 0 1px 0 rgba(255,237,169,.12); }
         #send-kitchen-btn:hover { background: linear-gradient(135deg,#473414,#1b140a) !important; transform: translateY(-1px); }
         #payment-trigger-btn, #validate-payment-btn { background: linear-gradient(135deg,#15956d,#0d694e) !important; box-shadow: 0 9px 18px rgba(18,129,94,.2), inset 0 1px 0 rgba(213,255,236,.22); }
         #payment-trigger-btn:hover, #validate-payment-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
-        #dashboard-cancellation-icon, #cashier-cancel-order-btn, #waiter-cancel-request-btn { box-shadow: 0 9px 18px rgba(179,61,61,.13); }
-        #dashboard-cancellation-icon { border-color: rgba(179,61,61,.32) !important; background: linear-gradient(145deg,#fff5f2,#ffe9e2) !important; }
-        #payment-method-buttons button { border-color: rgba(169,125,20,.16) !important; background: rgba(255,253,247,.92) !important; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+        #pos-dashboard #dashboard-cancellation-layout { grid-template-columns: minmax(220px, 20%) minmax(0, 1fr); gap: 1rem; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
+        #dashboard-cancellation-column { min-width: 0; display: flex; flex-direction: column; gap: .75rem; }
+        #dashboard-cancellation-icon { min-height: 7.5rem; flex-direction: column; gap: .45rem; border-color: rgba(220,181,77,.65) !important; color: #f2d78e !important; background: radial-gradient(circle at 50% 0%,rgba(239,206,117,.16),transparent 60%),linear-gradient(145deg,#302315,#1d170f) !important; box-shadow: 0 12px 25px rgba(49,34,8,.18),inset 0 1px 0 rgba(255,245,208,.12); transition: transform .18s ease,box-shadow .18s ease; }
+        #dashboard-cancellation-icon:hover { transform: translateY(-2px); box-shadow: 0 16px 30px rgba(49,34,8,.24),inset 0 1px 0 rgba(255,245,208,.18); }
+        #dashboard-cancellation-count { top: .55rem !important; right: .55rem !important; background: linear-gradient(145deg,#b34a3b,#7e2d25) !important; box-shadow: 0 3px 10px rgba(83,25,20,.28); }
+        #admin-cancellation-requests { min-width: 0; border: 1px solid rgba(201,149,16,.36) !important; border-radius: 1rem !important; background: linear-gradient(155deg,#fffdf8,#f8f0df) !important; box-shadow: 0 14px 30px rgba(82,58,8,.12),inset 0 1px 0 rgba(255,255,255,.9); }
+        #admin-cancellation-requests:not(.hidden) { display: flex; flex-direction: column; max-height: min(58vh, 560px); }
+        #admin-cancellation-requests .cancellation-panel-header { flex: 0 0 auto; border-color: rgba(201,149,16,.22); background: linear-gradient(120deg,rgba(255,249,231,.96),rgba(255,253,248,.9)); }
+        #admin-cancellation-requests .cancellation-panel-title { color: #3b2b14; }
+        #admin-cancellation-requests .cancellation-panel-subtitle { color: #86734f; }
+        #admin-cancellation-requests .cancellation-panel-count { color: #62470e; background: #f4e5b6; }
+        #admin-cancellation-requests .cancellation-panel-close { color: #786744; border-color: rgba(201,149,16,.32); background: rgba(255,255,255,.75); }
+        #admin-cancellation-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: .45rem; scrollbar-color: #c99510 #f5eddc; scrollbar-width: thin; }
+        .cancellation-request-row { margin: .4rem; padding: .7rem; border: 1px solid rgba(201,149,16,.22); border-left: 3px solid #b34a3b; border-radius: .8rem; background: linear-gradient(145deg,#fffefa,#fbf4e5); box-shadow: 0 5px 13px rgba(77,55,12,.07),inset 0 1px 0 #fff; }
+        .cancellation-request-actions button { min-height: 2.25rem; flex: 1 1 0; border-radius: .65rem; padding: .45rem .35rem; font-size: .68rem; font-weight: 900; letter-spacing: .015em; transition: transform .16s ease,filter .16s ease,box-shadow .16s ease; }
+        .cancellation-request-actions .keep-item { color: #5c4824; border: 1px solid rgba(201,149,16,.38); background: linear-gradient(145deg,#fffdf8,#f6edd7); }
+        .cancellation-request-actions .remove-item { color: #fff8e8; border: 1px solid #81372d; background: linear-gradient(135deg,#a94839,#762d25); box-shadow: 0 5px 12px rgba(118,45,37,.17); }
+        .cancellation-request-actions button:hover { filter: brightness(1.04); transform: translateY(-1px); }
+        #payment-method-buttons button { min-height: 76px; padding: .5rem !important; border-color: rgba(201,149,16,.62) !important; background: transparent !important; box-shadow: none; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+        #payment-method-buttons .payment-method-icon { width: 3.5rem; height: 3.5rem; max-width: 100%; object-fit: contain; }
+        #payment-method-buttons i.payment-method-icon { color: #a97808; stroke-width: 1.8; }
         #payment-method-buttons button:hover, #payment-method-buttons button.border-geziTeal { border-color: var(--pos-gold) !important; box-shadow: 0 9px 18px rgba(151,101,5,.13); transform: translateY(-2px); }
         #pos-toast-region .pos-toast.success { background: linear-gradient(135deg,#15956d,#0d694e); }
         #pos-toast-region .pos-toast.error { background: linear-gradient(135deg,#c65252,#8f2929); }
@@ -265,7 +344,7 @@
                 </div>
             </div>
 
-            <div id="register-financial-summary" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div id="register-financial-summary" class="hidden grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div class="bg-white border border-gray-200 rounded-lg p-4">
                     <p class="text-xs font-black text-gray-400 uppercase">Starting Balance</p>
                     <p id="register-starting-balance" class="text-2xl font-black text-gray-950 mt-2">0.00 Br</p>
@@ -290,14 +369,22 @@
                 </div>
                 <div id="payment-reconciliation-notice-list" class="divide-y divide-red-100"></div>
             </section>
-            <div id="dashboard-cancellation-layout" class="grid grid-cols-[20%_80%] min-h-[7rem] items-start">
-                <div class="pr-3">
-                    <button id="dashboard-cancellation-icon" type="button" onclick="openCancellationRequests();" class="relative w-full min-h-[6rem] rounded-2xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 flex items-center justify-center shadow-sm" aria-label="Open cancellation requests" title="Cancellation requests">
+            <div id="dashboard-cancellation-layout" class="grid min-h-[7rem] items-start">
+                <div id="dashboard-cancellation-column">
+                    <button id="dashboard-cancellation-icon" type="button" onclick="openCancellationRequests();" class="relative w-full rounded-2xl border flex items-center justify-center shadow-sm" aria-label="Open cancellation requests" title="Cancellation requests">
                         <i data-lucide="triangle-alert" class="w-9 h-9"></i>
+                        <span class="text-[11px] font-black uppercase tracking-[.12em]">Cancellations</span>
                         <span id="dashboard-cancellation-count" class="absolute -top-2 -right-2 min-w-6 h-6 px-1 rounded-full bg-red-700 text-white text-xs font-black flex items-center justify-center">0</span>
                     </button>
+                    <section id="admin-cancellation-requests" class="hidden overflow-hidden">
+                        <div class="cancellation-panel-header px-3 py-3 border-b flex items-start justify-between gap-2">
+                            <div class="min-w-0"><h3 class="cancellation-panel-title text-sm font-black">Requests <span id="admin-cancellation-count" class="cancellation-panel-count ml-1 rounded-full px-2 py-0.5 text-[10px]">0</span></h3><p class="cancellation-panel-subtitle text-[10px] font-semibold mt-1">Review requested item removals.</p></div>
+                            <div class="flex shrink-0 gap-1"><button type="button" onclick="loadCancellationRequests()" class="cancellation-panel-close rounded-lg border px-2 py-1.5 text-[10px] font-black">Refresh</button><button type="button" onclick="closeCancellationRequests()" class="cancellation-panel-close rounded-lg border px-2 py-1.5 text-[10px] font-black" aria-label="Close cancellation requests">×</button></div>
+                        </div>
+                        <div id="admin-cancellation-list" class="divide-y divide-red-50"></div>
+                    </section>
                 </div>
-                <div id="dashboard-waiter-grid" class="grid grid-cols-4 gap-3 pr-1" aria-label="Live waiter tips"></div>
+                <div id="dashboard-waiter-grid" class="flex items-start gap-3 overflow-x-auto overflow-y-hidden pr-2 pb-3" aria-label="Waiter columns"></div>
             </div>
             <section id="cashier-waiter-collection" class="hidden bg-white border border-gray-200 rounded-lg overflow-hidden">
                 <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
@@ -308,10 +395,6 @@
                     <button type="button" onclick="loadCashierWaiterCollection()" class="border border-gray-200 bg-white hover:bg-slate-50 text-gray-600 px-3 py-2 rounded-lg text-xs font-black">Refresh</button>
                 </div>
                 <div id="cashier-waiter-collection-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 p-4"></div>
-            </section>
-            <section id="admin-cancellation-requests" class="hidden bg-white border-2 border-red-200 rounded-lg overflow-hidden">
-                <div class="px-5 py-4 border-b border-red-100 flex items-center justify-between gap-3"><div><h3 class="font-black text-red-800">Cancellation Requests <span id="admin-cancellation-count" class="ml-1 rounded-full bg-red-100 px-2 py-0.5 text-xs">0</span></h3><p class="text-xs font-semibold text-red-600 mt-1">Waiter requests requiring approval.</p></div><button type="button" onclick="loadCancellationRequests()" class="border border-red-200 bg-white hover:bg-red-50 text-red-700 px-3 py-2 rounded-lg text-xs font-black">Refresh</button></div>
-                <div id="admin-cancellation-list" class="divide-y divide-red-50"></div>
             </section>
         </section>
 
@@ -329,7 +412,7 @@
                     <button id="pos-floor-edit-save" type="button" class="rounded-lg border border-[#9a6b06] bg-white px-3 py-2 text-xs font-black text-[#704b00]">Save table</button>
                 </div>
             </div>
-            <section id="pos-floor-grid"></section><p id="pos-floor-empty" class="text-center text-sm font-bold text-gray-400"></p>
+            <section id="pos-floor-grid"></section><p id="pos-floor-empty" class="text-center text-sm font-bold text-gray-400">Loading floor plan…</p>
         </section>
 
         <section id="pos-section-table-management" class="pos-section hidden max-w-6xl mx-auto space-y-5">
@@ -471,13 +554,13 @@
                         <h2 class="text-xs font-bold uppercase tracking-wider text-gray-400">Menu Categories</h2>
                     </div>
                 </div>
-                <div id="category-bar" class="flex flex-wrap gap-2 max-h-24 overflow-y-auto pr-1 pb-2 select-none">
+                <div id="category-bar" class="select-none">
                 </div>
             </div>
 
             <!-- House Specials Menu Grid Layout -->
             <div class="flex-1 overflow-y-auto">
-                <div id="product-grid" class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                <div id="product-grid" class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
                     <p class="text-sm text-gray-400 col-span-full py-12 text-center">Loading menu...</p>
                 </div>
             </div>
@@ -511,14 +594,13 @@
 
                     <!-- Split Actions Row -->
                     <div class="grid grid-cols-2 gap-2">
-                        <button id="send-kitchen-btn" onclick="sendOrderToKitchen()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs">
+                        <button id="send-kitchen-btn" onclick="sendOrderToKitchen({ returnToPinAfterSend: true })" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs">
                             <i data-lucide="chef-hat" class="w-4 h-4"></i> <span>Order</span>
                         </button>
                         <button onclick="switchScreen('payment')" id="payment-trigger-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl transition text-sm tracking-wider uppercase flex items-center justify-center gap-2 shadow-md opacity-50 cursor-not-allowed" disabled>
                             Payment <i data-lucide="arrow-right" class="w-4 h-4"></i>
                         </button>
                     </div>
-                    <button id="cashier-cancel-order-btn" type="button" onclick="openCashierCancelModal()" class="hidden w-full rounded-xl bg-red-600 px-4 py-3 text-xs font-black uppercase tracking-wide text-white shadow-sm hover:bg-red-700">Cancel</button>
                     <div id="kitchen-status-indicator" class="hidden rounded-lg border border-slate-200 bg-white px-3 py-2 text-center text-xs font-black text-slate-600" role="status"></div>
 
                     <!-- Kept below the actions so the order itself remains the visual focus. -->
@@ -527,7 +609,6 @@
                         <button type="button" onclick="editSelectedItemNote()" class="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-black text-amber-700 hover:bg-amber-50">Note</button>
                         <input id="order-discount-input" aria-label="Order discount percentage" placeholder="Discount %" type="number" min="0" max="100" step="0.01" value="" oninput="markTicketChanged(); renderCart()" class="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-700 outline-none placeholder:text-gray-400 focus:border-geziTeal">
                         <button type="button" onclick="clearCart()" class="w-full rounded-lg border border-red-100 bg-white px-3 py-2 text-sm font-black text-red-500 hover:bg-red-50">Clear All</button>
-                        <button id="waiter-cancel-request-btn" type="button" onclick="requestActiveOrderCancellation()" class="hidden w-full rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-black text-red-700 hover:bg-red-100">Request cancellation</button>
                     </div>
 
                     <!-- Complete Responsive Odoo Numpad Grid Layout -->
@@ -627,13 +708,6 @@
                     </button>
                 </div>
             </form>
-        </div>
-    </div>
-
-    <div id="cashier-cancel-modal" class="hidden fixed inset-0 z-[60] bg-slate-950/60 p-4 items-center justify-center">
-        <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div class="flex items-center justify-between border-b border-red-100 px-5 py-4"><div><h2 class="font-black text-red-800">Cancel order</h2><p class="mt-1 text-xs font-semibold text-gray-500">This action is available for 10 minutes after ordering.</p></div><button type="button" onclick="closeCashierCancelModal()" class="rounded-lg p-2 text-gray-500 hover:bg-slate-100"><i data-lucide="x" class="h-5 w-5"></i></button></div>
-            <div class="space-y-4 p-5"><label class="block"><span class="text-xs font-black uppercase tracking-wide text-gray-500">Reason</span><textarea id="cashier-cancel-reason" rows="4" maxlength="500" class="mt-2 w-full rounded-xl border border-gray-200 bg-slate-50 p-3 text-sm font-semibold outline-none focus:border-red-500" placeholder="Why is this order being cancelled?"></textarea></label><div class="grid grid-cols-2 gap-3"><button type="button" onclick="submitCashierCancellation(false)" class="rounded-xl border border-red-200 bg-white px-4 py-3 text-sm font-black text-red-700 hover:bg-red-50">Cancel</button><button type="button" onclick="submitCashierCancellation(true)" class="rounded-xl bg-red-700 px-4 py-3 text-sm font-black text-white hover:bg-red-800">Cancel all</button></div></div>
         </div>
     </div>
 
@@ -840,6 +914,7 @@
         let products = [];
         let activeCategory = 'all';
         let selectedIndex = null; 
+        let selectedCancellationTarget = null;
         let numpadMode = 'qty'; // System states: 'qty', 'disc', 'price'
         let selectedPaymentMethod = 'Cash';
         let paymentMethods = ['Cash', 'CBE', 'CBE Birr', 'Abyssinia Bank', 'Other Bank', 'Telebirr', 'Card', 'Yagout'];
@@ -852,6 +927,8 @@
         let posSessions = [];
         let sessionReports = {};
         let productRecipes = {};
+        let productRecipesLoaded = false;
+        let productRecipesLoadPromise = null;
         let cashMovements = [];
         let floorTables = [];
         let activeFloorPlan = 'Inside';
@@ -876,6 +953,8 @@
         let floorEditSelection = null;
         let cashierWaiterCollection = { session_id: '', waiters: [] };
         let cashierWaiterCollectionTimer = null;
+        let waiterDashboardRenderTimer = null;
+        const cashierHandoffBusyIds = new Set();
         let cancellationRequests = [];
         let cancellationRequestTimer = null;
         let draftSaveTimer = null;
@@ -886,6 +965,7 @@
         let tableOpenSequence = 0;
         let reportRefreshTimer = null;
         let tipSessionRefreshTimer = null;
+        let paymentReconciliationNoticeTimer = null;
 
         function showPosToast(message, type = 'info', timeout = 3600) {
             const region = document.getElementById('pos-toast-region');
@@ -921,25 +1001,50 @@
                     waiterInput.disabled = true;
                     waiterInput.title = 'Waiters are automatically assigned to their own orders.';
                 }
+                // Show the waiter's floor immediately. Register and table data
+                // will fill in as the live requests complete.
+                showPosSection('tables');
             }
+            document.documentElement.classList.remove('waiter-entry-pending');
             lucide.createIcons();
             updateKitchenSendButton();
             bindPosNavigation();
             closePosNavigationPanels();
-            await loadServiceEmployees();
-            renderTableOptions();
-            await loadTables();
-            loadPaymentMethods();
-            await initializeRegisterState();
+            // Resolve the live register alongside other startup requests so
+            // entering POS does not wait for employee and table loads first.
+            await Promise.all([
+                loadServiceEmployees(),
+                loadTables(),
+                loadPaymentMethods(),
+                initializeRegisterState()
+            ]);
+            renderTableOptions(floorTables);
+            renderDashboardWaiterCards();
+            renderPosFloorPlan();
+            const requestedScreen = new URLSearchParams(window.location.search).get('screen');
+            if (new URLSearchParams(window.location.search).get('table')) {
+                if (registerSession?.isOpen) goToSelling();
+                else {
+                    if (isWaiterOnly()) { showPosSection('tables'); return; }
+                    document.getElementById('register-subtitle').innerText = 'Open the register before table service can begin.';
+                }
+            } else if (isWaiterOnly() || requestedScreen === 'tables') {
+                showPosSection('tables');
+            }
             await loadTipSessionReport();
             window.clearInterval(tipSessionRefreshTimer);
             tipSessionRefreshTimer = window.setInterval(loadTipSessionReport, 3000);
+            if (isCashierOnly() || canManagePosConfiguration()) {
+                void loadPaymentReconciliationNotices();
+                window.clearInterval(paymentReconciliationNoticeTimer);
+                paymentReconciliationNoticeTimer = window.setInterval(loadPaymentReconciliationNotices, 5000);
+            }
             if (isCashierOnly() || isWaiterOnly()) {
                 document.getElementById('register-financial-summary')?.classList.add('hidden');
-                if (isCashierOnly()) document.getElementById('cashier-waiter-collection')?.classList.remove('hidden');
+                if (isCashierOnly() || canManagePosConfiguration()) document.getElementById('cashier-waiter-collection')?.classList.remove('hidden');
                 else document.getElementById('cashier-waiter-collection')?.classList.add('hidden');
             }
-            if (isCashierOnly()) {
+            if (isCashierOnly() || canManagePosConfiguration()) {
                 await loadCashierWaiterCollection();
                 window.clearInterval(cashierWaiterCollectionTimer);
                 cashierWaiterCollectionTimer = window.setInterval(loadCashierWaiterCollection, 15000);
@@ -971,18 +1076,6 @@
             document.getElementById('pos-floor-edit-save')?.addEventListener('click', saveFloorEditTable);
             ['pos-floor-edit-name', 'pos-floor-edit-shape', 'pos-floor-edit-width', 'pos-floor-edit-height'].forEach(id => document.getElementById(id)?.addEventListener('change', applyFloorEditDraft));
             document.getElementById('waiter-name-input')?.addEventListener('change', event => setTicketWaiter(event.target.value));
-            const requestedScreen = new URLSearchParams(window.location.search).get('screen');
-            if (new URLSearchParams(window.location.search).get('table')) {
-                if (registerSession?.isOpen) goToSelling();
-                else {
-                    if (isWaiterOnly()) { showPosSection('tables'); return; }
-                    document.getElementById('register-subtitle').innerText = 'Open the register before table service can begin.';
-                }
-            } else if (requestedScreen === 'sell' && registerSession?.isOpen) {
-                goToSelling();
-            } else if (isWaiterOnly() || requestedScreen === 'tables' || requestedScreen === 'sell') {
-                showPosSection('tables');
-            }
             window.addEventListener('online', renderSyncStatus);
             window.addEventListener('offline', renderSyncStatus);
             window.addEventListener('pageshow', closePosNavigationPanels);
@@ -1043,7 +1136,19 @@
                     const order = eventPayload.data || {};
                     if (!order.id || !order.status) return;
                     allOrders = allOrders.map(current => String(current.id) === String(order.id) ? { ...current, ...order } : current);
-                    if (String(activeOrderId) === String(order.id)) setKitchenStatus(order.status);
+                    const orderIsOpenInCart = String(activeOrderId) === String(order.id)
+                        || activeOrderGroupDetails.some(current => String(current.id) === String(order.id));
+                    if (orderIsOpenInCart) {
+                        void GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(order.id)}`).then(currentOrder => {
+                            allOrders = allOrders.map(current => String(current.id) === String(currentOrder.id) ? { ...current, ...currentOrder } : current);
+                            activeOrderGroupDetails = activeOrderGroupDetails.map(current => String(current.id) === String(currentOrder.id) ? { ...current, ...currentOrder } : current);
+                            if (String(activeOrderId) === String(currentOrder.id)) {
+                                cart = currentOrder.items || cart;
+                                setKitchenStatus(currentOrder.status);
+                            }
+                            renderCart();
+                        }).catch(error => console.warn('Could not refresh the open cart after an order update.', error));
+                    }
                     renderOrdersPanel();
                 } catch (error) {
                     console.warn('Could not read POS kitchen status update.', error);
@@ -1052,7 +1157,17 @@
             posStatusSocket.onclose = event => {
                 if (event.code === 1008) {
                     window.clearTimeout(posStatusReconnectTimer);
-                    GezhiAuth.logout();
+                    // A rejected status socket alone is not a waiter sign-out.
+                    // Confirm the session over HTTP; authFetch redirects to the
+                    // waiter PIN only when the server says that session expired.
+                    void GezhiAuth.authFetch('/auth/me').then(() => {
+                        posStatusReconnectTimer = window.setTimeout(connectPosStatusSocket, 5000);
+                    }).catch(error => {
+                        if (GezhiAuth.readSession()?.access_token) {
+                            console.warn('POS status socket is unavailable; keeping the waiter session active.', error);
+                            posStatusReconnectTimer = window.setTimeout(connectPosStatusSocket, 5000);
+                        }
+                    });
                     return;
                 }
                 window.clearTimeout(posStatusReconnectTimer);
@@ -1157,9 +1272,10 @@
             const floorRegisterStatus = document.getElementById('floor-register-status');
             const registerOpen = !!registerSession?.isOpen;
             offline.classList.toggle('hidden', registerOpen);
-            const waiterBlocked = isWaiterOnly() && !registerOpen;
-            grid.classList.toggle('hidden', waiterBlocked);
-            empty.classList.toggle('hidden', waiterBlocked);
+            const waiterWaitingForRegister = isWaiterOnly() && !registerOpen;
+            grid.classList.remove('hidden');
+            empty.classList.remove('hidden');
+            offline.classList.toggle('hidden', registerOpen || isWaiterOnly());
             offlineMessage.innerText = isWaiterOnly()
                 ? 'A cashier or administrator must start the register before you can take table orders.'
                 : 'Start today’s register before table service can begin.';
@@ -1167,9 +1283,11 @@
             // dashboard. The floor plan exposes only the close action.
             openRegister.classList.add('hidden');
             const canCloseFromFloor = registerOpen && canControlRegister();
-            floorRegisterControls?.classList.toggle('hidden', !canCloseFromFloor);
-            floorRegisterControls?.classList.toggle('flex', canCloseFromFloor);
-            if (floorRegisterStatus) floorRegisterStatus.textContent = registerOpen ? 'Register is open' : '';
+            const showFloorRegisterStatus = canCloseFromFloor || waiterWaitingForRegister;
+            floorRegisterControls?.classList.toggle('hidden', !showFloorRegisterStatus);
+            floorRegisterControls?.classList.toggle('flex', showFloorRegisterStatus);
+            document.getElementById('floor-close-register-btn')?.classList.toggle('hidden', !canCloseFromFloor);
+            if (floorRegisterStatus) floorRegisterStatus.textContent = registerOpen ? 'Register is open' : waiterWaitingForRegister ? 'Register closed · ask the cashier to open it' : '';
             const planTables = floorTables.filter(table => table.zone === activeFloorPlan).sort((left, right) => {
                 const leftNumber = Number(String(left.id || '').match(/(\d+)$/)?.[1] || 0);
                 const rightNumber = Number(String(right.id || '').match(/(\d+)$/)?.[1] || 0);
@@ -1370,9 +1488,8 @@
                 return;
             }
             list.innerHTML = floorTables.map(table => `
-                <form data-table-management-row data-table-id="${escapeHtml(table.id)}" class="px-5 py-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[.75fr_.7fr_1.2fr_1.2fr_.65fr_.9fr_auto] gap-3 items-end">
+                <form data-table-management-row data-table-id="${escapeHtml(table.id)}" class="px-5 py-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[.75fr_1.2fr_1.2fr_.65fr_.9fr_auto] gap-3 items-end">
                     <div class="self-start"><img src="${tableQrUrl(table.id)}" alt="QR code for ${escapeHtml(table.name)}" class="h-20 w-20 rounded-lg border border-gray-200 bg-white p-1"><p class="mt-1 text-[10px] font-black uppercase text-gray-400">Guest QR</p><div class="mt-1 flex gap-2"><button type="button" data-copy-table-link="${escapeHtml(table.id)}" class="text-[11px] font-black text-geziTeal hover:underline">Copy link</button><button type="button" data-print-table-qr="${escapeHtml(table.id)}" class="text-[11px] font-black text-geziTeal hover:underline">Print</button></div><a href="${tableQrUrl(table.id)}" download="${escapeHtml(table.id)}-qr.svg" class="mt-1 inline-block text-[11px] font-black text-geziTeal hover:underline">Download</a></div>
-                    <label class="block"><span class="text-[11px] font-black uppercase text-gray-400">ID</span><input value="${escapeHtml(table.id)}" readonly class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-100 px-3 py-2 text-sm font-semibold text-gray-500"></label>
                     <label class="block"><span class="text-[11px] font-black uppercase text-gray-400">Name</span><input data-table-name required maxlength="120" value="${escapeHtml(table.name)}" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
                     <label class="block"><span class="text-[11px] font-black uppercase text-gray-400">Zone</span><input data-table-zone required maxlength="120" value="${escapeHtml(table.zone)}" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
                     <label class="block"><span class="text-[11px] font-black uppercase text-gray-400">Seats</span><input data-table-seats required type="number" min="1" value="${Number(table.seats)}" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none focus:border-geziTeal"></label>
@@ -1663,15 +1780,28 @@
             return 'credit-card';
         }
 
+        function paymentMethodLogo(method) {
+            const logos = {
+                'CBE': '/assets/payment-methods/cbe.png',
+                'Telebirr': '/assets/payment-methods/telebirr.png',
+                'Abyssinia Bank': '/assets/payment-methods/abyssinia-bank.png',
+                'Yagout': '/assets/payment-methods/yagout.png',
+            };
+            return logos[method] || '';
+        }
+
         function renderPaymentMethodButtons() {
             const container = document.getElementById('payment-method-buttons');
             if (!container) return;
-            container.innerHTML = paymentMethods.map(method => `
-                <button id="pay-${escapeHtml(method.toLowerCase().replaceAll(' ', '-'))}-btn" type="button" onclick="setPaymentMethod('${escapeHtml(method)}')" class="p-3 bg-white border-2 border-transparent hover:border-gray-300 rounded-xl text-sm font-bold text-gray-800 flex flex-col items-center gap-1 shadow-xs transition">
-                    <i data-lucide="${paymentIcon(method)}" class="w-5 h-5 text-gray-500"></i>
-                    ${escapeHtml(method)}
+            container.innerHTML = paymentMethods.map(method => {
+                const logo = paymentMethodLogo(method);
+                const icon = paymentIcon(method);
+                return `
+                <button id="pay-${escapeHtml(method.toLowerCase().replaceAll(' ', '-'))}-btn" type="button" aria-label="${escapeHtml(method)}" title="${escapeHtml(method)}" onclick="setPaymentMethod('${escapeHtml(method)}')" class="p-2 bg-transparent border-2 border-transparent hover:border-gray-300 rounded-xl flex items-center justify-center shadow-xs transition">
+                    ${logo ? `<img src="${logo}" alt="${escapeHtml(method)}" class="payment-method-icon">` : `<i data-lucide="${icon}" aria-hidden="true" class="payment-method-icon text-gray-500"></i>`}
                 </button>
-            `).join('');
+            `;
+            }).join('');
             setPaymentMethod(selectedPaymentMethod);
             lucide.createIcons();
         }
@@ -1788,6 +1918,9 @@
             document.querySelectorAll('.pos-tab').forEach(tab => {
                 tab.classList.toggle('is-active', tab.dataset.posSection === sectionId);
             });
+            if (sectionId === 'products' && canManagePosConfiguration()) {
+                void loadProductRecipes();
+            }
         }
 
         function focusReportPanel(panel) {
@@ -1858,7 +1991,7 @@
             const reportOrders = sessionSummary ? Number(sessionSummary.total_tickets || 0) : Number(summary.total_tickets || 0);
             const reportSales = sessionSummary ? Number(sessionSummary.revenue || 0) : Number(summary.revenue || 0);
 
-            document.getElementById('register-title').innerText = isOpen ? 'Continue Selling' : 'Open Register';
+            document.getElementById('register-title').innerText = isOpen ? 'Register is open' : 'Register is closed';
             document.getElementById('register-subtitle').innerText = isOpen
                 ? `Register opened at ${registerSession.openedAtLabel}. Continue to the cart, manual items, and categories.`
                 : 'Enter the starting balance before selling.';
@@ -1876,12 +2009,33 @@
             dashboardCloseButton.classList.toggle('flex', mayCloseFromDashboard);
             renderDashboardWaiterCards();
             lucide.createIcons();
-            void loadPaymentReconciliationNotices();
         }
 
         function renderDashboardWaiterCards() {
             const grid = document.getElementById('dashboard-waiter-grid');
             if (!grid) return;
+            if (grid.querySelector('.waiter-handoff-list.is-user-scrolling')) {
+                window.clearTimeout(waiterDashboardRenderTimer);
+                waiterDashboardRenderTimer = window.setTimeout(() => {
+                    waiterDashboardRenderTimer = null;
+                    renderDashboardWaiterCards();
+                }, 500);
+                return;
+            }
+            // This card grid is refreshed by live polling. Preserve each waiter's
+            // nested list position so those refreshes do not jerk the active scroller.
+            const handoffScrollAnchors = new Map(
+                Array.from(grid.querySelectorAll('.waiter-handoff-list[data-waiter-key]')).map(list => {
+                    const listRect = list.getBoundingClientRect();
+                    const anchor = Array.from(list.querySelectorAll('.waiter-payment-handoff[data-payment-id]'))
+                        .find(card => card.getBoundingClientRect().bottom > listRect.top && card.getBoundingClientRect().top < listRect.bottom);
+                    return [list.dataset.waiterKey, {
+                        scrollTop: list.scrollTop,
+                        paymentId: anchor?.dataset.paymentId || '',
+                        anchorOffset: anchor ? anchor.getBoundingClientRect().top - listRect.top : 0,
+                    }];
+                })
+            );
             const totals = tipSessionReport.waiter_totals || [];
             const waiters = (serviceEmployees || []).slice(0, 8);
             const photoByName = {
@@ -1910,7 +2064,11 @@
                     return name === key || name === first || name.startsWith(`${first} `);
                 }) || {};
                 const photo = photoByName[key] || photoByName[first];
-                return `<div class="w-3/4 justify-self-center rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm aspect-square flex flex-col">
+                const waiterHandoffs = (cashierWaiterCollection.waiters || []).find(item => String(item.name || '').toLowerCase() === first)?.pending_payments || [];
+                const pendingHandoffs = waiterHandoffs.filter(payment => payment.handoff_status !== 'received');
+                const pendingHandoffTotal = pendingHandoffs.reduce((sum, payment) => sum + Number(payment.received_amount ?? (Number(payment.amount || 0) + Number(payment.tip_amount || 0))), 0);
+                return `<div class="w-44 min-w-[11rem] flex-none flex flex-col gap-2">
+                <div class="w-3/4 justify-self-center self-center rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm aspect-square flex flex-col">
                     <div class="min-h-0 flex-1 flex items-center justify-center overflow-hidden">
                         ${photo ? `<div class="w-full h-full rounded-xl overflow-hidden"><img src="${photo}" alt="${escapeHtml(fullName)}" class="block w-full h-full rounded-xl object-cover" style="object-position:50% 0%"></div>` : `<div class="w-full h-full rounded-xl bg-slate-200 flex items-center justify-center"><i data-lucide="user-round" class="w-8 h-8 text-gray-300"></i></div>`}
                     </div>
@@ -1918,8 +2076,55 @@
                         <span class="truncate text-[11px] font-black text-gray-700">${escapeHtml(fullName)}</span>
                         <span class="shrink-0 text-[11px] font-black text-amber-600">${formatMoney(summary.tips ?? 0)}</span>
                     </div>
+                </div>
+                ${(isCashierOnly() || canManagePosConfiguration()) ? `<div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2 rounded-lg border border-[#d6b75e]/45 bg-[#fffaf0] px-2 py-1.5">
+                        <span class="text-[9px] font-black uppercase tracking-wide text-gray-500">Awaiting</span>
+                        <span class="text-[11px] font-black ${pendingHandoffs.length ? 'text-amber-800' : 'text-emerald-700'}">${pendingHandoffs.length ? formatMoney(pendingHandoffTotal) : 'Clear'}</span>
+                    </div>
+                    <div class="waiter-handoff-list space-y-1.5" data-waiter-key="${escapeHtml(first)}" style="max-height:min(42vh, 420px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch">
+                    ${pendingHandoffs.map(payment => {
+                    const received = payment.handoff_status === 'received';
+                    const expectedAmount = Number(payment.received_amount ?? (Number(payment.amount || 0) + Number(payment.tip_amount || 0)));
+                    const saleAmount = Number(payment.amount || 0);
+                    const tipAmount = Number(payment.tip_amount || 0);
+                    const countedAmount = Number(payment.cashier_received_amount || 0);
+                    const difference = Number((countedAmount - expectedAmount).toFixed(2));
+                    return `<div class="waiter-payment-handoff rounded-xl border p-2.5 text-gray-700" data-payment-id="${Number(payment.id)}">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="truncate rounded-full border border-[#a8753c]/25 bg-white/75 px-1.5 py-0.5 text-[9px] font-black text-[#80562e]">${escapeHtml(payment.method || 'Payment')}</span>
+                            <span class="shrink-0 text-[9px] font-bold text-gray-500">${formatDateTime(payment.created_at)}</span>
+                        </div>
+                        <div class="mt-1.5 text-[10px] font-black text-gray-900">Table ${escapeHtml(payment.table)} · ${escapeHtml(payment.ticket_label || `Order #${payment.ticket}`)}</div>
+                        <div class="mt-1 flex items-center justify-between gap-1 text-[9px] font-bold text-gray-600"><span>Sale ${formatMoney(saleAmount)}</span><span>Tip ${formatMoney(tipAmount)}</span></div>
+                        <div class="mt-1 rounded-lg border border-white/80 bg-white/75 px-2 py-1.5">
+                            <div class="text-[8px] font-black uppercase tracking-wide text-gray-500">Expected from waiter</div>
+                            <div class="text-sm font-black text-gray-900">${formatMoney(expectedAmount)}</div>
+                        </div>
+                        ${received ? `<div class="mt-1.5 rounded-lg border ${Math.abs(difference) < 0.01 ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-300 bg-amber-50 text-amber-900'} px-2 py-1.5"><div class="text-[10px] font-black">${Math.abs(difference) < 0.01 ? 'Received · matched' : 'Received · difference'}</div><div class="text-[9px] font-bold">Counted ${formatMoney(countedAmount)}${Math.abs(difference) >= 0.01 ? ` · ${difference > 0 ? '+' : ''}${formatMoney(difference)}` : ''}</div></div>` : `<div class="mt-1.5 space-y-1"><input id="waiter-received-${Number(payment.id)}" data-expected-amount="${expectedAmount.toFixed(2)}" type="number" min="0" step="0.01" inputmode="decimal" value="${expectedAmount.toFixed(2)}" aria-label="Cashier counted amount for ${escapeHtml(payment.ticket_label || `order ${payment.ticket}`)}" class="w-full rounded-lg border border-[#c9b273] bg-white px-2.5 py-2 text-xs font-black text-gray-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"><button id="waiter-received-button-${Number(payment.id)}" type="button" onclick="verifyCashierPayment(${Number(payment.id)})" class="w-full rounded-lg bg-emerald-700 px-2.5 py-2 text-[10px] font-black uppercase tracking-wide text-white hover:bg-emerald-800">Received</button></div>`}
+                    </div>`;
+                }).join('') || '<p class="rounded-lg border border-gray-100 p-2 text-[10px] text-gray-400">No payment handoffs</p>'}</div></div>` : ''}
                 </div>`;
             }).join('');
+            grid.querySelectorAll('.waiter-handoff-list[data-waiter-key]').forEach(list => {
+                const saved = handoffScrollAnchors.get(list.dataset.waiterKey);
+                if (saved) {
+                    const anchor = saved.paymentId
+                        ? list.querySelector(`.waiter-payment-handoff[data-payment-id="${saved.paymentId}"]`)
+                        : null;
+                    if (anchor) {
+                        const listTop = list.getBoundingClientRect().top;
+                        list.scrollTop += anchor.getBoundingClientRect().top - (listTop + saved.anchorOffset);
+                    } else if (Number.isFinite(saved.scrollTop)) {
+                        list.scrollTop = saved.scrollTop;
+                    }
+                }
+                list.addEventListener('scroll', () => {
+                    list.classList.add('is-user-scrolling');
+                    window.clearTimeout(list._scrollIdleTimer);
+                    list._scrollIdleTimer = window.setTimeout(() => list.classList.remove('is-user-scrolling'), 250);
+                }, { passive: true });
+            });
             lucide.createIcons();
         }
 
@@ -1943,6 +2148,7 @@
             const section = document.getElementById('payment-reconciliation-notices');
             const list = document.getElementById('payment-reconciliation-notice-list');
             if (!section || !list) return;
+            if (!isCashierOnly() && !canManagePosConfiguration()) return;
             if (!registerSession?.isOpen) {
                 section.classList.add('hidden');
                 list.innerHTML = '';
@@ -1967,7 +2173,7 @@
         }
 
         async function loadCashierWaiterCollection() {
-            if (!isCashierOnly()) return;
+            if (!isCashierOnly() && !canManagePosConfiguration()) return;
             try {
                 const query = registerSession?.id ? `?session_id=${encodeURIComponent(registerSession.id)}` : '';
                 cashierWaiterCollection = await GezhiAuth.authFetch(`/api/pos/${TENANT_ID}/cashier/waiter-collection${query}`);
@@ -1975,12 +2181,13 @@
                 console.warn('Could not load waiter collection summary:', err);
                 cashierWaiterCollection = { session_id: registerSession?.id || '', waiters: [] };
             }
-            renderCashierWaiterCollection();
+            document.getElementById('cashier-waiter-collection')?.classList.add('hidden');
+            renderDashboardWaiterCards();
         }
 
         function renderCashierWaiterCollection() {
             const list = document.getElementById('cashier-waiter-collection-list');
-            if (!list || !isCashierOnly()) return;
+            if (!list || (!isCashierOnly() && !canManagePosConfiguration())) return;
             const waiters = cashierWaiterCollection.waiters || [];
             list.innerHTML = waiters.length ? waiters.map(waiter => `
                 <article class="rounded-lg border border-gray-200 bg-slate-50 p-4">
@@ -1993,20 +2200,42 @@
                         <div><p class="font-black text-gray-400 uppercase">Paid</p><p class="font-black text-emerald-700 mt-1">${formatMoney(waiter.paid || 0)}</p></div>
                         <div><p class="font-black text-gray-400 uppercase">Due</p><p class="font-black ${Number(waiter.outstanding || 0) > 0 ? 'text-amber-700' : 'text-emerald-700'} mt-1">${formatMoney(waiter.outstanding || 0)}</p></div>
                     </div>
-                    <div class="mt-4 space-y-2">${(waiter.pending_payments || []).map(payment => `<div class="flex items-center justify-between gap-2 rounded-md border border-amber-100 bg-amber-50 px-2 py-2 text-[11px]"><span class="font-bold text-amber-900">#${escapeHtml(payment.ticket)} · ${escapeHtml(payment.method)} · ${formatMoney(payment.amount)}</span><button type="button" onclick="verifyCashierPayment(${Number(payment.id)})" class="shrink-0 rounded-md bg-emerald-700 px-2 py-1 font-black text-white hover:bg-emerald-800">Verify</button></div>`).join('') || '<p class="text-xs font-semibold text-gray-400">No pending payment handoffs.</p>'}</div>
+                    <div class="mt-4 space-y-2">${(waiter.pending_payments || []).map(payment => {
+                        const received = payment.handoff_status === 'received';
+                        return `<div class="waiter-payment-handoff grid grid-cols-1 lg:grid-cols-[1fr_auto_auto] items-center gap-2 rounded-lg border p-3">
+                            <div class="text-xs"><strong class="text-gray-900">Sale ${formatMoney(payment.amount)}${Number(payment.tip_amount || 0) ? ` · Tip ${formatMoney(payment.tip_amount)}` : ''}</strong><div class="mt-1 font-semibold text-gray-600">Table ${escapeHtml(payment.table)} · ${escapeHtml(payment.ticket_label || `Order #${payment.ticket}`)} · ${escapeHtml(payment.method)} · ${formatDateTime(payment.created_at)}</div><div class="mt-1 font-semibold text-gray-600">POS received ${formatMoney(payment.received_amount || payment.amount)}</div>${received ? `<div class="mt-1 font-black text-emerald-700">Cashier received ${formatMoney(payment.cashier_received_amount)}</div>` : ''}</div>
+                            ${received ? '' : `<input id="waiter-received-${Number(payment.id)}" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Amount received" aria-label="Amount received for order ${escapeHtml(payment.ticket)}" class="w-full lg:w-36 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-bold">`}
+                            ${received ? '' : `<button type="button" onclick="verifyCashierPayment(${Number(payment.id)})" class="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-black text-white hover:bg-emerald-800">Received</button>`}
+                        </div>`;
+                    }).join('') || '<p class="text-xs font-semibold text-gray-400">No waiter payments recorded in this register yet.</p>'}</div>
                 </article>
             `).join('') : `<p class="md:col-span-2 xl:col-span-3 py-8 text-center text-sm font-semibold text-gray-400">No waiter orders have been recorded in this register yet.</p>`;
         }
 
         async function verifyCashierPayment(paymentId) {
-            if (!paymentId || !confirm('Confirm that this payment was received?')) return;
-            const note = prompt('Verification note (optional):', '') || '';
+            if (!paymentId || cashierHandoffBusyIds.has(Number(paymentId))) return;
+            const input = document.getElementById(`waiter-received-${paymentId}`);
+            const receivedAmount = Number(input?.value);
+            if (!Number.isFinite(receivedAmount) || receivedAmount < 0 || !String(input?.value || '').trim()) {
+                showPosToast('Enter the amount received from the waiter.', 'warning');
+                input?.focus();
+                return;
+            }
+            const expectedAmount = Number(input?.dataset.expectedAmount || 0);
+            const difference = Number((receivedAmount - expectedAmount).toFixed(2));
+            if (Math.abs(difference) >= 0.01 && !window.confirm(`Expected from waiter: ${formatMoney(expectedAmount)}\nCashier counted: ${formatMoney(receivedAmount)}\nDifference: ${difference > 0 ? '+' : ''}${formatMoney(difference)}\n\nRecord this counted amount?`)) return;
+            cashierHandoffBusyIds.add(Number(paymentId));
+            const button = document.getElementById(`waiter-received-button-${paymentId}`);
+            if (button) { button.disabled = true; button.textContent = 'Saving…'; }
             try {
-                await GezhiAuth.authFetch(`/api/pos/${TENANT_ID}/cashier/waiter-collection/${paymentId}/verify`, { method: 'POST', body: JSON.stringify({ note }) });
+                await GezhiAuth.authFetch(`/api/pos/${TENANT_ID}/cashier/waiter-collection/${paymentId}/verify`, { method: 'POST', body: JSON.stringify({ received_amount: receivedAmount }) });
                 await loadCashierWaiterCollection();
-                showPosToast('Payment verified and removed from the outstanding handoff list.', 'success');
+                showPosToast(Math.abs(difference) < 0.01 ? 'Handoff received and matched.' : `Handoff recorded with a ${difference > 0 ? '+' : ''}${formatMoney(difference)} difference.`, Math.abs(difference) < 0.01 ? 'success' : 'warning', 5000);
             } catch (err) {
                 showPosToast(`Payment could not be verified: ${err.message || 'request failed'}`, 'error', 5000);
+                if (button?.isConnected) { button.disabled = false; button.textContent = 'Received'; }
+            } finally {
+                cashierHandoffBusyIds.delete(Number(paymentId));
             }
         }
 
@@ -2055,7 +2284,10 @@
             showPosSection('dashboard');
             const section = document.getElementById('admin-cancellation-requests');
             section?.classList.remove('hidden');
-            section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function closeCancellationRequests() {
+            document.getElementById('admin-cancellation-requests')?.classList.add('hidden');
         }
 
         function renderCancellationRequests() {
@@ -2070,14 +2302,15 @@
             list.innerHTML = cancellationRequests.length ? cancellationRequests.map(entry => {
                 const order = entry.order || {};
                 const request = entry.request || {};
-                return `<div class="px-5 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"><div><p class="font-black text-gray-900">Ticket #${escapeHtml(order.session_ticket_number || order.id)} · Table ${escapeHtml(order.table_number || 'Walk-in')} ${order.tab_label ? `· ${escapeHtml(order.tab_label)}` : ''}</p><p class="text-xs font-semibold text-gray-500 mt-1">${escapeHtml(firstName(order.waiter_name))} · ${escapeHtml(request.reason || 'No reason')} · ${formatDateTime(request.requested_at)}</p></div><div class="flex gap-2"><button type="button" onclick="decideCancellationRequest(${Number(order.id)}, false)" class="border border-gray-200 bg-white hover:bg-slate-50 text-gray-700 px-3 py-2 rounded-lg text-xs font-black">Reject</button><button type="button" onclick="decideCancellationRequest(${Number(order.id)}, true)" class="bg-red-700 hover:bg-red-800 text-white px-3 py-2 rounded-lg text-xs font-black">Approve cancellation</button></div></div>`;
-            }).join('') : `<div class="py-8 text-center text-sm font-semibold text-gray-400">No pending cancellation requests.</div>`;
+                if (!request.id) return '';
+                return `<article class="cancellation-request-row"><p class="text-xs font-black text-[#3b2b14] leading-snug">${escapeHtml(request.item?.name || 'Menu item')} · ${escapeHtml(request.item?.qty || 1)}×</p><p class="text-[10px] font-bold text-[#796747] mt-1.5 leading-snug">Ticket #${escapeHtml(order.session_ticket_number || order.id)} · Table ${escapeHtml(order.table_name || order.table_number || 'Walk-in')}</p><p class="text-[10px] font-semibold text-[#8a795d] mt-1">${escapeHtml(firstName(order.waiter_name))} · ${formatDateTime(request.requested_at)}</p><p class="text-[10px] font-semibold text-[#725e3e] mt-2 leading-snug">${escapeHtml(request.reason || 'No reason supplied')}</p><div class="cancellation-request-actions flex gap-1.5 mt-3"><button type="button" onclick="decideCancellationRequest('${escapeHtml(request.id)}', false)" class="keep-item">Decline · Keep</button><button type="button" onclick="decideCancellationRequest('${escapeHtml(request.id)}', true)" class="remove-item">Accept · Remove</button></div></article>`;
+            }).join('') : `<div class="px-3 py-6 text-center"><p class="text-xs font-black text-[#594522]">No pending requests</p><p class="text-[10px] font-semibold text-[#9a8969] mt-1">New item requests will appear here.</p></div>`;
         }
 
-        async function decideCancellationRequest(orderId, approve) {
+        async function decideCancellationRequest(requestId, approve) {
             const note = window.prompt(approve ? 'Approval note (optional):' : 'Reason for rejection (optional):', '') || '';
             try {
-                await GezhiAuth.authFetch(`/api/cancellation-requests/${TENANT_ID}/${orderId}/decision`, { method: 'POST', body: JSON.stringify({ approve, note }) });
+                await GezhiAuth.authFetch(`/api/cancellation-requests/${TENANT_ID}/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: JSON.stringify({ approve, note }) });
                 await loadCancellationRequests();
             } catch (err) {
                 alert(err.message || 'The cancellation decision could not be saved.');
@@ -2090,7 +2323,7 @@
             list.innerHTML = paymentTransactions.length ? paymentTransactions.map(payment => `
                 <div class="px-4 py-3 grid grid-cols-1 lg:grid-cols-[auto_1fr_0.8fr_0.8fr_0.8fr_auto] gap-3 items-center">
                     <input type="checkbox" class="payment-verification-checkbox h-4 w-4 accent-[#006b68]" data-payment-id="${Number(payment.id)}" ${payment.verification_status === 'verified' ? 'disabled' : ''}>
-                    <div><p class="text-sm font-black text-gray-900">Ticket #${escapeHtml(payment.order_ticket)} · ${escapeHtml(payment.display_method || payment.method)}</p><p class="text-[11px] font-semibold text-gray-400">${escapeHtml(payment.waiter_name)} · ${escapeHtml(payment.table_number || 'Walk-in')} · ${formatDateTime(payment.created_at)}</p><p class="text-[10px] font-black uppercase tracking-wide ${payment.bank_reconciliation_status === 'received' ? 'text-emerald-700' : payment.bank_reconciliation_status === 'not_received' ? 'text-red-700' : 'text-amber-700'}">Bank reconciliation: ${payment.bank_reconciliation_status === 'received' ? 'Received' : payment.bank_reconciliation_status === 'not_received' ? 'Not received' : 'Pending'}</p></div>
+                    <div><p class="text-sm font-black text-gray-900">Ticket #${escapeHtml(payment.order_ticket)} · ${escapeHtml(payment.display_method || payment.method)}</p><p class="text-[11px] font-semibold text-gray-400">${escapeHtml(payment.waiter_name)} · ${escapeHtml(payment.table_name || payment.table_number || 'Walk-in')} · ${formatDateTime(payment.created_at)}</p><p class="text-[10px] font-black uppercase tracking-wide ${payment.bank_reconciliation_status === 'received' ? 'text-emerald-700' : payment.bank_reconciliation_status === 'not_received' ? 'text-red-700' : 'text-amber-700'}">Bank reconciliation: ${payment.bank_reconciliation_status === 'received' ? 'Received' : payment.bank_reconciliation_status === 'not_received' ? 'Not received' : 'Pending'}</p></div>
                     <p class="text-sm font-black text-gray-900">${formatMoney(payment.amount)}</p>
                     <span class="text-xs font-black ${payment.verification_status === 'verified' ? 'text-emerald-700' : 'text-amber-700'}">${payment.verification_status === 'verified' ? 'Verified' : 'Pending'}</span>
                     <p class="text-[11px] font-semibold text-gray-500">${payment.verification_status === 'verified' ? `By ${escapeHtml(payment.verified_by_employee_id || payment.verified_by_user_id || 'Admin')}` : `Processed by ${escapeHtml(payment.processed_by_employee_id || payment.processed_by_user_id || 'Staff')}`}</p>
@@ -2202,18 +2435,27 @@
         }
 
         async function loadProductRecipes() {
-            productRecipes = {};
-            await Promise.all(products.map(async product => {
-                try {
-                    const response = await fetch(`${API_BASE}/api/products/${TENANT_ID}/${encodeURIComponent(product.id)}/recipe`);
-                    if (!response.ok) throw new Error("Could not load recipe");
-                    const payload = await response.json();
-                    productRecipes[product.id] = payload.recipe || [];
-                } catch (err) {
-                    productRecipes[product.id] = [];
-                }
-            }));
-            renderProductsPanel();
+            if (!canManagePosConfiguration() || productRecipesLoaded) return;
+            if (productRecipesLoadPromise) return productRecipesLoadPromise;
+            productRecipesLoadPromise = (async () => {
+                const recipes = {};
+                await Promise.all(products.map(async product => {
+                    try {
+                        const response = await fetch(`${API_BASE}/api/products/${TENANT_ID}/${encodeURIComponent(product.id)}/recipe`);
+                        if (!response.ok) throw new Error("Could not load recipe");
+                        const payload = await response.json();
+                        recipes[product.id] = payload.recipe || [];
+                    } catch (err) {
+                        recipes[product.id] = [];
+                    }
+                }));
+                productRecipes = recipes;
+                productRecipesLoaded = true;
+                renderProductsPanel();
+            })().finally(() => {
+                productRecipesLoadPromise = null;
+            });
+            return productRecipesLoadPromise;
         }
 
         function renderOrdersPanel() {
@@ -2228,11 +2470,11 @@
                 <div class="px-5 py-4 grid grid-cols-1 md:grid-cols-[1fr_0.5fr_0.5fr_auto] gap-4 items-center">
                     <div>
                         <p class="font-black text-gray-900">${escapeHtml(ticketLabel(order))}</p>
-                        <p class="text-xs font-bold text-gray-400">${escapeHtml(firstName(order.waiter_name))} • ${formatOrderTarget(order.table_number)} • ${formatDateTime(order.created_at)}</p>
+                        <p class="text-xs font-bold text-gray-400">${escapeHtml(firstName(order.waiter_name))} • ${formatOrderTarget(order.table_number, order.table_name)} • ${formatDateTime(order.created_at)}</p>
                     </div>
                     <span class="text-xs font-black px-2 py-1 rounded-md ${orderStatusClass(order.status)}">${escapeHtml(order.status)}</span>
-                    <p class="text-right text-sm font-black text-gray-900">${formatMoney((order.items || []).reduce((sum, item) => sum + Number(item.price || 0) * Number(item.qty || 0), 0))}</p>
-                    ${canManagePosConfiguration() ? `<button type="button" onclick="voidOrder(${Number(order.id)})" class="bg-red-50 hover:bg-red-100 text-red-600 px-3 py-2 rounded-lg text-xs font-black flex items-center justify-center gap-2 ${['cancelled', 'refunded', 'archived'].includes(order.status) ? 'opacity-40 cursor-not-allowed' : ''}" ${['cancelled', 'refunded', 'archived'].includes(order.status) ? 'disabled' : ''}><i data-lucide="ban" class="w-4 h-4"></i> Cancel</button>` : '<span></span>'}
+                    <p class="text-right text-sm font-black text-gray-900">${formatMoney((order.items || []).reduce((sum, item) => sum + (item.is_cancelled ? 0 : Number(item.price || 0) * Number(item.qty || 0)), 0))}</p>
+                    <span></span>
                 </div>
             `).join('') : `<div class="py-12 text-center text-sm font-semibold text-gray-400">No POS orders yet.</div>`;
             lucide.createIcons();
@@ -2526,8 +2768,8 @@
             }).format(date);
         }
 
-        function formatOrderTarget(tableNumber) {
-            return String(tableNumber) === '99' || tableNumber === 'Walk-in' ? 'Walk-in' : `Table ${tableNumber}`;
+        function formatOrderTarget(tableNumber, tableName = '') {
+            return String(tableNumber) === '99' || tableNumber === 'Walk-in' ? 'Walk-in' : `Table ${tableName || tableNumber}`;
         }
 
         function orderStatusClass(status) {
@@ -2628,7 +2870,7 @@
             const closeButton = document.getElementById('submit-close-register-btn');
             const blockers = closingCheck.orders || [];
             warning.classList.toggle('hidden', !blockers.length);
-            warningList.innerHTML = blockers.map(order => `<li>Table ${escapeHtml(order.table_number)} · Order #${escapeHtml(order.id)} · ${formatMoney(order.balance_due)} due</li>`).join('');
+            warningList.innerHTML = blockers.map(order => `<li>Table ${escapeHtml(order.table_name || order.table_number)} · Order #${escapeHtml(order.id)} · ${formatMoney(order.balance_due)} due</li>`).join('');
             closeButton.disabled = blockers.length > 0;
             closeButton.classList.toggle('opacity-50', blockers.length > 0);
             closeButton.classList.toggle('cursor-not-allowed', blockers.length > 0);
@@ -3045,21 +3287,6 @@
             doc.save(`pos-sales-detail-${fromValue.replace(/[:T]/g, '-')}-${toValue.replace(/[:T]/g, '-')}.pdf`);
         }
 
-        async function voidOrder(orderId) {
-            if (!confirm(`Cancel order #${orderId}? The kitchen screen will show this order as CANCELLED.`)) return;
-            try {
-                const response = await fetch(`${API_BASE}/api/orders/${TENANT_ID}/${orderId}/status`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: 'cancelled' })
-                });
-                if (!response.ok) throw new Error("Void failed");
-                await loadPosReport();
-            } catch (err) {
-                alert("Order could not be voided.");
-            }
-        }
-
         function handleRegisterAction() {
             if (registerSession?.isOpen) {
                 showPosSection('tables');
@@ -3209,10 +3436,15 @@
 
                 const payload = await response.json();
                 products = payload.products || [];
+                productRecipes = {};
+                productRecipesLoaded = false;
                 renderCategories();
                 renderProducts();
                 renderProductsPanel();
-                loadProductRecipes();
+                const productsSection = document.getElementById('pos-section-products');
+                if (canManagePosConfiguration() && productsSection && !productsSection.classList.contains('hidden')) {
+                    void loadProductRecipes();
+                }
             } catch (err) {
                 console.error("Failed to load products:", err);
                 grid.innerHTML = `<p class="text-sm text-red-500 col-span-3 py-12 text-center">Menu could not be loaded.</p>`;
@@ -3234,11 +3466,13 @@
                 }
             });
 
+            categories.sort((a, b) => String(a.label || a.id).localeCompare(String(b.label || b.id), undefined, { sensitivity: 'base', numeric: true }));
+            const categoryColors = ['#754c24', '#b45f06', '#587b3e', '#7b4a72', '#356c84', '#a14537', '#53668f', '#716228', '#39705b', '#8c5542', '#4d6575', '#8a4760', '#5e6f36', '#74523c', '#3e6179', '#914e35'];
             categoryBar.innerHTML = [
                 { id: 'all', label: 'All Items' },
                 ...categories
-            ].map(category => `
-                <button type="button" data-category-filter="${escapeHtml(category.id)}" id="cat-${escapeHtml(category.id)}" class="cat-btn px-4 py-2 bg-white text-gray-700 hover:bg-slate-100 text-xs font-bold rounded-lg shadow-xs border border-gray-200 transition shrink-0">
+            ].map((category, index) => `
+                <button type="button" data-category-filter="${escapeHtml(category.id)}" id="cat-${escapeHtml(category.id)}" style="--category-color:${categoryColors[index % categoryColors.length]}" class="cat-btn">
                     ${escapeHtml(category.label)}
                 </button>
             `).join('');
@@ -3259,19 +3493,20 @@
                 return;
             }
 
+            availableProducts.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base', numeric: true }));
             grid.innerHTML = availableProducts.map(product => `
                 <div role="button" tabindex="0" data-category="${escapeHtml(product.category)}" data-product-id="${escapeHtml(product.id)}" class="product-card relative flex overflow-hidden rounded-xl border border-gray-100 bg-white text-left shadow-sm transition hover:border-geziTeal cursor-pointer select-none">
-                    <div class="relative w-[30%] shrink-0 self-stretch">
+                    <div class="relative w-[28%] shrink-0 self-stretch">
                         ${product.image_url
                             ? `<img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.name)}" class="h-full w-full object-cover">`
                             : `<div class="menu-image-frame grid h-full w-full place-items-center border-r border-dashed border-gray-200 px-1 text-center text-[8px] font-black uppercase tracking-wider text-gray-400">No image</div>`
                         }
                         ${canManagePosConfiguration() ? `<button type="button" data-edit-product-image="${escapeHtml(product.id)}" class="product-image-edit h-7 w-7 rounded-lg bg-white/95 border border-gray-200 shadow-sm text-geziTeal grid place-items-center" title="Edit image"><i data-lucide="image-plus" class="w-3.5 h-3.5"></i></button>` : ''}
                     </div>
-                    <div class="min-w-0 flex-1 px-3 py-2.5">
-                        <h3 class="font-bold text-gray-800 text-sm leading-tight line-clamp-2">${escapeHtml(product.name)}</h3>
-                        <p class="mt-0.5 text-xs text-gray-400 line-clamp-1">${escapeHtml(product.description)}</p>
-                        <span class="mt-2 inline-block font-bold text-geziTeal">${Number(product.price).toFixed(0)} Br</span>
+                    <div class="product-info min-w-0 flex-1">
+                        <h3 class="product-name font-bold text-gray-800 line-clamp-2">${escapeHtml(product.name)}</h3>
+                        <p class="product-description text-gray-400 line-clamp-1">${escapeHtml(product.description)}</p>
+                        <span class="product-price inline-block font-bold text-geziTeal">${Number(product.price).toFixed(0)} Br</span>
                     </div>
                 </div>
             `).join('');
@@ -3326,14 +3561,10 @@
                 }
             });
 
-            // Toggle category active styles
+            // Keep each category's own color while making only the selected category prominent.
             const buttons = document.querySelectorAll('.cat-btn');
             buttons.forEach(btn => {
-                if (btn.id === `cat-${categoryName}`) {
-                    btn.className = "cat-btn px-4 py-2 bg-geziTeal text-white text-xs font-bold rounded-lg shadow-xs border border-transparent transition shrink-0";
-                } else {
-                    btn.className = "cat-btn px-4 py-2 bg-white text-gray-700 hover:bg-slate-100 text-xs font-bold rounded-lg shadow-xs border border-gray-200 transition shrink-0";
-                }
+                btn.classList.toggle('is-active', btn.id === `cat-${categoryName}`);
             });
         }
 
@@ -3357,7 +3588,7 @@
 
         function addProductImmediately(product) {
             markTicketChanged();
-            const existingIndex = cart.findIndex(item => item.name === product.name);
+            const existingIndex = cart.findIndex(item => item.name === product.name && !item.is_cancelled && item.cancellation_status !== 'pending');
             if (existingIndex !== -1) {
                 cart[existingIndex].qty += 1;
                 selectedIndex = existingIndex; 
@@ -3367,6 +3598,7 @@
                 const isWaiter = roles.has('WAITER');
                 const responsibleWaiter = document.getElementById('waiter-name-input')?.value.trim() || signedInUser.employee_name || signedInUser.username || 'Unassigned';
                 cart.push({
+                    line_id: createCartLineId(),
                     product_id: product.id,
                     name: product.name,
                     price: Number(product.price),
@@ -3543,24 +3775,45 @@
             }
         }
 
-        async function requestActiveOrderCancellation() {
-            if (!activeOrderId || !isWaiterOnly()) return;
-            const reason = window.prompt('Why should this order be cancelled?');
-            if (!reason?.trim()) return;
+        function createCartLineId() {
+            return globalThis.crypto?.randomUUID?.() || `line-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        }
+
+        function openItemCancellationDialog(orderId, lineId) {
+            if ((!isWaiterOnly() && !canControlRegister()) || !orderId || !lineId) return;
+            selectedCancellationTarget = { orderId: String(orderId), lineId: String(lineId) };
+            renderCart();
+            setTimeout(() => document.getElementById('item-cancellation-reason')?.focus(), 0);
+        }
+
+        function closeItemCancellationDialog() {
+            selectedCancellationTarget = null;
+            renderCart();
+        }
+
+        async function submitItemCancellationRequest(orderId, lineId) {
+            const reason = document.getElementById('item-cancellation-reason')?.value.trim();
+            if (!reason) { showPosToast('Enter why this specific menu item should be cancelled.', 'warning'); return; }
             try {
-                const payload = await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(activeOrderId)}/cancellation-request`, { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
-                const index = allOrders.findIndex(order => String(order.id) === String(activeOrderId));
+                const payload = await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(orderId)}/items/${encodeURIComponent(lineId)}/cancellation-request`, {
+                    method: 'POST', body: JSON.stringify({ reason })
+                });
+                const index = allOrders.findIndex(order => String(order.id) === String(orderId));
                 if (index >= 0) allOrders[index] = payload.order;
+                activeOrderGroupDetails = activeOrderGroupDetails.map(order => String(order.id) === String(orderId) ? payload.order : order);
+                if (String(activeOrderId) === String(orderId)) cart = payload.order.items || cart;
+                selectedCancellationTarget = null;
                 renderCart();
-                alert('Cancellation request sent to the administrator.');
+                showPosToast(`Cancellation requested for ${payload.request?.item?.name || 'the selected item'}. Other ticket items remain active.`, 'success', 5000);
             } catch (err) {
-                alert(err.message || 'Cancellation request could not be sent.');
+                showPosToast(err.message || 'The item cancellation request could not be sent.', 'error', 6000);
             }
         }
 
         function getCartTotal() {
             const totalForItems = (items, discountRate = getOrderDiscountRate(), serviceRate = getServiceChargeRate()) => {
                 const itemTotal = items.reduce((sum, item) => {
+                    if (item.is_cancelled) return sum;
                     let discountedPrice = item.price * (1 - (item.discount / 100));
                     return sum + (discountedPrice * item.qty);
                 }, 0);
@@ -3591,10 +3844,6 @@
             const tabBadge = document.getElementById('active-tab-label');
             tabBadge?.classList.toggle('hidden', !activeTabLabel);
             if (tabBadge) tabBadge.textContent = activeTabLabel ? `${document.getElementById('table-selector')?.value || 'Table'} · ${activeTabLabel}` : '';
-            const cancelRequestButton = document.getElementById('waiter-cancel-request-btn');
-            const cancellationPending = Boolean(activeOrderId && (allOrders.find(order => String(order.id) === String(activeOrderId))?.metadata?.cancellation_request?.status === 'pending'));
-            cancelRequestButton?.classList.toggle('hidden', !isWaiterOnly() || !activeOrderId || cancellationPending);
-            updateCashierCancelButton();
             const currentId = activeOrderId == null ? '' : String(activeOrderId);
             const historicalOrders = activeOrderGroupDetails.filter(order => String(order.id) !== currentId);
 
@@ -3622,35 +3871,43 @@
             updateKitchenSendButton();
 
             let totalCount = 0;
-            const renderItemRow = (item, index, readOnly = false, ticketLabel = '') => {
-                totalCount += item.qty;
+            const renderItemRow = (item, index, readOnly = false, ticketLabel = '', orderId = '', orderStatus = '') => {
+                if (!item.is_cancelled) totalCount += item.qty;
                 let finalPrice = item.price * (1 - (item.discount / 100));
                 let rowTotal = finalPrice * item.qty;
                 const isActive = !readOnly && index === selectedIndex;
-                const rowClass = isActive ? 'bg-geziTeal-light border-l-4 border-geziTeal font-semibold' : 'hover:bg-slate-50 border-l-4 border-transparent';
+                const isPending = item.cancellation_status === 'pending';
+                const isRejected = item.cancellation_status === 'rejected';
+                const isTarget = selectedCancellationTarget?.orderId === String(orderId) && selectedCancellationTarget?.lineId === String(item.line_id);
+                const canRequestItemCancellation = Boolean(orderId && item.line_id && !item.is_cancelled && !isPending && orderStatus !== 'draft' && (isWaiterOnly() || canControlRegister()));
+                const rowClass = item.is_cancelled ? 'bg-slate-100 border-l-4 border-slate-300 opacity-65' : isActive ? 'bg-geziTeal-light border-l-4 border-geziTeal font-semibold' : 'hover:bg-slate-50 border-l-4 border-transparent';
                 const label = ticketLabel ? `<span class="mb-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-slate-500">${escapeHtml(ticketLabel)}</span>` : '';
                 return `
-                    <div ${readOnly ? '' : `onclick="selectCartLine(${index})"`} class="px-4 py-2.5 transition ${readOnly ? '' : 'cursor-pointer'} flex justify-between items-start ${rowClass}">
+                    <div class="${rowClass}">
+                      <div ${readOnly ? '' : `onclick="selectCartLine(${index})"`} class="px-4 py-2.5 transition ${readOnly ? '' : 'cursor-pointer'} flex justify-between items-start">
                         <div class="space-y-0.5 min-w-0">
                             ${label}
-                            <p class="text-sm text-gray-900 font-bold">${escapeHtml(item.name)}</p>
+                            <p class="text-sm text-gray-900 font-bold">${escapeHtml(item.name)} ${item.is_cancelled ? '<span class="ml-1 text-[10px] font-black uppercase text-slate-500">Cancelled</span>' : isPending ? '<span class="ml-1 text-[10px] font-black uppercase text-amber-700">Awaiting review</span>' : isRejected ? '<span class="ml-1 text-[10px] font-black uppercase text-red-700">Declined · appeal available</span>' : ''}</p>
                             <p class="text-xs text-gray-500 pl-1">
                                 <span class="text-geziTeal font-bold">${item.qty}</span> units x ${item.price.toFixed(2)} Br
                                 ${item.discount > 0 ? `<span class="text-red-500 font-medium ml-1">(-${item.discount}%)</span>` : ''}
                             </p>
                             ${item.note ? `<p class="text-[11px] font-black text-amber-700 truncate"><i data-lucide="message-square" class="inline-block w-3 h-3 mr-1"></i>${escapeHtml(item.note)}</p>` : ''}
                         </div>
-                        <span class="text-sm font-bold text-gray-800">${rowTotal.toFixed(2)} Br</span>
+                        <span class="text-sm font-bold text-gray-800">${item.is_cancelled ? '0.00' : rowTotal.toFixed(2)} Br</span>
+                      </div>
+                      ${canRequestItemCancellation ? `<div class="px-4 pb-2.5 flex justify-end"><button type="button" onclick="event.stopPropagation(); openItemCancellationDialog('${escapeHtml(orderId)}','${escapeHtml(item.line_id)}')" class="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-black text-red-700 hover:bg-red-50">${isRejected ? 'Appeal cancellation' : 'Cancel this item'}</button></div>` : ''}
+                      ${isTarget ? `<div class="mx-4 mb-3 rounded-xl border border-red-200 bg-red-50/70 p-3" onclick="event.stopPropagation()"><p class="mb-2 text-xs font-black text-red-800">${isRejected ? 'Appeal cancellation · ' : 'Request cancellation · '}${escapeHtml(item.name)}</p><textarea id="item-cancellation-reason" rows="2" maxlength="500" class="w-full resize-y rounded-lg border border-red-200 bg-white p-2.5 text-sm font-semibold outline-none focus:border-red-500" placeholder="${isRejected ? 'Add more reasoning for the appeal' : 'Reason for cancelling this item'}"></textarea><div class="mt-2 flex justify-end gap-2"><button type="button" onclick="closeItemCancellationDialog()" class="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-black text-gray-600">Keep item</button><button type="button" onclick="submitItemCancellationRequest('${escapeHtml(orderId)}','${escapeHtml(item.line_id)}')" class="rounded-lg bg-red-700 px-3 py-2 text-xs font-black text-white">${isRejected ? 'Send appeal' : 'Send request'}</button></div></div>` : ''}
                     </div>
                 `;
             };
             const historicalHtml = historicalOrders.map((order, orderIndex) => {
                 const label = orderIndex === 0 ? 'Original order' : `Addition ${orderIndex}`;
-                return (order.items || []).map(item => renderItemRow(item, -1, true, label)).join('');
+                return (order.items || []).map(item => renderItemRow(item, -1, true, label, order.id, order.status)).join('');
             }).join('');
-            container.innerHTML = historicalHtml + cart.map((item, index) => renderItemRow(item, index)).join('');
+            container.innerHTML = historicalHtml + cart.map((item, index) => renderItemRow(item, index, false, '', activeOrderId || '', activeKitchenStatus)).join('');
 
-            const lineSubtotal = historicalOrders.reduce((sum, order) => sum + (order.items || []).reduce((subTotal, item) => subTotal + (item.price * (1 - (item.discount / 100)) * item.qty), 0), 0) + cart.reduce((sum, item) => sum + (item.price * (1 - (item.discount / 100)) * item.qty), 0);
+            const lineSubtotal = historicalOrders.reduce((sum, order) => sum + (order.items || []).reduce((subTotal, item) => subTotal + (item.is_cancelled ? 0 : item.price * (1 - (item.discount / 100)) * item.qty), 0), 0) + cart.reduce((sum, item) => sum + (item.is_cancelled ? 0 : item.price * (1 - (item.discount / 100)) * item.qty), 0);
             let runningTotal = getCartTotal();
             document.getElementById('cart-item-count').innerText = `(${totalCount} item${totalCount !== 1 ? 's' : ''})`;
             document.getElementById('cart-subtotal').innerText = `${runningTotal.toFixed(2)} Br`;
@@ -3706,42 +3963,6 @@
             lucide.createIcons();
         }
 
-        function updateCashierCancelButton() {
-            const button = document.getElementById('cashier-cancel-order-btn');
-            if (!button) return;
-            const sentAt = activeOrderSentAt ? Date.parse(activeOrderSentAt) : NaN;
-            const withinWindow = Number.isFinite(sentAt) && (Date.now() - sentAt) <= 600000;
-            button.classList.toggle('hidden', !canControlRegister() || !activeOrderId || !withinWindow || ['cancelled', 'refunded', 'archived'].includes(activeKitchenStatus));
-        }
-
-        function openCashierCancelModal() {
-            if (!canControlRegister() || !activeOrderId) return;
-            const modal = document.getElementById('cashier-cancel-modal');
-            modal?.classList.remove('hidden');
-            modal?.classList.add('flex');
-            document.getElementById('cashier-cancel-reason')?.focus();
-            lucide.createIcons();
-        }
-
-        function closeCashierCancelModal() {
-            const modal = document.getElementById('cashier-cancel-modal');
-            modal?.classList.add('hidden');
-            modal?.classList.remove('flex');
-        }
-
-        async function submitCashierCancellation(cancelAll) {
-            if (!activeOrderId || !canControlRegister()) return;
-            const reason = document.getElementById('cashier-cancel-reason')?.value.trim();
-            if (!reason) { showPosToast('Enter a cancellation reason first.', 'warning'); return; }
-            try {
-                await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${encodeURIComponent(activeOrderId)}/cashier-cancel`, { method: 'POST', body: JSON.stringify({ reason, cancel_all: cancelAll }) });
-                closeCashierCancelModal();
-                showPosToast(cancelAll ? 'Entire ticket cancelled.' : 'Highlighted ticket cancelled.', 'success');
-                activeOrderId = null; activeOrderSentAt = ''; activeKitchenStatus = ''; activeTabLabel = '';
-                cart = []; selectedIndex = null; setKitchenSendState('ready'); renderCart(); await loadTables(); showPosSection('tables');
-            } catch (err) { showPosToast(err.message || 'The order could not be cancelled.', 'error', 5000); }
-        }
-
         function switchScreen(screen) {
             const cartView = document.getElementById('odoo-cart-view');
             const payView = document.getElementById('odoo-payment-view');
@@ -3765,9 +3986,9 @@
                 const button = document.getElementById(`pay-${value.toLowerCase().replaceAll(' ', '-')}-btn`);
                 if (!button) return;
                 const active = method === value;
-                button.className = `p-3 bg-white border-2 ${active ? 'border-geziTeal' : 'border-transparent hover:border-gray-300'} rounded-xl text-sm font-bold text-gray-800 flex flex-col items-center gap-1 shadow-xs transition`;
+                button.className = `p-2 bg-transparent border-2 ${active ? 'border-geziTeal' : 'border-transparent hover:border-gray-300'} rounded-xl flex items-center justify-center shadow-xs transition`;
                 const icon = button.querySelector('i');
-                if (icon) icon.className = `w-5 h-5 ${active ? 'text-geziTeal' : 'text-gray-500'}`;
+                if (icon) icon.className = `payment-method-icon ${active ? 'text-geziTeal' : 'text-gray-500'}`;
             });
         }
 
@@ -3794,7 +4015,7 @@
             const paymentButton = document.getElementById('validate-payment-btn');
             if (paymentButton) { paymentButton.disabled = true; paymentButton.classList.add('opacity-60', 'cursor-wait'); paymentButton.querySelector('i')?.setAttribute('data-lucide', 'loader-circle'); paymentButton.lastChild.textContent = ' Processing…'; lucide.createIcons(); }
             try {
-                if (!activeOrderId) await sendOrderToKitchen();
+                if (!activeOrderId) await sendOrderToKitchen({ keepSession: true });
                 if (!activeOrderId) throw new Error('Order could not be saved before payment.');
                 await loadActiveOrderGroup(activeOrderId);
                 due = getPaymentOutstandingTotal();
@@ -3820,11 +4041,14 @@
                 setKitchenStatus('');
                 setKitchenSendState('ready');
                 switchScreen('cart');
-                // A paid ticket releases its table on the server. Return to
-                // the live floor plan immediately so the cashier sees the
-                // available table without an extra navigation step.
-                showPosSection('tables');
-                await loadTables();
+                // A waiter has completed this service task. Clear their PIN
+                // session and return to the dedicated order PIN; cashiers and
+                // managers continue at the live floor plan as before.
+                if (isWaiterOnly()) await GezhiAuth.logout('waiter-pin.html');
+                else {
+                    showPosSection('tables');
+                    await loadTables();
+                }
             } catch (err) { showPosToast(err.message || 'Payment could not be validated.', 'error', 5000); }
             finally {
                 paymentProcessing = false;
@@ -3832,7 +4056,7 @@
             }
         }
 
-        async function sendOrderToKitchen() {
+        async function sendOrderToKitchen(options = {}) {
             if (!requireNetworkForAction()) return false;
             if (kitchenSendState === 'sent' || kitchenSendState === 'sending') {
                 return;
@@ -3943,7 +4167,10 @@
                     renderRegisterDashboard();
                 }
                 setKitchenSendState('sent');
-                updateCashierCancelButton();
+                if (isWaiterOnly() && options.returnToPinAfterSend) {
+                    await GezhiAuth.logout('waiter-pin.html');
+                    return true;
+                }
                 window.setTimeout(() => {
                     if (activeOrderId === result.order.id && kitchenSendState === 'sent') showPosSection('tables');
                 }, 3000);

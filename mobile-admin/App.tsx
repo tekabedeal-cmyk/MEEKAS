@@ -33,6 +33,8 @@ import {
   loadBankTransactions,
   loadPosSessionReport,
   reconcileBankTransaction,
+  loadCancellationHistory,
+  decideItemCancellation,
 } from "./src/api";
 
 const API_BASE = (
@@ -112,6 +114,7 @@ function formatPaymentTime(value: unknown) {
 
 function calculateMobileOrderTotal(order: any) {
   let total = (order?.items || []).reduce((sum: number, item: any) => {
+    if (item?.is_cancelled) return sum;
     const price = Number(item?.price || 0);
     const quantity = Number(item?.qty || 0);
     const discount = Number(item?.discount || 0);
@@ -158,6 +161,19 @@ function formatSessionDate(value: unknown) {
   return `${String(date.getDate()).padStart(2, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getFullYear()).slice(-2)}`;
 }
 
+function cancellationDateKey(value: unknown) {
+  const date = new Date(String(value || ""));
+  if (Number.isNaN(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Addis_Ababa", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const part = (name: string) => parts.find((entry) => entry.type === name)?.value || "00";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function cancellationDayLabel(key: string) {
+  const [year, month, day] = key.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString([], { weekday: "short", day: "2-digit", month: "short" });
+}
+
 export default function App() {
   const [pin, setPin] = useState("");
   const [token, setToken] = useState<string | null>(null);
@@ -172,6 +188,11 @@ export default function App() {
   const [selectedPosSession, setSelectedPosSession] = useState<any>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [cancellations, setCancellations] = useState<any[]>([]);
+  const [cancellationHistory, setCancellationHistory] = useState<any[]>([]);
+  const [cancellationDay, setCancellationDay] = useState<string | null>(null);
+  const [cancellationSession, setCancellationSession] = useState<string | null>(null);
+  const [selectedCancellation, setSelectedCancellation] = useState<any>(null);
+  const [cancellationDecisionBusy, setCancellationDecisionBusy] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
   const [booting, setBooting] = useState(true);
   const [screen, setScreen] = useState<
@@ -213,6 +234,7 @@ export default function App() {
   const [displayStatus, setDisplayStatus] = useState<"all" | "queued" | "preparing" | "ready" | "completed">("all");
   const [displayClock, setDisplayClock] = useState(Date.now());
   const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [selectedOrderDay, setSelectedOrderDay] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [selectedWaiter, setSelectedWaiter] = useState<any>(null);
   const [selectedAttendanceStatus, setSelectedAttendanceStatus] = useState<"Present" | "Absent" | null>(null);
@@ -263,43 +285,46 @@ export default function App() {
           gold: "#d8a928",
         }
       : {
-          bg: "#f5eee5",
-          surface: "#fffaf4",
-          border: "#ddc9b5",
-          text: "#321f16",
-          muted: "#806858",
-          gold: "#965c36",
+          // The day theme uses the soft, food-inspired palette from the
+          // approved reference while keeping the existing component tree and
+          // spacing unchanged.
+          bg: "#fffaf0",
+          surface: "#fffdf8",
+          border: "#ead8ae",
+          text: "#21180b",
+          muted: "#766b59",
+          gold: "#c99510",
         };
   const pageAccentByScreen: Record<string, string> = {
-    home: "#7c4328",
-    orders: "#8f5331",
-    reports: "#a26945",
-    waiters: "#a26945",
-    sessions: "#76472f",
-    foodBeverages: "#aa7144",
-    inventory: "#74543e",
-    hr: "#895b40",
-    cancellations: "#9b5544",
-    finances: "#76543a",
-    salesDetails: "#8a6043",
-    display: "#6e4935",
-    messages: "#a66b40",
+    home: "#c99510",
+    orders: "#ed8a36",
+    reports: "#7d5bc6",
+    waiters: "#7d5bc6",
+    sessions: "#3b82c4",
+    foodBeverages: "#d28a2e",
+    inventory: "#4d8a74",
+    hr: "#3b82c4",
+    cancellations: "#dd675d",
+    finances: "#2d9d72",
+    salesDetails: "#5c78c8",
+    display: "#159a9c",
+    messages: "#d28a2e",
   };
   const pageAccent = pageAccentByScreen[screen] || palette.gold;
   const pageTintByScreen: Record<string, string> = {
-    home: "#f8f1e8",
-    orders: "#f7eee5",
-    reports: "#f4ebe2",
-    waiters: "#f4ebe2",
-    sessions: "#f3e9df",
-    foodBeverages: "#f8efe4",
-    inventory: "#f2ebe3",
-    hr: "#f4ece4",
-    cancellations: "#f8ece7",
-    finances: "#f1ebe3",
-    salesDetails: "#f5ece4",
-    display: "#eee6df",
-    messages: "#f8eee4",
+    home: "#fffaf0",
+    orders: "#fff4e8",
+    reports: "#f4efff",
+    waiters: "#f4efff",
+    sessions: "#eef7ff",
+    foodBeverages: "#fff6e5",
+    inventory: "#eef8f3",
+    hr: "#eef7ff",
+    cancellations: "#fff0ef",
+    finances: "#edf9f2",
+    salesDetails: "#f0f4ff",
+    display: "#edfafa",
+    messages: "#fff6e5",
   };
   const pageTint = pageTintByScreen[screen] || palette.surface;
   const themedCard = {
@@ -314,14 +339,14 @@ export default function App() {
   const themedCardTitle = { color: palette.text };
   const themedCardText = { color: palette.muted };
   const themedDepth = {
-    shadowColor: themeMode === "light" ? "#70452f" : "#000000",
+    shadowColor: themeMode === "light" ? "#b86b32" : "#000000",
     shadowOpacity: themeMode === "light" ? 0.15 : 0.25,
     shadowRadius: themeMode === "light" ? 12 : 8,
     shadowOffset: { width: 0, height: themeMode === "light" ? 5 : 3 },
     elevation: themeMode === "light" ? 3 : 2,
   };
   const themedInset = {
-    backgroundColor: themeMode === "light" ? "#f7eee5" : "#2b2110",
+    backgroundColor: themeMode === "light" ? "#fff7ef" : "#2b2110",
     borderColor: palette.border,
     borderWidth: 1,
     ...themedDepth,
@@ -487,6 +512,20 @@ export default function App() {
     });
     return Array.from(groups.values()).sort((a: any, b: any) => new Date(String(b.created_at || "")).getTime() - new Date(String(a.created_at || "")).getTime());
   })();
+  const cancellationDays = Array.from({ length: 7 }, (_, offset) => {
+    const date = new Date();
+    date.setDate(date.getDate() - offset);
+    const key = cancellationDateKey(date);
+    return { key, count: cancellationHistory.filter((entry) => cancellationDateKey(entry.requested_at) === key).length };
+  });
+  const selectedDayRequests = cancellationHistory.filter((entry) => cancellationDateKey(entry.requested_at) === cancellationDay);
+  const cancellationSessions = Array.from(new Map(selectedDayRequests.map((entry) => {
+    const key = String(entry.session_id || "unknown-session");
+    const sessionRequests = selectedDayRequests.filter((candidate) => String(candidate.session_id || "unknown-session") === key);
+    const sessionRecord = sessions.find((candidate: any) => String(candidate.id) === key);
+    return [key, { id: key, label: sessionRecord?.display_name || sessionRecord?.name || sessionRecord?.session_name || entry.session_name || entry.session_label || (key === "unknown-session" ? "Session unavailable" : key), count: sessionRequests.length }];
+  })).values());
+  const selectedSessionRequests = selectedDayRequests.filter((entry) => String(entry.session_id || "unknown-session") === cancellationSession);
   useEffect(() => {
     bankTotalsMarquee.stopAnimation();
     if (!bankTotalsTrackWidth || !bankTransferTotals.length) {
@@ -562,6 +601,36 @@ export default function App() {
     }
     return rows;
   })();
+  const lastSevenOrdersRows = (() => {
+    const orderMap = new Map<string, any>();
+    (lastSevenSalesDetails?.orders || []).forEach((order: any) => orderMap.set(String(order.id), order));
+    // Prefer the live register copy so today's rows reflect the latest status
+    // while the seven-day history is refreshed less often.
+    (sessionReport?.orders || []).forEach((order: any) => orderMap.set(String(order.id), order));
+    const orders = Array.from(orderMap.values());
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const start = new Date(today);
+    start.setDate(start.getDate() - 6);
+    const rows: { dayKey: string; orders: any[]; revenue: number }[] = [];
+    for (const day = new Date(today); day >= start; day.setDate(day.getDate() - 1)) {
+      const dayKey = dateKey(day);
+      const dayOrders = orders
+        .filter((order: any) => {
+          const created = new Date(String(order.created_at || ""));
+          return !Number.isNaN(created.getTime()) && dateKey(created) === dayKey;
+        })
+        .sort((a: any, b: any) => new Date(String(b.created_at || "")).getTime() - new Date(String(a.created_at || "")).getTime());
+      const revenue = dayOrders
+        .filter(isMobileSaleOrder)
+        .reduce((total: number, order: any) => total + calculateMobileOrderTotal(order), 0);
+      rows.push({ dayKey, orders: dayOrders, revenue });
+    }
+    return rows;
+  })();
+  const selectedOrderDayRow = selectedOrderDay
+    ? lastSevenOrdersRows.find((row) => row.dayKey === selectedOrderDay)
+    : null;
 
   function selectBankMethod(method: string) {
     setBankMethodFilter(method);
@@ -671,6 +740,46 @@ export default function App() {
     } finally {
       setLoadingReport(false);
     }
+  }
+
+  async function refreshCancellationData() {
+    if (!token || !API_BASE) return;
+    try {
+      const [pendingResponse, history] = await Promise.all([
+        fetch(`${API_BASE}/api/cancellation-requests/${TENANT_ID}`, { headers: { Authorization: `Bearer ${token}` } }),
+        loadCancellationHistory({ baseUrl: API_BASE, tenantId: TENANT_ID, token, days: 7 }),
+      ]);
+      const pendingPayload = await pendingResponse.json().catch(() => ({}));
+      if (!pendingResponse.ok) throw new Error(pendingPayload.detail || "Pending cancellations could not be loaded.");
+      setCancellations(pendingPayload.requests || []);
+      setCancellationHistory(history);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancellation history could not be loaded.");
+    }
+  }
+
+  async function decideCancellationRequest(request: any, approve: boolean) {
+    if (!request?.id || !token || cancellationDecisionBusy) return;
+    setCancellationDecisionBusy(true);
+    try {
+      await decideItemCancellation({
+        baseUrl: API_BASE,
+        tenantId: TENANT_ID,
+        token,
+        requestId: String(request.id),
+        approve,
+      });
+      setSelectedCancellation((current: any) => String(current?.id || '') === String(request.id) ? null : current);
+      await refreshCancellationData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancellation decision could not be saved.");
+    } finally {
+      setCancellationDecisionBusy(false);
+    }
+  }
+
+  async function decideSelectedCancellation(approve: boolean) {
+    return decideCancellationRequest(selectedCancellation, approve);
   }
 
   async function refreshLiveSessionReport() {
@@ -942,6 +1051,7 @@ export default function App() {
     await loadDashboard();
     if (screen === "display") await loadKitchenDisplay();
     if (screen === "banks") await loadBankReport();
+    if (screen === "orders") await loadLastSevenSalesDetails();
   }
 
   async function loadPosSessionReports() {
@@ -973,8 +1083,58 @@ export default function App() {
     void loadDashboard();
   }, [token]);
   useEffect(() => {
+    if (!token) return;
+    let active = true;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    const refresh = async () => {
+      try {
+        const [pendingResponse, historyResponse] = await Promise.all([
+          fetch(`${API_BASE}/api/cancellation-requests/${TENANT_ID}`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_BASE}/api/cancellation-requests/${TENANT_ID}/history?days=7`, { headers: { Authorization: `Bearer ${token}` } }),
+        ]);
+        const [pending, history] = await Promise.all([pendingResponse.json(), historyResponse.json()]);
+        if (active && pendingResponse.ok && historyResponse.ok) {
+          setCancellations(pending.requests || []);
+          setCancellationHistory(history.requests || []);
+        }
+      } catch { /* the reconnect and periodic refresh provide recovery */ }
+    };
+    const connect = () => {
+      if (!active) return;
+      const socketBase = API_BASE.replace(/^http/, "ws");
+      socket = new WebSocket(`${socketBase}/ws/pos/${TENANT_ID}?access_token=${encodeURIComponent(token)}`);
+      socket.onmessage = (event) => {
+        try {
+          const message = JSON.parse(String(event.data || "{}"));
+          if (["CANCELLATION_REQUESTED", "CANCELLATION_DECIDED"].includes(String(message.event || ""))) {
+            if (message.event === "CANCELLATION_REQUESTED" && message.data?.notification) {
+              const notification = message.data.notification;
+              setNotifications((current) => [notification, ...current.filter((entry: any) => String(entry.id) !== String(notification.id))]);
+            }
+            void refresh();
+          }
+        } catch { /* ignore malformed socket messages */ }
+      };
+      socket.onclose = () => { if (active) reconnectTimer = setTimeout(connect, 4000); };
+      socket.onerror = () => socket?.close();
+    };
+    connect();
+    const fallback = setInterval(() => { if (screen === "cancellations") void refresh(); }, 20000);
+    return () => {
+      active = false;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      clearInterval(fallback);
+      socket?.close();
+    };
+  }, [token, screen]);
+  useEffect(() => {
+    if (screen === "cancellations") void refreshCancellationData();
+  }, [screen, token]);
+  useEffect(() => {
     if (!token || screen !== "orders") return;
     void refreshLiveSessionReport();
+    void loadLastSevenSalesDetails();
     const timer = setInterval(() => void refreshLiveSessionReport(), 10000);
     return () => clearInterval(timer);
   }, [token, screen, session?.id]);
@@ -1003,8 +1163,24 @@ export default function App() {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
+        if (selectedCancellation) {
+          setSelectedCancellation(null);
+          return true;
+        }
+        if (cancellationSession) {
+          setCancellationSession(null);
+          return true;
+        }
+        if (cancellationDay) {
+          setCancellationDay(null);
+          return true;
+        }
         if (selectedOrder) {
           setSelectedOrder(null);
+          return true;
+        }
+        if (selectedOrderDay) {
+          setSelectedOrderDay(null);
           return true;
         }
         if (selectedItem) {
@@ -1031,7 +1207,7 @@ export default function App() {
       },
     );
     return () => subscription.remove();
-  }, [screen, selectedItem, selectedOrder, selectedWaiter, selectedPosSession, selectedSalesDay]);
+  }, [screen, selectedItem, selectedOrder, selectedOrderDay, selectedWaiter, selectedPosSession, selectedSalesDay, selectedCancellation, cancellationSession, cancellationDay]);
 
   useEffect(() => {
     if (screen !== "display") {
@@ -1343,32 +1519,10 @@ export default function App() {
               />
             </View>
           )}
-        {loadingReport && (
+        {loadingReport && !report && (
           <ActivityIndicator color={palette.gold} style={styles.loader} />
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
-        {screen === "home" && (
-          <View style={styles.coffeeHero}>
-            <LinearGradient
-              colors={["#321d15", "#583724", "#845632"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-            <View style={styles.coffeeHeroImage}>
-              <View style={styles.coffeeHeroImageHalo} />
-              <Ionicons name="cafe-outline" size={54} color="#f1d4b5" />
-              <Text style={styles.coffeeHeroPlaceholder}>COFFEE IMAGE</Text>
-            </View>
-            <View style={styles.coffeeHeroCopy}>
-              <Text style={styles.coffeeHeroEyebrow}>MEEKA’S · ADMIN</Text>
-              <Text style={styles.coffeeHeroTitle}>A warmer way to run service</Text>
-              <Text style={styles.coffeeHeroCaption}>Coffee imagery placeholder</Text>
-            </View>
-            <View style={styles.coffeeHeroBeanOne} />
-            <View style={styles.coffeeHeroBeanTwo} />
-          </View>
-        )}
         {screen === "home" && (
             <View style={styles.tabs}>
               {(["home", "orders", "waiters", "sessions", "inventory"] as const).map(
@@ -1505,15 +1659,7 @@ export default function App() {
           </>
         )}
         {screen === "orders" && (
-          <View
-            style={[
-              styles.ordersHeader,
-              {
-                backgroundColor: pageTint,
-                borderColor: pageAccent,
-              },
-            ]}
-          >
+          <View style={styles.bankPageHeading}>
             <Pressable
               style={styles.reportBack}
               accessibilityLabel="Back home"
@@ -1521,8 +1667,8 @@ export default function App() {
             >
               <Ionicons name="arrow-back" size={23} color={pageAccent} />
             </Pressable>
-            <Text style={[styles.ordersHeaderTitle, { color: palette.text }]}>
-              Live orders
+            <Text style={[styles.pageTitle, { color: palette.text }]}>
+              Orders
             </Text>
           </View>
         )}
@@ -1579,14 +1725,7 @@ export default function App() {
                         const sentAt = order.sent_at || order.kitchen_sent_at || order.created_at;
                         const orderStatus = String(order.status || "queued").toLowerCase();
                         return (
-                          <View
-                            key={String(order.id)}
-                            style={[styles.displayTicket, {
-                              backgroundColor: themeMode === "light" ? "#fffaf4" : "rgba(35,25,20,0.96)",
-                              borderColor: palette.border,
-                              borderLeftColor: orderStatus === "ready" ? "#18b981" : orderStatus === "preparing" ? palette.gold : orderStatus === "completed" ? "#64748b" : "#f59e0b",
-                            }]}
-                          >
+                          <View key={String(order.id)} style={[styles.displayTicket, { backgroundColor: themeMode === "light" ? "#fffaf4" : "rgba(35,25,20,0.96)", borderColor: palette.border, borderLeftColor: orderStatus === "ready" ? "#18b981" : orderStatus === "preparing" ? palette.gold : orderStatus === "completed" ? "#64748b" : "#f59e0b" }]}>
                             <Text style={[styles.displayTicketTitle, { color: palette.text }]}>{order.table_name || order.table_number || "Walk-in"}</Text>
                             <Text style={[styles.displayTicketStatus, { color: palette.gold }]}>{orderStatus === "queued" ? "New" : order.status || "Preparing"}</Text>
                             <Text style={[styles.displayTicketTiming, { color: palette.muted }]}>Sent {formatKitchenSentTime(sentAt)} · {formatKitchenElapsed(sentAt, displayClock)}</Text>
@@ -1661,8 +1800,8 @@ export default function App() {
               value={formatCurrency(liveSummary.revenue)}
               pulse={bootPulse}
               palette={palette}
-              accent="#965c36"
-              tint="#f4e6d8"
+              accent="#c99510"
+              tint="#fff8e8"
               onPress={() => {
                 setScreen("sessions");
               }}
@@ -1682,8 +1821,8 @@ export default function App() {
               labelFontSize={20}
               pulse={bootPulse}
               palette={palette}
-              accent="#74543e"
-              tint="#f0e8df"
+              accent="#159a9c"
+              tint="#eefafa"
               onPress={() => setScreen("display")}
             />
             <Pressable
@@ -1701,15 +1840,15 @@ export default function App() {
             >
               <LinearGradient
                 pointerEvents="none"
-                colors={["rgba(138,96,67,0.2)", "rgba(138,96,67,0)"]}
+                colors={["rgba(92,120,200,0.18)", "rgba(92,120,200,0)"]}
                 style={styles.metricGlow}
               />
               <Animated.View
                 style={[
                   styles.metricIcon,
                   {
-                    backgroundColor: "#f5ece4",
-                    borderColor: "rgba(138,96,67,0.42)",
+                    backgroundColor: "#f0f4ff",
+                    borderColor: "rgba(92,120,200,0.38)",
                     transform: [
                       {
                         scale: bootPulse.interpolate({
@@ -1731,7 +1870,7 @@ export default function App() {
                 <Ionicons
                   name="calendar-outline"
                   size={32}
-                  color="#8a6043"
+                  color="#5c78c8"
                 />
               </Animated.View>
               <View style={styles.metricCopy}>
@@ -1751,15 +1890,15 @@ export default function App() {
                   icon: "bar-chart-outline",
                   hint: "Explore performance",
                   target: "reports" as const,
-                  accent: "#a26945",
-                  tint: "#f4ebe2",
+                  accent: "#7d5bc6",
+                  tint: "#f4efff",
                 },
                 {
                   label: "HR",
                   icon: "people-outline",
                   hint: "",
                   target: "hr" as const,
-                  accent: "#895b40",
+                  accent: "#3b82c4",
                   tint: "transparent",
                 },
                 {
@@ -1767,16 +1906,16 @@ export default function App() {
                   icon: "close-circle-outline",
                   hint: `${cancellations.length} awaiting review`,
                   target: "cancellations" as const,
-                  accent: "#9b5544",
-                  tint: "#f8ece7",
+                  accent: "#dd675d",
+                  tint: "#fff0ef",
                 },
                 {
                   label: "Finances",
                   icon: "cash-outline",
                   hint: "",
                   target: "finances" as const,
-                  accent: "#76543a",
-                  tint: "#f1ebe3",
+                  accent: "#2d9d72",
+                  tint: "#edf9f2",
                 },
               ].map((item) => (
                 <Pressable
@@ -2009,7 +2148,7 @@ export default function App() {
                         <View style={styles.bankRowCopy}>
                           <Text style={[styles.bankMethodPrimary, { color: methodColor }]}>{canonicalPaymentMethod(payment.method) || "Unknown"}</Text>
                           <View style={styles.bankRowTitle}>
-                            <Text style={[styles.bankDetailText, { color: palette.muted }]}>Table {payment.table_number || "Walk-in"}</Text>
+                            <Text style={[styles.bankDetailText, { color: palette.muted }]}>Table {payment.table_name || payment.table_number || "Walk-in"}</Text>
                             <Text style={[styles.bankDetailText, { color: palette.muted }]}>Order #{payment.order_ticket || payment.order_id}</Text>
                           </View>
                           <View style={styles.bankRowDetails}>
@@ -2056,67 +2195,30 @@ export default function App() {
         )}
         {screen === "orders" && (
           <>
-            {!session ? (
-              <View style={[styles.card, styles.reportCard, themedCard, { backgroundColor: "#fff4e8", borderColor: "#ed8a36", shadowColor: "#ed8a36" }]}>
-                <Text style={[styles.cardTitle, themedCardTitle]}>Register is closed</Text>
-                <Text style={[styles.cardText, themedCardText]}>
-                  Open a register to view live orders.
-                </Text>
-              </View>
-            ) : (
-              <ScrollView
-                style={[
-                  styles.ordersList,
-                  {
-                    backgroundColor: "#fff8e8",
-                    borderColor: "#ed8a36",
-                    borderWidth: 1,
-                    borderRadius: 16,
-                    paddingHorizontal: 8,
-                  },
-                ]}
-                nestedScrollEnabled
-              >
-                {(sessionReport?.orders || []).map((order: any) => (
-                  <Pressable
-                    key={String(order.id)}
-                    style={styles.orderRow}
-                    onPress={() =>
-                      setSelectedOrder(
-                        selectedOrder?.id === order.id ? null : order,
-                      )
-                    }
-                  >
-                    <Text style={[styles.orderName, { color: palette.text }]}>
-                      #{order.session_ticket_number || order.id} ·{" "}
-                      {order.table_number || "Walk-in"}
-                    </Text>
-                    <Text style={[styles.orderMeta, { color: palette.muted }]}>
-                      {order.status} · Tap for details
-                    </Text>
-                    {selectedOrder?.id === order.id && (
-                      <Text style={styles.detailText}>
-                        Waiter: {order.waiter_name || "Not recorded"}
-                        {order.created_at
-                          ? `\nCreated: ${order.created_at}`
-                          : ""}
-                        {order.payment_method
-                          ? `\nPayment: ${order.payment_method}`
-                          : ""}
-                        {order.total
-                          ? `\nTotal: ${formatCurrency(order.total)}`
-                          : ""}
-                      </Text>
-                    )}
-                  </Pressable>
-                ))}
-                {!sessionReport?.orders?.length && (
-                  <Text style={[styles.cardText, themedCardText]}>
-                    No orders in this register yet.
-                  </Text>
-                )}
-              </ScrollView>
-            )}
+            <Text style={[styles.cardText, { color: palette.muted, marginTop: 3, marginBottom: 5 }]}>Last seven days · newest first</Text>
+            <ScrollView style={styles.bankList} nestedScrollEnabled>
+              {lastSevenOrdersRows.map((day) => (
+                <Pressable
+                  key={day.dayKey}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${day.orders.length} orders for ${formatSessionDate(`${day.dayKey}T12:00:00`)}`}
+                  onPress={() => { setSelectedOrder(null); setSelectedOrderDay(day.dayKey); }}
+                  style={[styles.bankRow, styles.bankRowSurface, { borderBottomColor: `${pageAccent}40`, borderLeftColor: pageAccent, backgroundColor: `${pageAccent}0D` }]}
+                >
+                  <View style={styles.bankRowCopy}>
+                    <Text style={[styles.bankMethodPrimary, { color: pageAccent }]}>{formatSessionDate(`${day.dayKey}T12:00:00`)}</Text>
+                    <Text style={[styles.bankDetailText, { color: palette.muted }]}>{day.orders.length} orders</Text>
+                  </View>
+                  <View style={styles.bankActions}>
+                    <Text style={[styles.bankAmount, { color: palette.text }]}>{formatCurrency(day.revenue)}</Text>
+                    <Ionicons name="chevron-forward" size={20} color={pageAccent} />
+                  </View>
+                </Pressable>
+              ))}
+              {!lastSevenOrdersRows.some((day) => day.orders.length > 0) && (
+                <Text style={[styles.cardText, themedCardText, { paddingVertical: 20 }]}>No orders recorded in the last seven days.</Text>
+              )}
+            </ScrollView>
           </>
         )}
         {screen === "reports" && !session && (
@@ -2273,7 +2375,7 @@ export default function App() {
           </>
         )}
         {screen === "waiters" && (
-          <View style={[styles.card, styles.reportCard, themedCard]}>
+          <View style={[styles.card, styles.reportCard, themedCard, { backgroundColor: "#f4efff", borderColor: "#7d5bc6", shadowColor: "#7d5bc6" }]}>
             <Text style={[styles.cardTitle, themedCardTitle]}>Waiter performance</Text>
             <View style={styles.sortButtons}>
               <Pressable
@@ -2561,7 +2663,7 @@ export default function App() {
                   {hrReport.records.map((employee: any) => (
                     <View
                       key={String(employee.employee_id)}
-                      style={[styles.orderRow, styles.hrEmployeeRow, styles.sessionReportRow, { borderBottomColor: `${pageAccent}45`, borderLeftColor: pageAccent, backgroundColor: "#f8f1e9" }]}
+                      style={[styles.orderRow, styles.hrEmployeeRow, styles.sessionReportRow, { borderBottomColor: "rgba(201,149,16,0.30)", borderLeftColor: pageAccent, backgroundColor: "transparent" }]}
                     >
                       <View style={styles.employeeIdentity}>
                         {employee.employee_name === "Bereket Andarge" ? (
@@ -2690,44 +2792,45 @@ export default function App() {
         )}
         {screen === "cancellations" && (
           <View style={[styles.card, themedCard]}>
-            <Text style={[styles.cardTitle, themedCardTitle]}>Cancellation requests</Text>
-            <Text style={[styles.cardText, themedCardText]}>
-              Waiter requests awaiting administrator review.
-            </Text>
-            {cancellations.slice(0, 20).map((entry: any) => {
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 14 }}>
+              {cancellationDay && <Pressable onPress={() => cancellationSession ? setCancellationSession(null) : setCancellationDay(null)} style={{ padding: 6 }}><Ionicons name="arrow-back" size={22} color={palette.gold} /></Pressable>}
+              <Text style={[styles.cardTitle, themedCardTitle]}>{cancellationSession ? "Requests" : cancellationDay ? "POS sessions" : "Cancellations"}</Text>
+              {cancellationDay && !cancellationSession && <Text style={[styles.orderMeta, { color: palette.muted }]}>{cancellationDayLabel(cancellationDay)}</Text>}
+            </View>
+            {!cancellationDay && cancellationDays.map((day) => (
+              <Pressable key={day.key} onPress={() => { setCancellationDay(day.key); setCancellationSession(null); }} style={[styles.orderRow, { backgroundColor: palette.surface, borderColor: palette.border, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }]}>
+                <View><Text style={[styles.orderName, { color: palette.text }]}>{cancellationDayLabel(day.key)}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{day.count} request{day.count === 1 ? "" : "s"}</Text></View>
+                <Ionicons name="chevron-forward" size={20} color={palette.gold} />
+              </Pressable>
+            ))}
+            {cancellationDay && !cancellationSession && cancellationSessions.map((item: any) => (
+              <Pressable key={item.id} onPress={() => setCancellationSession(item.id)} style={[styles.orderRow, { backgroundColor: palette.surface, borderColor: palette.border, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }]}>
+                <View><Text style={[styles.orderName, { color: palette.text }]}>{item.label}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{item.count} item request{item.count === 1 ? "" : "s"}</Text></View>
+                <Ionicons name="chevron-forward" size={20} color={palette.gold} />
+              </Pressable>
+            ))}
+            {cancellationSession && selectedSessionRequests.map((entry: any) => {
               const order = entry.order || {};
-              const request = entry.request || {};
-              return (
-                <View key={String(order.id)} style={styles.orderRow}>
-                  <View style={styles.requestHeader}>
-                    <Ionicons
-                      name="close-circle-outline"
-                      size={20}
-                      color="#d34a4a"
-                    />
-                    <Text style={styles.orderName}>
-                      Ticket #{order.session_ticket_number || order.id}
-                    </Text>
+              const item = entry.item || {};
+              const requestAccent = entry.status === "pending" ? palette.gold : entry.status === "approved" ? "#37805f" : "#9b5145";
+              const isPending = entry.status === "pending";
+              return <View key={String(entry.id)} style={[styles.sessionReportRow, { flexDirection: "column", alignItems: "stretch", justifyContent: "flex-start", borderColor: `${requestAccent}55`, borderLeftColor: requestAccent, backgroundColor: isPending ? `${palette.gold}0C` : palette.surface }]}>
+                <Pressable onPress={() => setSelectedCancellation(entry)} accessibilityRole="button" accessibilityLabel={`View cancellation request for ${item.name || "menu item"}`}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.orderName, { color: palette.text }]} numberOfLines={1}>{item.name || "Menu item"} · {item.qty || 1}×</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>Ticket #{entry.ticket_number || order.session_ticket_number || entry.order_id} · Table {entry.table_name || order.table_name || entry.table_number || order.table_number || "Walk-in"}</Text><Text style={[styles.orderMeta, { color: palette.muted }]}>{entry.waiter_name || order.waiter_name || "Staff"} · {formatPaymentTime(entry.requested_at)}</Text></View>
+                    <View style={{ borderRadius: 999, borderWidth: 1, borderColor: `${requestAccent}55`, backgroundColor: `${requestAccent}12`, paddingHorizontal: 9, paddingVertical: 4 }}><Text style={{ color: requestAccent, fontSize: 10, fontWeight: "900", textTransform: "uppercase" }}>{entry.status}</Text></View>
                   </View>
-                  <Text style={styles.orderMeta}>
-                    Table {order.table_number || "Walk-in"} ·{" "}
-                    {order.waiter_name || "Waiter"}
-                  </Text>
-                  <Text style={styles.requestReason}>
-                    {request.reason || "No reason supplied"}
-                  </Text>
-                  <Text style={styles.orderMeta}>
-                    {request.requested_at || "Request time unavailable"} ·
-                    Awaiting review
-                  </Text>
-                </View>
-              );
+                  <Text style={[styles.requestReason, { color: palette.muted }]} numberOfLines={2}>{entry.reason || "No reason supplied"}</Text>
+                </Pressable>
+                {entry.status === "pending" && <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+                  <Pressable disabled={cancellationDecisionBusy} onPress={() => void decideCancellationRequest(entry, false)} style={{ flex: 1, minHeight: 42, borderRadius: 12, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, opacity: cancellationDecisionBusy ? 0.55 : 1 }}><Text style={{ color: palette.text, fontSize: 11, fontWeight: "900" }}>DECLINE · KEEP ITEM</Text></Pressable>
+                  <Pressable disabled={cancellationDecisionBusy} onPress={() => void decideCancellationRequest(entry, true)} style={{ flex: 1, minHeight: 42, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#9b5145", opacity: cancellationDecisionBusy ? 0.55 : 1 }}><Text style={{ color: "#fffaf0", fontSize: 11, fontWeight: "900" }}>{cancellationDecisionBusy ? "SAVING…" : "ACCEPT · REMOVE ITEM"}</Text></Pressable>
+                </View>}
+              </View>;
             })}
-            {!cancellations.length && (
-              <Text style={[styles.cardText, themedCardText]}>
-                No pending cancellation requests.
-              </Text>
-            )}
+            {cancellationDay && !cancellationSession && !cancellationSessions.length && <Text style={[styles.cardText, themedCardText]}>No cancellation requests for this day.</Text>}
+            {cancellationSession && !selectedSessionRequests.length && <Text style={[styles.cardText, themedCardText]}>No cancellation requests in this session.</Text>}
+            {!cancellationHistory.length && !cancellationDay && <Text style={[styles.cardText, themedCardText]}>No item cancellation history in the last seven days.</Text>}
           </View>
         )}
       </ScrollView>
@@ -2757,6 +2860,143 @@ export default function App() {
           }}
         />
       )}
+      <Modal
+        visible={!!selectedOrderDay}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (selectedOrder) setSelectedOrder(null);
+          else setSelectedOrderDay(null);
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: pageAccent, maxHeight: "84%" }]}>
+            <View style={styles.modalHeader}>
+              <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0 }}>
+                <Pressable
+                  onPress={() => selectedOrder ? setSelectedOrder(null) : setSelectedOrderDay(null)}
+                  accessibilityLabel={selectedOrder ? "Back to daily orders" : "Back to order days"}
+                  style={{ marginRight: 10, padding: 4 }}
+                >
+                  <Ionicons name="arrow-back" size={24} color={pageAccent} />
+                </Pressable>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[styles.modalTitle, { color: palette.text }]} numberOfLines={1}>
+                    {selectedOrder
+                      ? `Order #${selectedOrder.session_ticket_number || selectedOrder.id}`
+                      : selectedOrderDay ? formatSessionDate(`${selectedOrderDay}T12:00:00`) : "Orders"}
+                  </Text>
+                  <Text style={[styles.modalMeta, { color: palette.muted }]} numberOfLines={1}>
+                    {selectedOrder
+                      ? `${selectedOrder.table_name || selectedOrder.table_number || "Walk-in"} · ${String(selectedOrder.status || "").replace(/^./, (letter: string) => letter.toUpperCase())}`
+                      : `${selectedOrderDayRow?.orders.length || 0} orders · newest first`}
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() => { setSelectedOrder(null); setSelectedOrderDay(null); }}
+                accessibilityLabel="Close order details"
+                hitSlop={10}
+              >
+                <Ionicons name="close" size={25} color={palette.muted} />
+              </Pressable>
+            </View>
+            <ScrollView style={styles.modalList} nestedScrollEnabled>
+              {selectedOrder ? (
+                <>
+                  <View style={[styles.bankRowSurface, { backgroundColor: `${pageAccent}0D`, borderLeftColor: pageAccent, borderLeftWidth: 3, borderRadius: 16, padding: 14, marginBottom: 12 }]}>
+                    <Text style={[styles.bankDetailText, { color: palette.muted }]}>Table · {selectedOrder.table_name || selectedOrder.table_number || "Walk-in"}</Text>
+                    <Text style={[styles.bankDetailText, { color: palette.muted, marginTop: 4 }]}>Waiter · {selectedOrder.waiter_name || "Unassigned"}</Text>
+                    <Text style={[styles.bankDetailText, { color: palette.muted, marginTop: 4 }]}>Placed · {formatSessionDate(selectedOrder.created_at)} · {formatPaymentTime(selectedOrder.created_at)}</Text>
+                  </View>
+                  <Text style={[styles.sectionLabel, { color: pageAccent, marginBottom: 4 }]}>Items</Text>
+                  {(selectedOrder.items || []).map((item: any, index: number) => {
+                    const lineTotal = Number(item.price || 0) * Number(item.qty || 0) * (1 - Number(item.discount || 0) / 100);
+                    return (
+                      <View key={`${item.line_id || item.name}-${index}`} style={[styles.bankRow, { borderBottomColor: palette.border, borderBottomWidth: 1, paddingVertical: 10 }]}>
+                        <View style={styles.bankRowCopy}>
+                          <Text style={[styles.orderName, { color: item.is_cancelled ? palette.muted : palette.text }]}>{item.qty}× {item.name}{item.is_cancelled ? " · Cancelled" : ""}</Text>
+                        </View>
+                        <Text style={[styles.bankAmount, { color: palette.text }]}>{item.is_cancelled ? "—" : formatCurrency(lineTotal)}</Text>
+                      </View>
+                    );
+                  })}
+                  <View style={[styles.bankRow, { borderBottomWidth: 0, paddingTop: 14 }]}>
+                    <Text style={[styles.orderName, { color: palette.text }]}>Order total</Text>
+                    <Text style={[styles.bankAmount, { color: pageAccent, fontSize: 17 }]}>{formatCurrency(calculateMobileOrderTotal(selectedOrder))}</Text>
+                  </View>
+                </>
+              ) : (
+                (selectedOrderDayRow?.orders || []).map((order: any) => {
+                  const status = String(order.status || "draft").toLowerCase();
+                  const statusColor = status === "completed" ? "#64748b" : status === "ready" ? "#18a878" : status === "preparing" ? "#c99510" : status === "cancelled" || status === "refunded" ? "#dd675d" : pageAccent;
+                  return (
+                    <Pressable
+                      key={String(order.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open order ${order.session_ticket_number || order.id}, ${order.table_name || order.table_number || "Walk-in"}`}
+                      onPress={() => setSelectedOrder(order)}
+                      style={[styles.bankRow, styles.bankRowSurface, { borderBottomColor: `${statusColor}40`, borderLeftColor: statusColor, backgroundColor: `${statusColor}0D` }]}
+                    >
+                      <View style={styles.bankRowCopy}>
+                        <Text style={[styles.bankMethodPrimary, { color: statusColor }]}>
+                          #{order.session_ticket_number || order.id} · {order.table_name || order.table_number || "Walk-in"}
+                        </Text>
+                        <Text style={[styles.bankDetailText, { color: palette.muted }]}>
+                          {order.waiter_name || "Unassigned"} · {formatPaymentTime(order.created_at)} · {status.replace(/^./, (letter: string) => letter.toUpperCase())}
+                        </Text>
+                      </View>
+                      <View style={styles.bankActions}>
+                        <Text style={[styles.bankAmount, { color: palette.text }]}>{isMobileSaleOrder(order) ? formatCurrency(calculateMobileOrderTotal(order)) : status.replace(/^./, (letter: string) => letter.toUpperCase())}</Text>
+                        <Ionicons name="chevron-forward" size={20} color={pageAccent} />
+                      </View>
+                    </Pressable>
+                  );
+                })
+              )}
+              {!selectedOrder && !selectedOrderDayRow?.orders.length && (
+                <Text style={[styles.cardText, { color: palette.muted, paddingVertical: 18 }]}>No orders were recorded on this date.</Text>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        visible={!!selectedCancellation}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedCancellation(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: palette.border, maxHeight: "82%" }]}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>{selectedCancellation?.item?.name || "Menu item cancellation"}</Text>
+                <Text style={[styles.modalMeta, { color: palette.muted }]}>Ticket #{selectedCancellation?.ticket_number || selectedCancellation?.order?.session_ticket_number || selectedCancellation?.order_id} · Table {selectedCancellation?.table_name || selectedCancellation?.order?.table_name || selectedCancellation?.table_number || selectedCancellation?.order?.table_number || "Walk-in"}</Text>
+              </View>
+              <Pressable onPress={() => setSelectedCancellation(null)} hitSlop={10}><Ionicons name="close" size={24} color={palette.muted} /></Pressable>
+            </View>
+            <ScrollView style={{ flexGrow: 0 }}>
+              <Text style={[styles.orderMeta, { color: palette.muted }]}>Quantity · {selectedCancellation?.item?.qty || 1}</Text>
+              <Text style={[styles.orderMeta, { color: palette.muted }]}>Requested by · {selectedCancellation?.requested_by_name || selectedCancellation?.waiter_name || selectedCancellation?.order?.waiter_name || "Staff"}</Text>
+              <Text style={[styles.orderMeta, { color: palette.muted }]}>Requested · {formatPaymentTime(selectedCancellation?.requested_at)}</Text>
+              <Text style={[styles.sectionLabel, { color: palette.gold }]}>Reason</Text>
+              <Text style={[styles.cardText, { color: palette.text, marginTop: 6 }]}>{selectedCancellation?.reason || "No reason supplied"}</Text>
+              <Text style={[styles.sectionLabel, { color: palette.gold }]}>Ticket items</Text>
+              {(selectedCancellation?.order?.items || []).map((item: any, index: number) => (
+                <View key={`${item.line_id || item.name}-${index}`} style={[styles.modalOrder, { borderTopColor: palette.border }]}>
+                  <View style={{ borderRadius: 10, borderWidth: item.line_id === selectedCancellation?.line_id ? 1 : 0, borderColor: `${palette.gold}70`, backgroundColor: item.line_id === selectedCancellation?.line_id ? `${palette.gold}12` : "transparent", paddingHorizontal: 8, paddingVertical: 5 }}><Text style={[styles.modalItem, { color: palette.text, fontWeight: item.line_id === selectedCancellation?.line_id ? "900" : "600" }]}>{item.qty}× {item.name}{item.line_id === selectedCancellation?.line_id ? "  ·  REQUESTED ITEM" : ""}{item.is_cancelled ? "  ·  CANCELLED" : ""}</Text></View>
+                </View>
+              ))}
+              {!!selectedCancellation?.decision_note && <Text style={[styles.orderMeta, { color: palette.muted, marginTop: 10 }]}>Decision note · {selectedCancellation.decision_note}</Text>}
+            </ScrollView>
+            {selectedCancellation?.status === "pending" && <View style={{ flexDirection: "row", gap: 10, marginTop: 16 }}>
+              <Pressable disabled={cancellationDecisionBusy} onPress={() => void decideSelectedCancellation(false)} style={{ flex: 1, minHeight: 48, borderRadius: 14, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: palette.border, backgroundColor: palette.surface, opacity: cancellationDecisionBusy ? 0.6 : 1 }}><Text style={{ color: palette.text, fontWeight: "900" }}>DECLINE · KEEP ITEM</Text></Pressable>
+              <Pressable disabled={cancellationDecisionBusy} onPress={() => void decideSelectedCancellation(true)} style={{ flex: 1, minHeight: 48, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#9b5145", opacity: cancellationDecisionBusy ? 0.6 : 1 }}><Text style={{ color: "#fffaf0", fontWeight: "900" }}>{cancellationDecisionBusy ? "SAVING…" : "ACCEPT · REMOVE ITEM"}</Text></Pressable>
+            </View>}
+          </View>
+        </View>
+      </Modal>
       <Modal
         visible={!!selectedWaiter}
         transparent
@@ -2792,7 +3032,7 @@ export default function App() {
                 <View key={String(order.id)} style={styles.modalOrder}>
                   <Text style={[styles.orderName, { color: palette.text }]}>
                     #{order.session_ticket_number || order.id} ·{" "}
-                    {order.table_number || "Walk-in"}
+                      {order.table_name || order.table_number || "Walk-in"}
                   </Text>
                   <Text style={[styles.orderMeta, { color: palette.muted }]}>
                     {order.status} · {order.created_at || "Time unavailable"}
@@ -2892,7 +3132,7 @@ export default function App() {
                   <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 2 }}>
                     <Text style={[styles.bankDetailText, { color: palette.muted, textAlign: "center" }]}>Sale {formatCurrency(payment.amount)}</Text>
                     <Text style={[styles.bankDetailText, { color: palette.muted, textAlign: "center" }]}>Tip {formatCurrency(payment.tipAmount)}</Text>
-                    {(payment.payments || []).map((item: any) => <Text key={String(item.id)} style={[styles.bankDetailText, { color: palette.muted, textAlign: "center" }]}>Order #{item.order_ticket || item.order_id} · {item.table_number || "Walk-in"}</Text>)}
+                    {(payment.payments || []).map((item: any) => <Text key={String(item.id)} style={[styles.bankDetailText, { color: palette.muted, textAlign: "center" }]}>Order #{item.order_ticket || item.order_id} · {item.table_name || item.table_number || "Walk-in"}</Text>)}
                   </View>
                   <View style={styles.bankActions}>
                     {!received && !notReceived && <Pressable style={[styles.bankNotReceived, { borderColor: "#dd675d" }]} onPress={() => void reconcileBank(actionablePaymentIds, "not-received")} accessibilityLabel="Mark payment not received"><Ionicons name="close-circle-outline" size={20} color="#dd675d" /></Pressable>}
@@ -2926,7 +3166,7 @@ export default function App() {
             <ScrollView style={styles.modalList}>
               {(selectedPosSessionReport?.orders || []).map((order: any) => (
                 <View key={String(order.id)} style={styles.modalOrder}>
-                  <Text style={[styles.orderName, { color: palette.text }]}>#{order.id} · {order.table_number || "Walk-in"}</Text>
+                  <Text style={[styles.orderName, { color: palette.text }]}>#{order.id} · {order.table_name || order.table_number || "Walk-in"}</Text>
                   <Text style={[styles.orderMeta, { color: palette.muted }]}>
                     {order.status} · {order.waiter_name || "Unassigned"} · {formatCurrency(order.total)}
                   </Text>
@@ -2945,7 +3185,7 @@ export default function App() {
         onRequestClose={() => setSelectedSalesDay(null)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: pageAccent }]}>
+          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: "#c99510" }]}>
             <View style={styles.modalHeader}>
               <View>
                 <Text style={[styles.modalTitle, { color: palette.text }]}>Daily sales</Text>
@@ -2960,7 +3200,7 @@ export default function App() {
             <ScrollView style={styles.modalList}>
               {selectedDailySalesOrders.map((order: any) => (
                 <View key={String(order.id)} style={styles.modalOrder}>
-                  <Text style={[styles.orderName, { color: palette.text }]}>#{order.id} · {order.table_number || "Walk-in"}</Text>
+                  <Text style={[styles.orderName, { color: palette.text }]}>#{order.id} · {order.table_name || order.table_number || "Walk-in"}</Text>
                   <Text style={[styles.orderMeta, { color: palette.muted }]}>{order.status} · {order.waiter_name || "Unassigned"} · {formatCurrency(calculateMobileOrderTotal(order))}</Text>
                 </View>
               ))}
@@ -3048,7 +3288,7 @@ export default function App() {
                     <Text style={[styles.bankDetailText, { color: palette.muted, textAlign: "center" }]}>Sale {formatCurrency(payment.amount)}</Text>
                     <Text style={[styles.bankDetailText, { color: palette.muted, textAlign: "center" }]}>Tip {formatCurrency(payment.tip_amount || 0)}</Text>
                     <Text style={[styles.bankDetailText, { color: palette.muted, textAlign: "center" }]}>{payment.waiter_name || "Unassigned"}</Text>
-                    <Text style={[styles.bankDetailText, { color: palette.muted, textAlign: "center" }]}>Order #{payment.order_ticket || payment.order_id} · {payment.table_number || "Walk-in"}</Text>
+                    <Text style={[styles.bankDetailText, { color: palette.muted, textAlign: "center" }]}>Order #{payment.order_ticket || payment.order_id} · {payment.table_name || payment.table_number || "Walk-in"}</Text>
                   </View>
                 </View>
               ))}
@@ -3064,7 +3304,7 @@ export default function App() {
         onRequestClose={() => setSelectedAttendanceStatus(null)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: selectedAttendanceStatus === "Present" ? "#76543a" : "#a65f4f" }]}>
+          <View style={[styles.waiterModal, { backgroundColor: palette.surface, borderColor: selectedAttendanceStatus === "Present" ? "#18b981" : "#e05252" }]}>
             <View style={styles.modalHeader}>
               <View>
                 <Text style={[styles.modalTitle, { color: palette.text }]}>{selectedAttendanceStatus} employees</Text>
@@ -3076,7 +3316,7 @@ export default function App() {
             </View>
             <ScrollView style={styles.modalList}>
               {selectedAttendanceRecords.map((employee: any) => (
-                <View key={String(employee.employee_id)} style={[styles.modalOrder, { borderLeftWidth: 3, borderLeftColor: selectedAttendanceStatus === "Present" ? "#76543a" : "#a65f4f" }]}>
+                <View key={String(employee.employee_id)} style={[styles.modalOrder, { borderLeftWidth: 3, borderLeftColor: selectedAttendanceStatus === "Present" ? "#18b981" : "#e05252" }]}>
                   <View style={styles.employeeIdentity}>
                     {employee.employee_name === "Bereket Andarge" ? <Image source={require("./assets/bereket-andarge.png")} style={styles.employeePhoto} />
                       : employee.employee_name === "Mihret Jembere" ? <Image source={require("./assets/mihret-jembere.png")} style={styles.employeePhoto} />
@@ -3420,82 +3660,6 @@ const styles = StyleSheet.create({
   statusTitle: { fontSize: 15, fontWeight: "900" },
   statusMeta: { fontSize: 12, marginTop: 5 },
   statusDot: { width: 12, height: 12, borderRadius: 6 },
-  coffeeHero: {
-    minHeight: 190,
-    marginTop: 18,
-    borderRadius: 28,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(255,244,230,0.72)",
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 18,
-    shadowColor: "#50301f",
-    shadowOpacity: 0.24,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 7,
-  },
-  coffeeHeroImage: {
-    width: 132,
-    height: 152,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: "rgba(248,230,210,0.4)",
-    backgroundColor: "rgba(35,20,15,0.36)",
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  coffeeHeroImageHalo: {
-    position: "absolute",
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    backgroundColor: "rgba(229,187,143,0.12)",
-  },
-  coffeeHeroPlaceholder: {
-    color: "#ead3ba",
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 1.5,
-    marginTop: 10,
-  },
-  coffeeHeroCopy: { flex: 1, paddingLeft: 16, paddingRight: 2 },
-  coffeeHeroEyebrow: {
-    color: "#e4bd98",
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 1.7,
-  },
-  coffeeHeroTitle: {
-    color: "#fff8f0",
-    fontSize: 21,
-    lineHeight: 25,
-    fontWeight: "800",
-    marginTop: 8,
-  },
-  coffeeHeroCaption: { color: "#e0c8b2", fontSize: 11, marginTop: 9 },
-  coffeeHeroBeanOne: {
-    position: "absolute",
-    width: 56,
-    height: 90,
-    borderRadius: 50,
-    right: -31,
-    top: -31,
-    backgroundColor: "rgba(205,151,105,0.12)",
-    transform: [{ rotate: "32deg" }],
-  },
-  coffeeHeroBeanTwo: {
-    position: "absolute",
-    width: 34,
-    height: 58,
-    borderRadius: 40,
-    right: 11,
-    bottom: -36,
-    backgroundColor: "rgba(229,187,143,0.12)",
-    transform: [{ rotate: "-28deg" }],
-  },
   card: {
     backgroundColor: "#211b10",
     borderColor: "#5b4515",
@@ -4242,7 +4406,7 @@ const styles = StyleSheet.create({
   rankRow: {
     flexDirection: "row",
     alignItems: "center",
-    borderTopColor: "#e3d2c1",
+    borderTopColor: "#3b2e15",
     borderTopWidth: 1,
     paddingVertical: 13,
     gap: 10,
@@ -4273,13 +4437,9 @@ const styles = StyleSheet.create({
   modalMeta: { fontSize: 12, marginTop: 5 },
   modalList: { maxHeight: 520 },
   modalOrder: {
-    borderTopColor: "#e3d2c1",
+    borderTopColor: "#3b2e15",
     borderTopWidth: 1,
     paddingVertical: 13,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    backgroundColor: "#fbf5ee",
-    marginBottom: 8,
   },
   modalItem: { fontSize: 12, marginTop: 5 },
   financeGrid: { flexDirection: "row", gap: 10, marginTop: 16 },
@@ -4308,7 +4468,7 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   financeMethodRow: { borderBottomWidth: 1, paddingVertical: 12, paddingHorizontal: 8, borderRadius: 10, marginTop: 4 },
-  sessionReportRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderLeftWidth: 3, borderRadius: 18, paddingVertical: 15, paddingHorizontal: 13, marginTop: 9 },
+  sessionReportRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderLeftWidth: 3, borderRadius: 12, paddingVertical: 15, paddingHorizontal: 10, marginTop: 8 },
   sessionReportCopy: { flex: 1, minWidth: 0 },
   sessionReportDate: { fontSize: 11, fontWeight: "800", marginHorizontal: 12 },
   dailySalesRows: { marginTop: 10 },
@@ -4317,7 +4477,7 @@ const styles = StyleSheet.create({
   salesDatePickerLabel: { fontSize: 11, fontWeight: "800" },
   salesDatePickerValue: { fontSize: 13, fontWeight: "900", marginTop: 2 },
   salesPickDatesButton: { width: "22%", minHeight: 42, borderRadius: 10, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
-  salesPickDatesText: { color: "#fff8f0", fontSize: 14, fontWeight: "900", textAlign: "center", letterSpacing: 0.5 },
+  salesPickDatesText: { color: "#17130b", fontSize: 14, fontWeight: "900", textAlign: "center", letterSpacing: 0.5 },
   salesDetailsRowsContainer: { backgroundColor: "transparent", borderColor: "transparent", borderWidth: 0, shadowOpacity: 0, shadowRadius: 0, elevation: 0, padding: 0 },
   sessionRowsContainer: { backgroundColor: "transparent", borderColor: "transparent", borderWidth: 0, shadowOpacity: 0, shadowRadius: 0, elevation: 0, padding: 0 },
   sectionLabel: {

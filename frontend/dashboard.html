@@ -509,7 +509,7 @@
             list.innerHTML = recentOrders.map(order => `
                 <div class="px-5 py-3 flex items-center justify-between">
                     <div>
-                        <p class="font-black text-gray-800">Order #${escapeHtml(order.id)} <span class="text-xs text-gray-400">Table ${escapeHtml(order.table_number)}</span></p>
+                        <p class="font-black text-gray-800">Order #${escapeHtml(order.id)} <span class="text-xs text-gray-400">Table ${escapeHtml(order.table_name || order.table_number)}</span></p>
                         <p class="text-xs font-semibold text-gray-400">${escapeHtml(order.items.map(item => `${item.qty}x ${item.name}`).join(', '))}</p>
                     </div>
                     <div class="text-right">

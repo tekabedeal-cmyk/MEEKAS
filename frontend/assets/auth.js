@@ -49,6 +49,11 @@
     }
 
     function getLoginUrl() {
+        const page = window.location.pathname.split('/').pop() || "index.html";
+        const params = new URLSearchParams(window.location.search);
+        // The waiter POS has its own PIN entry. Never send that workflow to
+        // the general ERP login when its local session is missing or expires.
+        if (page === "pos.html" && params.get("screen") === "sell") return "waiter-pin.html";
         const current = `${window.location.pathname}${window.location.search}`;
         const redirect = current && !current.endsWith("/index.html") && current !== "/" ? `?redirect=${encodeURIComponent(current)}` : "";
         return `index.html${redirect}`;
@@ -96,11 +101,11 @@
             reportNetworkFailure(error);
             throw new Error("Network connection lost. Reconnect before trying again.");
         }
-        // A session can be rejected as either 401 (missing/invalid token) or
-        // 403 (expired attendance, revoked PIN session, or insufficient access).
-        // Treat both as an expired local session so the user is returned to the
-        // PIN screen instead of seeing a misleading "server unavailable" state.
-        if (response.status === 401 || response.status === 403) {
+        // A 403 can mean a valid waiter session lacks permission for one
+        // operation. Preserve that session; only a 401 means it must sign in.
+        const isWaiterPos = window.location.pathname.split('/').pop() === "pos.html"
+            && new URLSearchParams(window.location.search).get("screen") === "sell";
+        if (response.status === 401 || (response.status === 403 && !isWaiterPos)) {
             clearSession();
             window.location.href = getLoginUrl();
             throw new Error("Session expired");
@@ -137,7 +142,20 @@
         return session;
     }
 
-    async function logout() {
+    async function logout(nextPath = "index.html") {
+        if (nextPath === "waiter-pin.html") {
+            const session = readSession();
+            if (session?.access_token) {
+                nativeFetch(`${API_BASE}/auth/logout`, {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${session.access_token}` },
+                    keepalive: true
+                }).catch(err => console.warn("Logout sync failed:", err));
+            }
+            clearSession();
+            window.location.replace("waiter-pin.html");
+            return;
+        }
         try {
             const session = readSession();
             if (session?.access_token) {
@@ -150,7 +168,10 @@
             console.warn("Logout sync failed:", err);
         } finally {
             clearSession();
-            window.location.href = "index.html";
+            // Service staff return to the dedicated order PIN after finishing
+            // a task. Keep every existing sign-out call routed to the home page.
+            if (nextPath === "waiter-pin.html") window.location.replace(nextPath);
+            else window.location.href = "index.html";
         }
     }
 

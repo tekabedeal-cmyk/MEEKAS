@@ -57,6 +57,26 @@ export async function loadPosSessionReport({ baseUrl, tenantId, token, sessionId
   return payload;
 }
 
+export async function loadCancellationHistory({ baseUrl, tenantId, token, days = 7 }: AdminApiConfig & { days?: number }) {
+  const response = await fetch(`${baseUrl}/api/cancellation-requests/${tenantId}/history?days=${days}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.detail || "Cancellation history could not be loaded.");
+  return payload.requests || [];
+}
+
+export async function decideItemCancellation({ baseUrl, tenantId, token, requestId, approve, note = "" }: AdminApiConfig & { requestId: string; approve: boolean; note?: string }) {
+  const response = await fetch(`${baseUrl}/api/cancellation-requests/${tenantId}/${encodeURIComponent(requestId)}/decision`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ approve, note }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.detail || "Cancellation decision could not be saved.");
+  return payload;
+}
+
 export async function loadSalesDetails({ baseUrl, tenantId, token, fromDate, toDate }: AdminApiConfig & { fromDate: string; toDate: string }) {
   const query = `from_date=${encodeURIComponent(fromDate)}&to_date=${encodeURIComponent(toDate)}`;
   const response = await fetch(`${baseUrl}/api/reports/pos/${tenantId}?${query}`, { headers: { Authorization: `Bearer ${token}` } });
