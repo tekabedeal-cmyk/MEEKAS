@@ -2244,7 +2244,7 @@
 
         async function loadPosReport() {
             try {
-                const response = await fetch(`${API_BASE}/api/reports/pos/${TENANT_ID}`);
+                const response = await fetch(`${API_BASE}/api/reports/pos/${TENANT_ID}?include_orders=false`);
                 if (!response.ok) throw new Error("Could not load POS report");
                 posReport = await response.json();
                 await loadAllOrders();

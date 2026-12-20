@@ -18,6 +18,7 @@ import re
 import secrets
 import sqlite3
 import threading
+import time
 from functools import wraps
 from zoneinfo import ZoneInfo
 from urllib.parse import quote
@@ -34,6 +35,22 @@ except ImportError:  # Local SQLite-only installs do not need psycopg.
 app = FastAPI(title="MEEKA'S ERP - Cloud Core")
 POS_MUTATION_LOCK = threading.RLock()
 ACTIVE_DB_CONNECTION = contextvars.ContextVar("active_db_connection", default=None)
+
+
+@app.middleware("http")
+async def measure_api_response_time(request: Request, call_next):
+    started_at = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = (time.perf_counter() - started_at) * 1000
+    if request.url.path.startswith("/api/"):
+        response.headers["Server-Timing"] = f"app;dur={duration_ms:.1f}"
+        if duration_ms >= 500:
+            print(
+                f"PERF slow_api method={request.method} path={request.url.path} "
+                f"status={response.status_code} duration_ms={duration_ms:.1f}",
+                flush=True,
+            )
+    return response
 
 
 class ReusedConnection:
@@ -8072,13 +8089,16 @@ async def delete_product(tenant_id: str, product_id: str, authorization: str = H
 
 
 @app.get("/api/reports/pos/{tenant_id}")
-async def get_pos_report(tenant_id: str, business_date: str = Query(default=""), period: str = Query(default=""), from_date: str = Query(default=""), to_date: str = Query(default=""), authorization: str = Header(default="")):
+def get_pos_report(tenant_id: str, business_date: str = Query(default=""), period: str = Query(default=""), from_date: str = Query(default=""), to_date: str = Query(default=""), include_orders: bool = Query(default=True), authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)
-    return build_pos_report(tenant_id, business_date, period, from_date, to_date)
+    report = build_pos_report(tenant_id, business_date, period, from_date, to_date)
+    if not include_orders:
+        report.pop("orders", None)
+    return report
 
 
 @app.get("/api/reports/transactions/{tenant_id}")
-async def get_payment_transactions(tenant_id: str, session_id: str = Query(default=""), authorization: str = Header(default="")):
+def get_payment_transactions(tenant_id: str, session_id: str = Query(default=""), authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)
     return {"transactions": build_payment_transaction_report(tenant_id, session_id)}
 
@@ -8126,7 +8146,7 @@ async def pos_waiter_directory(tenant_id: str, authorization: str = Header(defau
 
 
 @app.get("/api/pos/{tenant_id}/cashier/waiter-collection")
-async def cashier_waiter_collection(tenant_id: str, session_id: str = Query(default=""), authorization: str = Header(default="")):
+def cashier_waiter_collection(tenant_id: str, session_id: str = Query(default=""), authorization: str = Header(default="")):
     require_pos_register_control(tenant_id, authorization)
     session = get_pos_session(tenant_id, session_id) if session_id else get_active_pos_session(tenant_id)
     if session is None:
@@ -8634,7 +8654,7 @@ async def create_public_order(tenant_id: str, public_order: PublicOrderCreate):
 
 
 @app.get("/api/orders/{tenant_id}")
-async def list_orders(
+def list_orders(
     tenant_id: str,
     search: str = Query(default=""),
     status: str = Query(default=""),
@@ -8807,7 +8827,7 @@ async def cashier_cancel_order(tenant_id: str, order_id: int, payload: Cancellat
 
 
 @app.get("/api/cancellation-requests/{tenant_id}")
-async def list_cancellation_requests(tenant_id: str, authorization: str = Header(default="")):
+def list_cancellation_requests(tenant_id: str, authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)
     return {"requests": get_pending_cancellation_requests(tenant_id)}
 
