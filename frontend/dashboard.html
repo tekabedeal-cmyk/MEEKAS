@@ -139,6 +139,17 @@
                         <div id="recent-orders-list" class="divide-y divide-gray-100"></div>
                     </div>
                 </div>
+
+                <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
+                        <div>
+                            <h3 class="font-black text-gray-900">Waiter Tips</h3>
+                            <p class="text-xs font-bold text-gray-400">Tips recorded with POS payments</p>
+                        </div>
+                        <strong id="waiter-tips-total" class="text-sm font-black text-amber-600">0 Br</strong>
+                    </div>
+                    <div id="waiter-tips-list" class="divide-y divide-gray-100"></div>
+                </div>
             </section>
 
             <section id="menu-panel" class="tab-panel hidden flex-1 overflow-y-auto p-6 space-y-5">
@@ -433,6 +444,31 @@
             renderStatusList(reportData.status_counts || {});
             renderTopItems(reportData.top_items || []);
             renderRecentOrders(reportData.recent_orders || []);
+            renderWaiterTips(reportData.waiter_totals || []);
+        }
+
+        function renderWaiterTips(waiterTotals) {
+            const list = document.getElementById('waiter-tips-list');
+            const totalLabel = document.getElementById('waiter-tips-total');
+            const waiters = (waiterTotals || [])
+                .map(waiter => ({
+                    name: String(waiter.name || 'Unassigned'),
+                    orders: Number(waiter.orders || 0),
+                    tips: Number(waiter.tips || 0)
+                }))
+                .filter(waiter => waiter.orders > 0)
+                .sort((left, right) => right.tips - left.tips || left.name.localeCompare(right.name));
+            const totalTips = waiters.reduce((sum, waiter) => sum + waiter.tips, 0);
+            totalLabel.textContent = money(totalTips);
+            list.innerHTML = waiters.length ? waiters.map(waiter => `
+                <div class="px-5 py-3 flex items-center justify-between gap-4">
+                    <div class="min-w-0">
+                        <p class="truncate text-sm font-black text-gray-800">${escapeHtml(waiter.name)}</p>
+                        <p class="text-xs font-bold text-gray-400">${waiter.orders} service order${waiter.orders === 1 ? '' : 's'}</p>
+                    </div>
+                    <strong class="shrink-0 text-sm font-black text-amber-600">${money(waiter.tips)}</strong>
+                </div>
+            `).join('') : '<div class="px-5 py-8 text-center text-sm font-semibold text-gray-400">No waiter tips recorded yet.</div>';
         }
 
         function renderHourlyChart(hourlySales) {
