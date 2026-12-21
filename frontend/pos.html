@@ -191,7 +191,11 @@
         #send-kitchen-btn:hover { background: linear-gradient(135deg,#473414,#1b140a) !important; transform: translateY(-1px); }
         #payment-trigger-btn, #validate-payment-btn { background: linear-gradient(135deg,#15956d,#0d694e) !important; box-shadow: 0 9px 18px rgba(18,129,94,.2), inset 0 1px 0 rgba(213,255,236,.22); }
         #payment-trigger-btn:hover, #validate-payment-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
-        #pos-dashboard #dashboard-cancellation-layout { grid-template-columns: minmax(220px, 20%) minmax(0, 1fr); gap: 1rem; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
+        #pos-dashboard #dashboard-cancellation-layout { grid-template-columns: minmax(0, 1fr); gap: .75rem; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
+        #dashboard-waiter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); align-items: start; gap: .75rem; min-width: 0; overflow: visible; padding: 0 0 .75rem; }
+        #dashboard-waiter-grid > * { width: auto; min-width: 0; }
+        #dashboard-waiter-grid .waiter-payment-handoff { overflow-wrap: anywhere; }
+        @media (min-width: 768px) { #pos-dashboard #dashboard-cancellation-layout { grid-template-columns: minmax(0, 20%) minmax(0, 1fr); gap: 1rem; } }
         #dashboard-cancellation-column { min-width: 0; display: flex; flex-direction: column; gap: .75rem; }
         #dashboard-cancellation-icon { min-height: 7.5rem; flex-direction: column; gap: .45rem; border-color: rgba(220,181,77,.65) !important; color: #f2d78e !important; background: radial-gradient(circle at 50% 0%,rgba(239,206,117,.16),transparent 60%),linear-gradient(145deg,#302315,#1d170f) !important; box-shadow: 0 12px 25px rgba(49,34,8,.18),inset 0 1px 0 rgba(255,245,208,.12); transition: transform .18s ease,box-shadow .18s ease; }
         #dashboard-cancellation-icon:hover { transform: translateY(-2px); box-shadow: 0 16px 30px rgba(49,34,8,.24),inset 0 1px 0 rgba(255,245,208,.18); }
@@ -384,7 +388,7 @@
                         <div id="admin-cancellation-list" class="divide-y divide-red-50"></div>
                     </section>
                 </div>
-                <div id="dashboard-waiter-grid" class="flex items-start gap-3 overflow-x-auto overflow-y-hidden pr-2 pb-3" aria-label="Waiter columns"></div>
+                <div id="dashboard-waiter-grid" aria-label="Waiter columns"></div>
             </div>
             <section id="cashier-waiter-collection" class="hidden bg-white border border-gray-200 rounded-lg overflow-hidden">
                 <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
@@ -2071,7 +2075,7 @@
                 const waiterHandoffs = (cashierWaiterCollection.waiters || []).find(item => String(item.name || '').toLowerCase() === first)?.pending_payments || [];
                 const pendingHandoffs = waiterHandoffs.filter(payment => payment.handoff_status !== 'received');
                 const pendingHandoffTotal = pendingHandoffs.reduce((sum, payment) => sum + Number(payment.received_amount ?? (Number(payment.amount || 0) + Number(payment.tip_amount || 0))), 0);
-                return `<div class="w-44 min-w-[11rem] flex-none flex flex-col gap-2">
+                return `<div class="w-full min-w-0 flex flex-col gap-2">
                 <div class="w-3/4 justify-self-center self-center rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm aspect-square flex flex-col">
                     <div class="min-h-0 flex-1 flex items-center justify-center overflow-hidden">
                         ${photo ? `<div class="w-full h-full rounded-xl overflow-hidden"><img src="${photo}" alt="${escapeHtml(fullName)}" class="block w-full h-full rounded-xl object-cover" style="object-position:50% 0%"></div>` : `<div class="w-full h-full rounded-xl bg-slate-200 flex items-center justify-center"><i data-lucide="user-round" class="w-8 h-8 text-gray-300"></i></div>`}
