@@ -944,6 +944,7 @@
         let activeParentOrderDetails = null;
         let activeOrderGroupDetails = [];
         let activeOrderGroupBalanceDue = null;
+        let pendingOrderSend = null;
         let tableOrderLoading = false;
         let posStatusSocket = null;
         let posStatusReconnectTimer = null;
@@ -1621,9 +1622,9 @@
                     // Persist the previous table in the background. Navigation
                     // must never wait on a network round-trip.
                     void saveDraftOrder();
-                } else if (activeOrderId && kitchenSendState === 'update') {
-                    // Persist additions to an already-sent ticket before moving
-                    // to another table; never block table navigation.
+                } else if (activeOrderId && kitchenSendState === 'addition') {
+                    // Send every post-send addition as a linked kitchen ticket
+                    // before moving to another table; never block navigation.
                     void sendOrderToKitchen();
                 }
             }
@@ -2323,10 +2324,11 @@
         function renderPaymentTransactions() {
             const list = document.getElementById('pos-transaction-report-list');
             if (!list) return;
-            list.innerHTML = paymentTransactions.length ? paymentTransactions.map(payment => `
+            const transactions = groupPaymentTransactions(paymentTransactions);
+            list.innerHTML = transactions.length ? transactions.map(payment => `
                 <div class="px-4 py-3 grid grid-cols-1 lg:grid-cols-[auto_1fr_0.8fr_0.8fr_0.8fr_auto] gap-3 items-center">
-                    <input type="checkbox" class="payment-verification-checkbox h-4 w-4 accent-[#006b68]" data-payment-id="${Number(payment.id)}" ${payment.verification_status === 'verified' ? 'disabled' : ''}>
-                    <div><p class="text-sm font-black text-gray-900">Ticket #${escapeHtml(payment.order_ticket)} · ${escapeHtml(payment.display_method || payment.method)}</p><p class="text-[11px] font-semibold text-gray-400">${escapeHtml(payment.waiter_name)} · ${escapeHtml(payment.table_name || payment.table_number || 'Walk-in')} · ${formatDateTime(payment.created_at)}</p><p class="text-[10px] font-black uppercase tracking-wide ${payment.bank_reconciliation_status === 'received' ? 'text-emerald-700' : payment.bank_reconciliation_status === 'not_received' ? 'text-red-700' : 'text-amber-700'}">Bank reconciliation: ${payment.bank_reconciliation_status === 'received' ? 'Received' : payment.bank_reconciliation_status === 'not_received' ? 'Not received' : 'Pending'}</p></div>
+                    <input type="checkbox" class="payment-verification-checkbox h-4 w-4 accent-[#006b68]" data-payment-event-id="${escapeHtml(payment.payment_event_id)}" ${payment.verification_status === 'verified' ? 'disabled' : ''}>
+                    <div><p class="text-sm font-black text-gray-900">${payment.ticket_numbers.length > 1 ? 'Tickets' : 'Ticket'} ${escapeHtml(payment.ticket_numbers.map(number => `#${number}`).join(' + '))} · ${escapeHtml(payment.display_method || payment.method)}</p><p class="text-[11px] font-semibold text-gray-400">${escapeHtml(payment.waiter_name)} · ${escapeHtml(payment.table_name || payment.table_number || 'Walk-in')} · ${formatDateTime(payment.created_at)}</p><p class="text-[10px] font-black uppercase tracking-wide ${payment.bank_reconciliation_status === 'received' ? 'text-emerald-700' : payment.bank_reconciliation_status === 'not_received' ? 'text-red-700' : 'text-amber-700'}">Bank reconciliation: ${payment.bank_reconciliation_status === 'received' ? 'Received' : payment.bank_reconciliation_status === 'not_received' ? 'Not received' : 'Pending'}</p></div>
                     <p class="text-sm font-black text-gray-900">${formatMoney(payment.amount)}</p>
                     <span class="text-xs font-black ${payment.verification_status === 'verified' ? 'text-emerald-700' : 'text-amber-700'}">${payment.verification_status === 'verified' ? 'Verified' : 'Pending'}</span>
                     <p class="text-[11px] font-semibold text-gray-500">${payment.verification_status === 'verified' ? `By ${escapeHtml(payment.verified_by_employee_id || payment.verified_by_user_id || 'Admin')}` : `Processed by ${escapeHtml(payment.processed_by_employee_id || payment.processed_by_user_id || 'Staff')}`}</p>
@@ -2335,11 +2337,40 @@
             `).join('') : `<div class="py-10 text-center text-sm font-semibold text-gray-400">No payment transactions recorded yet.</div>`;
         }
 
+        function groupPaymentTransactions(payments) {
+            const grouped = new Map();
+            (payments || []).forEach(payment => {
+                const eventId = String(payment.payment_event_id || `payment-row-${payment.id}`);
+                let event = grouped.get(eventId);
+                if (!event) {
+                    event = { ...payment, payment_event_id: eventId, payment_ids: [], ticket_numbers: [], amount: 0, received_amount: 0, tip_amount: 0, all_verified: true, all_bank_received: true, any_bank_not_received: false };
+                    grouped.set(eventId, event);
+                }
+                event.payment_ids.push(Number(payment.id));
+                event.amount += Number(payment.amount || 0);
+                event.received_amount = Math.max(event.received_amount, Number(payment.received_amount ?? payment.amount ?? 0));
+                event.tip_amount = Math.max(event.tip_amount, Number(payment.tip_amount || 0));
+                event.all_verified = event.all_verified && payment.verification_status === 'verified';
+                event.all_bank_received = event.all_bank_received && payment.bank_reconciliation_status === 'received';
+                event.any_bank_not_received = event.any_bank_not_received || payment.bank_reconciliation_status === 'not_received';
+                const ticket = String(payment.order_ticket || payment.order_id || '');
+                if (ticket && !event.ticket_numbers.includes(ticket)) event.ticket_numbers.push(ticket);
+                if (String(payment.created_at || '') > String(event.created_at || '')) event.created_at = payment.created_at;
+            });
+            return Array.from(grouped.values()).map(event => ({
+                ...event,
+                id: Math.min(...event.payment_ids),
+                amount: roundCurrency(event.amount),
+                verification_status: event.all_verified ? 'verified' : 'pending',
+                bank_reconciliation_status: event.any_bank_not_received ? 'not_received' : event.all_bank_received ? 'received' : 'pending'
+            })).sort((left, right) => String(right.created_at || '').localeCompare(String(left.created_at || '')));
+        }
+
         function renderWaiterPaymentReport() {
             const list = document.getElementById('pos-waiter-report-list');
             if (!list) return;
             const grouped = {};
-            paymentTransactions.forEach(payment => {
+            groupPaymentTransactions(paymentTransactions).forEach(payment => {
                 const waiter = firstName(payment.waiter_name || 'Unassigned');
                 const record = grouped[waiter] ||= { name: waiter, transactions: 0, total: 0, verified: 0, pending: 0 };
                 const amount = Number(payment.amount || 0);
@@ -2355,14 +2386,16 @@
         }
 
         async function verifySelectedTransactions() {
-            const ids = [...document.querySelectorAll('.payment-verification-checkbox:checked')].map(input => Number(input.dataset.paymentId)).filter(Boolean);
+            const eventIds = [...document.querySelectorAll('.payment-verification-checkbox:checked')].map(input => String(input.dataset.paymentEventId || '')).filter(Boolean);
+            const selected = groupPaymentTransactions(paymentTransactions).filter(payment => eventIds.includes(payment.payment_event_id));
+            const ids = selected.flatMap(payment => payment.payment_ids);
             if (!ids.length) { alert('Select at least one pending transaction.'); return; }
-            if (!confirm(`Verify ${ids.length} transaction${ids.length === 1 ? '' : 's'}? This will lock their verification status.`)) return;
+            if (!confirm(`Verify ${selected.length} payment event${selected.length === 1 ? '' : 's'}? This will lock their verification status.`)) return;
             const note = prompt('Verification note (optional):', '') || '';
             try {
-                const results = await Promise.all(ids.map(id => GezhiAuth.authFetch(`/api/reports/transactions/${TENANT_ID}/${id}/verify`, { method: 'POST', body: JSON.stringify({ note }) })));
+                for (const id of ids) await GezhiAuth.authFetch(`/api/reports/transactions/${TENANT_ID}/${id}/verify`, { method: 'POST', body: JSON.stringify({ note }) });
                 await loadPaymentTransactions();
-                showPosToast(`${results.length} transaction${results.length === 1 ? '' : 's'} verified.`, 'success');
+                showPosToast(`${selected.length} payment event${selected.length === 1 ? '' : 's'} verified.`, 'success');
             } catch (err) {
                 showPosToast(`Some transactions could not be verified: ${err.message || 'request failed'}`, 'error', 5000);
                 await loadPaymentTransactions();
@@ -2462,17 +2495,18 @@
         }
 
         function renderOrdersPanel() {
-            // The live Orders view belongs to the currently open register.
-            // Historical tickets remain available through their session
-            // reports and must never appear as new-register activity.
-            const orders = registerSession?.id
+            // Kitchen tickets stay separate in KDS. The POS Orders view shows
+            // one customer service order for the original ticket and its
+            // linked additions.
+            const tickets = registerSession?.id
                 ? (allOrders || []).filter(order => String(order.session_id || '') === String(registerSession.id))
                 : [];
+            const orders = getServiceOrderGroups(tickets).map(serviceOrderGroupView);
             document.getElementById('orders-summary-count').innerText = `${orders.length} orders`;
             document.getElementById('recent-orders-list').innerHTML = orders.length ? orders.map(order => `
                 <div class="px-5 py-4 grid grid-cols-1 md:grid-cols-[1fr_0.5fr_0.5fr_auto] gap-4 items-center">
                     <div>
-                        <p class="font-black text-gray-900">${escapeHtml(ticketLabel(order))}</p>
+                        <p class="font-black text-gray-900">Order #${escapeHtml(order.session_ticket_number || order.id)}${order.ticket_count > 1 ? ` <span class="text-xs font-bold text-gray-400">(${order.ticket_count} kitchen tickets)</span>` : ''}</p>
                         <p class="text-xs font-bold text-gray-400">${escapeHtml(firstName(order.waiter_name))} • ${formatOrderTarget(order.table_number, order.table_name)} • ${formatDateTime(order.created_at)}</p>
                     </div>
                     <span class="text-xs font-black px-2 py-1 rounded-md ${orderStatusClass(order.status)}">${escapeHtml(order.status)}</span>
@@ -2483,12 +2517,55 @@
             lucide.createIcons();
         }
 
+        function getServiceOrderGroups(orders) {
+            const byId = new Map((orders || []).map(order => [String(order.id), order]));
+            const roots = new Map();
+            const rootIdFor = order => {
+                let current = order;
+                const seen = new Set([String(order.id)]);
+                while (current?.metadata?.parent_order_id != null) {
+                    const parentId = String(current.metadata.parent_order_id);
+                    if (seen.has(parentId) || !byId.has(parentId)) break;
+                    seen.add(parentId);
+                    current = byId.get(parentId);
+                }
+                return String(current?.id ?? order.id);
+            };
+            (orders || []).forEach(order => {
+                const rootId = rootIdFor(order);
+                const group = roots.get(rootId) || [];
+                group.push(order);
+                roots.set(rootId, group);
+            });
+            return Array.from(roots.entries()).map(([rootId, group]) => {
+                group.sort((left, right) => (Date.parse(left.created_at || '') || 0) - (Date.parse(right.created_at || '') || 0) || Number(left.id) - Number(right.id));
+                return { rootId, root: byId.get(rootId) || group[0], tickets: group, latest: group[group.length - 1] };
+            }).sort((left, right) => (Date.parse(right.latest.created_at || '') || 0) - (Date.parse(left.latest.created_at || '') || 0));
+        }
+
+        function serviceOrderGroupView(group) {
+            return {
+                ...group.root,
+                ticket_count: group.tickets.length,
+                ticket_ids: group.tickets.map(order => order.id),
+                items: group.tickets.flatMap(order => order.items || []),
+                status: group.latest.status || group.root.status,
+                created_at: group.tickets[0]?.created_at || group.root.created_at,
+                updated_at: group.latest.updated_at || group.latest.created_at || group.root.updated_at
+            };
+        }
+
+        function serviceOrderCount(orders) {
+            const transactionStatuses = new Set(['queued', 'preparing', 'ready', 'completed', 'cancelled', 'refunded']);
+            return getServiceOrderGroups(orders).filter(group => group.tickets.some(order => transactionStatuses.has(order.status))).length;
+        }
+
         function renderReportingPanel() {
             const summary = posReport.summary || {};
             document.getElementById('pos-reporting-summary').innerHTML = [
                 ['Revenue', formatMoney(summary.revenue || 0)],
-                ['Tickets', summary.total_tickets || 0],
-                ['Average Ticket', formatMoney(summary.average_ticket || 0)]
+                ['Service orders', summary.total_tickets || 0],
+                ['Average order', formatMoney(summary.average_ticket || 0)]
             ].map(([label, value]) => `
                 <div class="bg-slate-50 border border-gray-200 rounded-lg p-4">
                     <p class="text-xs font-black text-gray-400 uppercase">${escapeHtml(label)}</p>
@@ -2728,7 +2805,7 @@
                             </div>
                         </div>
                         <span class="text-xs font-black px-2 py-1 rounded-md ${session.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}">${escapeHtml(session.status || 'active')}</span>
-                        <p class="lg:text-right text-sm font-black text-gray-900">${formatMoney(revenue)}<br><span class="text-xs text-gray-400">${ticketCount} tickets • expected cash ${formatMoney(expectedCash)}${session.status === 'closed' ? ` • diff ${formatMoney(discrepancy)}` : ''}</span></p>
+                        <p class="lg:text-right text-sm font-black text-gray-900">${formatMoney(revenue)}<br><span class="text-xs text-gray-400">${ticketCount} service orders • expected cash ${formatMoney(expectedCash)}${session.status === 'closed' ? ` • diff ${formatMoney(discrepancy)}` : ''}</span></p>
                         <button type="button" onclick="downloadSessionReport('${escapeHtml(session.id)}')" class="bg-geziTeal hover:opacity-90 text-white px-3 py-2 rounded-lg text-xs font-black flex items-center justify-center gap-2">
                             <i data-lucide="download" class="w-4 h-4"></i> PDF
                         </button>
@@ -2860,7 +2937,7 @@
 
         function renderCloseRegisterModal() {
             const summary = getCloseRegisterSummary();
-            document.getElementById('close-register-top-summary').innerText = `${summary.orders.length} orders: ${formatMoney(summary.totals.salesTotal)}`;
+            document.getElementById('close-register-top-summary').innerText = `${serviceOrderCount(summary.orders)} orders: ${formatMoney(summary.totals.salesTotal)}`;
             document.getElementById('close-cash-total').innerText = formatMoney(summary.expectedCash);
             document.getElementById('close-cash-opening').innerText = formatMoney(summary.openingCash);
             document.getElementById('close-cash-payments').innerText = formatMoney(summary.cashPayments);
@@ -3070,6 +3147,7 @@
 
         function writePdfReport(doc, title, subtitle, orders, options = {}) {
             const totals = buildReportTotals(orders);
+            const paymentTotals = options.paymentTotals || totals.byPayment;
             const page = { width: 595, height: 842, margin: 26 };
             const right = page.width - page.margin;
             let y = 32;
@@ -3103,7 +3181,7 @@
                 ['15%', formatMoney(totals.taxTotal), formatMoney(totals.salesTotal)],
                 ['Total', formatMoney(totals.taxTotal), formatMoney(totals.salesTotal)]
             ], y + 12, page);
-            y = writePdfSummaryRows(doc, 'Payments', Object.entries(totals.byPayment)
+            y = writePdfSummaryRows(doc, 'Payments', Object.entries(paymentTotals)
                 .filter(([, value]) => Number(value))
                 .map(([label, value]) => [`${label} ${options.sessionId || ''}`.trim(), '', formatMoney(value)]), y + 12, page);
             y = writePdfSummaryRows(doc, 'Discounts', [
@@ -3112,7 +3190,7 @@
             ], y + 12, page);
             y = writePdfSummaryRows(doc, 'Session Control', [
                 ['Total:', '', formatMoney(totals.salesTotal + totals.cancelledTotal)],
-                ['Number of transactions:', String(orders.length), ''],
+                ['Number of transactions:', String(serviceOrderCount(orders)), ''],
                 ['Name', 'Expected', 'Counted / Difference'],
                 ['Cash', formatMoney(options.expectedCash ?? totals.byPayment.Cash ?? 0), formatMoney(options.countedCash ?? 0)],
                 ['Difference', '', formatMoney(options.discrepancy ?? ((options.countedCash ?? 0) - (options.expectedCash ?? 0)))]
@@ -3260,7 +3338,8 @@
                     asOf: session.closed_at || new Date(),
                     expectedCash: Number(cashControl.expected_cash ?? session.expected_cash ?? 0),
                     countedCash: Number(cashControl.counted_cash ?? session.counted_cash ?? 0),
-                    discrepancy: Number(cashControl.discrepancy ?? session.discrepancy ?? 0)
+                    discrepancy: Number(cashControl.discrepancy ?? session.discrepancy ?? 0),
+                    paymentTotals: report?.payment_totals || undefined
                 }
             );
             doc.save(`pos-session-${sessionId}.pdf`);
@@ -3924,7 +4003,9 @@
 
         function markTicketChanged() {
             if (kitchenSendState === 'sent') {
-                kitchenSendState = activeKitchenStatus === 'completed' ? 'addition' : (activeOrderId ? 'update' : 'ready');
+                kitchenSendState = activeOrderId && activeKitchenStatus && activeKitchenStatus !== 'draft'
+                    ? 'addition'
+                    : (activeOrderId ? 'update' : 'ready');
                 updateKitchenSendButton();
             }
         }
@@ -4091,13 +4172,11 @@
             if (draftSaveInFlight && draftSaveInFlightTableId === tableSelectValue) {
                 await draftSaveInFlight;
             }
-            // Completed tickets are immutable.  If a stale status event left
-            // the button in the generic update state, still route the change
-            // to the separate addition-ticket flow.
-            const isAddition = Boolean(activeOrderId && activeKitchenStatus === 'completed' && !['sent', 'sending'].includes(kitchenSendState));
+            // Every already-sent ticket is immutable from POS. Send only the
+            // quantity delta as a linked kitchen ticket, even while its parent
+            // is queued, preparing, or ready.
+            const isAddition = Boolean(activeOrderId && activeKitchenStatus && activeKitchenStatus !== 'draft' && !['sent', 'sending'].includes(kitchenSendState));
             const isNewOrder = !activeOrderId || isAddition;
-            const generatedOrderId = activeOrderId || Date.now();
-            const clientOrderUid = makeClientUid();
 
             let kitchenItems = cart.map(item => ({ ...item }));
             let parentOrderId = null;
@@ -4116,8 +4195,22 @@
                 }
             }
 
+            const sendSignature = JSON.stringify({
+                session_id: registerSession.id,
+                table_number: tableSelectValue,
+                parent_order_id: isAddition ? activeOrderId : null,
+                order_discount: getOrderDiscountRate(),
+                service_charge_rate: getServiceChargeRate(),
+                items: kitchenItems
+            });
+            if (pendingOrderSend?.signature !== sendSignature) {
+                pendingOrderSend = { signature: sendSignature, clientOrderUid: makeClientUid(), orderId: Date.now() };
+            }
+            const generatedOrderId = activeOrderId || pendingOrderSend.orderId;
+            const clientOrderUid = pendingOrderSend.clientOrderUid;
+
             const orderPayload = {
-                id: isAddition ? Date.now() : generatedOrderId,
+                id: isAddition ? pendingOrderSend.orderId : generatedOrderId,
                 session_id: registerSession.id,
                 client_order_uid: clientOrderUid,
                 order_ref: `${registerSession.id}-${generatedOrderId}`,
@@ -4145,6 +4238,7 @@
                     : activeOrderId
                     ? await updateOrder(activeOrderId, orderPayload)
                     : await postOrder(orderPayload);
+                if (pendingOrderSend?.clientOrderUid === clientOrderUid) pendingOrderSend = null;
                 const stillOnOperationTable = document.getElementById('table-selector')?.value === operationTableId;
                 if (!stillOnOperationTable) return true;
                 if (isAddition) {
@@ -4164,7 +4258,7 @@
                 activeOrderSentAt = result.order.metadata?.kitchen_sent_at || result.order.created_at || new Date().toISOString();
                 setKitchenStatus(result.order.status || 'queued');
                 if (isNewOrder) {
-                    registerSession.localOrderCount = Number(registerSession.localOrderCount || 0) + 1;
+                    if (!isAddition) registerSession.localOrderCount = Number(registerSession.localOrderCount || 0) + 1;
                     registerSession.localSoldBalance = Number(registerSession.localSoldBalance || 0) + getCartTotal();
                     persistRegisterSession();
                     renderRegisterDashboard();
@@ -4180,7 +4274,7 @@
                 return true;
             } catch (err) {
                 console.error("Network error sending order:", err);
-                setKitchenSendState(activeOrderId ? 'update' : 'ready');
+                setKitchenSendState(activeOrderId && activeKitchenStatus && activeKitchenStatus !== 'draft' ? 'addition' : (activeOrderId ? 'update' : 'ready'));
                 showPosToast(err.message || 'Order could not be sent. Nothing was saved; please try again.', 'error', 5000);
                 return false;
             }

@@ -7354,6 +7354,67 @@ def calculate_order_total(order: dict) -> float:
     return round(total, 2)
 
 
+SALE_ORDER_STATUSES = {
+    OrderStatus.queued.value,
+    OrderStatus.preparing.value,
+    OrderStatus.ready.value,
+    OrderStatus.completed.value,
+}
+VOID_ORDER_STATUSES = {OrderStatus.cancelled.value, OrderStatus.refunded.value}
+
+
+def group_order_tickets_by_service(orders: list[dict], all_orders: list[dict] | None = None) -> list[dict]:
+    """Group linked kitchen tickets into one customer/table service order."""
+    source = all_orders if all_orders is not None else orders
+    by_id = {int(order["id"]): order for order in source}
+    grouped: dict[int, list[dict]] = {}
+    for order in orders:
+        cursor = order
+        seen = {int(order["id"])}
+        while True:
+            parent_id = (cursor.get("metadata") or {}).get("parent_order_id")
+            try:
+                parent_id = int(parent_id) if parent_id is not None else None
+            except (TypeError, ValueError):
+                parent_id = None
+            parent = by_id.get(parent_id) if parent_id is not None and parent_id not in seen else None
+            if parent is None:
+                break
+            cursor = parent
+            seen.add(int(cursor["id"]))
+        grouped.setdefault(int(cursor["id"]), []).append(order)
+
+    result = []
+    for root_id, tickets in grouped.items():
+        tickets.sort(key=lambda order: (str(order.get("created_at") or ""), int(order["id"])))
+        root = by_id.get(root_id) or tickets[0]
+        live_tickets = [ticket for ticket in tickets if ticket.get("status") not in VOID_ORDER_STATUSES | {OrderStatus.archived.value}]
+        state_tickets = live_tickets or tickets
+        latest = state_tickets[-1]
+        result.append({"root_id": root_id, "root": root, "tickets": tickets, "live_tickets": live_tickets, "latest": latest})
+    return result
+
+
+def service_order_report_view(group: dict) -> dict:
+    """Build the one-row reporting view while preserving raw tickets for KDS."""
+    root = group["root"]
+    tickets = group["tickets"]
+    sale_tickets = [ticket for ticket in tickets if ticket.get("status") in SALE_ORDER_STATUSES]
+    latest = group["latest"]
+    return {
+        **root,
+        "id": root["id"],
+        "session_ticket_number": root.get("session_ticket_number") or root.get("id"),
+        "ticket_count": len(tickets),
+        "ticket_ids": [ticket["id"] for ticket in tickets],
+        "items": [item for ticket in sale_tickets for item in ticket.get("items", [])],
+        "status": latest.get("status", root.get("status", "")),
+        "created_at": tickets[0].get("created_at") or root.get("created_at", ""),
+        "updated_at": latest.get("updated_at") or latest.get("created_at") or root.get("updated_at", ""),
+        "total": round(sum(calculate_order_total(ticket) for ticket in sale_tickets), 2),
+    }
+
+
 def normalize_pos_payment_method(method: str) -> str:
     value = (method or "").lower()
     if "visa" in value or "mastercard" in value or "card" in value:
@@ -7402,10 +7463,12 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
     orders = list_stored_orders(tenant_id, session_id)
     payments_by_order = list_order_payments_for_orders(tenant_id, [order["id"] for order in orders])
     movements = list_pos_cash_movements(tenant_id, session_id)
-    counted_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value}
-    void_statuses = {OrderStatus.cancelled.value, OrderStatus.refunded.value}
-    sale_orders = [order for order in orders if order["status"] in counted_statuses]
+    counted_statuses = SALE_ORDER_STATUSES
+    void_statuses = VOID_ORDER_STATUSES
     void_orders = [order for order in orders if order["status"] in void_statuses]
+    service_groups = group_order_tickets_by_service(orders)
+    sale_groups = [group for group in service_groups if any(ticket["status"] in counted_statuses for ticket in group["tickets"])]
+    void_groups = [group for group in service_groups if group["tickets"] and all(ticket["status"] in void_statuses for ticket in group["tickets"])]
 
     # Payment reporting must use the payment ledger, never the order's initial
     # suggested method. A table order may be opened as Cash then settled by
@@ -7420,7 +7483,6 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
     status_counts = {status.value: 0 for status in OrderStatus}
 
     for order in orders:
-        status_counts[order["status"]] = status_counts.get(order["status"], 0) + 1
         order_total = calculate_order_total(order)
         if order["status"] not in counted_statuses:
             continue
@@ -7436,21 +7498,12 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
             display_method = canonical_payment_method_name(payment.get("method", "")) or "Unrecorded"
             payment_method_totals[display_method] = round(payment_method_totals.get(display_method, 0) + amount, 2)
             processor = payment.get("processed_by_user_id") or "Unattributed"
-            payment_processor_totals.setdefault(processor, {"user_id": processor, "employee_id": payment.get("processed_by_employee_id", ""), "role": payment.get("processed_by_role", ""), "payments": 0, "amount": 0.0})
-            payment_processor_totals[processor]["payments"] += 1
+            payment_processor_totals.setdefault(processor, {"user_id": processor, "employee_id": payment.get("processed_by_employee_id", ""), "role": payment.get("processed_by_role", ""), "payments": 0, "amount": 0.0, "_event_ids": set()})
+            payment_processor_totals[processor]["_event_ids"].add(cashier_handoff_event_key(payment))
             payment_processor_totals[processor]["amount"] = round(payment_processor_totals[processor]["amount"] + amount, 2)
         outstanding = max(0.0, round(order_total - paid_total, 2))
         if outstanding:
             payment_totals["Unrecorded"] = round(payment_totals["Unrecorded"] + outstanding, 2)
-
-        waiter_name = order.get("waiter_name") or "Unassigned"
-        waiter_totals.setdefault(waiter_name, {"name": waiter_name, "orders": 0, "revenue": 0.0})
-        waiter_totals[waiter_name]["orders"] += 1
-        waiter_totals[waiter_name]["revenue"] = round(waiter_totals[waiter_name]["revenue"] + order_total, 2)
-        creator = order.get("created_by_user_id") or "Unattributed"
-        creator_totals.setdefault(creator, {"user_id": creator, "employee_id": order.get("created_by_employee_id", ""), "role": order.get("created_by_role", ""), "orders": 0, "revenue": 0.0})
-        creator_totals[creator]["orders"] += 1
-        creator_totals[creator]["revenue"] = round(creator_totals[creator]["revenue"] + order_total, 2)
 
         for item in order["items"]:
             if item.get("is_cancelled"):
@@ -7464,6 +7517,23 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
             category = item.get("category_label") or item.get("category") or "Uncategorised"
             category_totals[category] = round(category_totals.get(category, 0) + line_total, 2)
 
+    for group in service_groups:
+        status = str(group["latest"].get("status") or "")
+        status_counts[status] = status_counts.get(status, 0) + 1
+    for group in sale_groups:
+        root = group["root"]
+        group_total = sum(calculate_order_total(ticket) for ticket in group["tickets"] if ticket["status"] in counted_statuses)
+        waiter_name = root.get("waiter_name") or "Unassigned"
+        waiter_totals.setdefault(waiter_name, {"name": waiter_name, "orders": 0, "revenue": 0.0})
+        waiter_totals[waiter_name]["orders"] += 1
+        waiter_totals[waiter_name]["revenue"] = round(waiter_totals[waiter_name]["revenue"] + group_total, 2)
+        creator = root.get("created_by_user_id") or "Unattributed"
+        creator_totals.setdefault(creator, {"user_id": creator, "employee_id": root.get("created_by_employee_id", ""), "role": root.get("created_by_role", ""), "orders": 0, "revenue": 0.0})
+        creator_totals[creator]["orders"] += 1
+        creator_totals[creator]["revenue"] = round(creator_totals[creator]["revenue"] + group_total, 2)
+    for record in payment_processor_totals.values():
+        record["payments"] = len(record.pop("_event_ids"))
+
     cash_movements_total = round(sum(movement["amount"] for movement in movements), 2)
     opening_cash = round(float(session["opening_balance"]), 2)
     cash_sales = round(payment_totals.get("Cash", 0), 2)
@@ -7471,7 +7541,7 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
     counted_cash = round(float(session["counted_cash"]), 2)
     discrepancy = round(counted_cash - expected_cash, 2) if session["status"] == PosSessionStatus.closed.value else round(float(session["discrepancy"]), 2)
     revenue = round(sum(payment_totals.values()), 2)
-    ticket_count = len(sale_orders)
+    ticket_count = len(sale_groups)
 
     return {
         "session": session,
@@ -7482,7 +7552,7 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
             "total_tickets": ticket_count,
             "average_ticket": round(revenue / ticket_count, 2) if ticket_count else 0,
             "voided_total": round(sum(calculate_order_total(order) for order in void_orders), 2),
-            "voided_tickets": len(void_orders),
+            "voided_tickets": len(void_groups),
         },
         "cash_control": {
             "opening_cash": opening_cash,
@@ -7505,6 +7575,7 @@ def build_pos_session_report(tenant_id: str, session_id: str, allow_snapshot: bo
 
 def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", from_date: str = "", to_date: str = "") -> dict:
     orders = list_stored_orders(tenant_id)
+    all_orders = orders
     if from_date or to_date:
         start_date = datetime.fromisoformat(from_date or to_date).date()
         end_date = datetime.fromisoformat(to_date or from_date).date()
@@ -7531,28 +7602,26 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", 
                 filtered_orders.append(order)
         orders = filtered_orders
     payments_by_order = list_order_payments_for_orders(tenant_id, [order["id"] for order in orders])
-    active_orders = [order for order in orders if order["status"] != OrderStatus.archived.value]
-    completed_orders = [order for order in orders if order["status"] == OrderStatus.completed.value]
+    service_groups = group_order_tickets_by_service(orders, all_orders)
+    active_groups = [group for group in service_groups if any(ticket["status"] != OrderStatus.archived.value for ticket in group["tickets"])]
     # A sent ticket is a sale even while the kitchen is still preparing it.
     # Drafts remain excluded, but queued/preparing orders must not disappear
     # from the live POS revenue and waiter reports until KDS changes status.
-    counted_sales_orders = [
-        order for order in orders
-        if order["status"] in {
-            OrderStatus.queued.value,
-            OrderStatus.preparing.value,
-            OrderStatus.ready.value,
-            OrderStatus.completed.value,
-        }
+    counted_sales_orders = [order for order in orders if order["status"] in SALE_ORDER_STATUSES]
+    sale_groups = [group for group in service_groups if any(ticket["status"] in SALE_ORDER_STATUSES for ticket in group["tickets"])]
+    completed_groups = [
+        group for group in sale_groups
+        if all(ticket["status"] == OrderStatus.completed.value for ticket in group["tickets"] if ticket["status"] in SALE_ORDER_STATUSES)
     ]
 
     revenue = round(sum(calculate_order_total(order) for order in counted_sales_orders), 2)
-    total_tickets = len(counted_sales_orders)
+    total_tickets = len(sale_groups)
     average_ticket = round(revenue / total_tickets, 2) if total_tickets else 0
 
     status_counts = {status.value: 0 for status in OrderStatus}
-    for order in orders:
-        status_counts[order["status"]] = status_counts.get(order["status"], 0) + 1
+    for group in service_groups:
+        status = str(group["latest"].get("status") or "")
+        status_counts[status] = status_counts.get(status, 0) + 1
 
     item_totals: dict[str, dict] = {}
     hourly_sales: dict[str, dict] = {}
@@ -7575,26 +7644,6 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", 
             method = payment.get("method") or "Unrecorded"
             payment_method_totals[method] = round(payment_method_totals.get(method, 0) + amount, 2)
         unpaid_total = round(unpaid_total + max(0.0, order_total - paid_total), 2)
-        created_at = datetime.fromisoformat(order["created_at"])
-        hour_key = created_at.strftime("%H:00")
-        if hour_key not in hourly_sales:
-            hourly_sales[hour_key] = {"hour": hour_key, "orders": 0, "revenue": 0}
-        hourly_sales[hour_key]["orders"] += 1
-        hourly_sales[hour_key]["revenue"] = round(hourly_sales[hour_key]["revenue"] + order_total, 2)
-        creator = order.get("created_by_user_id") or "Unattributed"
-        creator_totals.setdefault(creator, {"user_id": creator, "employee_id": order.get("created_by_employee_id", ""), "role": order.get("created_by_role", ""), "orders": 0, "revenue": 0.0})
-        creator_totals[creator]["orders"] += 1
-        creator_totals[creator]["revenue"] = round(creator_totals[creator]["revenue"] + order_total, 2)
-        waiter = order.get("waiter_name") or "Unassigned"
-        waiter_totals.setdefault(waiter, {"name": waiter, "orders": 0, "revenue": 0.0, "tips": 0.0})
-        waiter_totals[waiter]["orders"] += 1
-        waiter_totals[waiter]["revenue"] = round(waiter_totals[waiter]["revenue"] + order_total, 2)
-        waiter_totals[waiter]["tips"] = round(waiter_totals[waiter]["tips"] + sum(
-            float((payment.get("metadata") or {}).get("tip_amount", 0) or 0)
-            for payment in order_payments
-            if payment.get("status") in {"authorized", "captured"}
-        ), 2)
-
         for item in order["items"]:
             if item.get("is_cancelled"):
                 continue
@@ -7606,19 +7655,51 @@ def build_pos_report(tenant_id: str, business_date: str = "", period: str = "", 
             item_totals[name]["qty"] = round(item_totals[name]["qty"] + qty, 2)
             item_totals[name]["revenue"] = round(item_totals[name]["revenue"] + item_total, 2)
 
+    for group in sale_groups:
+        root = group["root"]
+        group_sale_tickets = [ticket for ticket in group["tickets"] if ticket["status"] in SALE_ORDER_STATUSES]
+        group_total = sum(calculate_order_total(ticket) for ticket in group_sale_tickets)
+        first_ticket = group["tickets"][0]
+        created_at = datetime.fromisoformat(str(first_ticket["created_at"]).replace("Z", "+00:00"))
+        hour_key = created_at.strftime("%H:00")
+        hourly = hourly_sales.setdefault(hour_key, {"hour": hour_key, "orders": 0, "revenue": 0.0})
+        hourly["orders"] += 1
+        hourly["revenue"] = round(hourly["revenue"] + group_total, 2)
+
+        creator = root.get("created_by_user_id") or "Unattributed"
+        creator_totals.setdefault(creator, {"user_id": creator, "employee_id": root.get("created_by_employee_id", ""), "role": root.get("created_by_role", ""), "orders": 0, "revenue": 0.0})
+        creator_totals[creator]["orders"] += 1
+        creator_totals[creator]["revenue"] = round(creator_totals[creator]["revenue"] + group_total, 2)
+        waiter = root.get("waiter_name") or "Unassigned"
+        waiter_totals.setdefault(waiter, {"name": waiter, "orders": 0, "revenue": 0.0, "tips": 0.0})
+        waiter_totals[waiter]["orders"] += 1
+        waiter_totals[waiter]["revenue"] = round(waiter_totals[waiter]["revenue"] + group_total, 2)
+        tip_by_event: dict[str, float] = {}
+        for ticket in group["tickets"]:
+            for payment in payments_by_order.get(int(ticket["id"]), []):
+                if payment.get("status") not in {"authorized", "captured"}:
+                    continue
+                event_id = cashier_handoff_event_key(payment)
+                event_tip = float((payment.get("metadata") or {}).get("tip_amount", 0) or 0)
+                tip_by_event[event_id] = max(tip_by_event.get(event_id, 0.0), event_tip)
+        waiter_totals[waiter]["tips"] = round(waiter_totals[waiter]["tips"] + sum(tip_by_event.values()), 2)
+
+    report_order_groups = [service_order_report_view(group) for group in service_groups]
+    recent_order_groups = sorted(report_order_groups, key=lambda order: (str(order.get("created_at") or ""), int(order.get("id") or 0)), reverse=True)[:10]
+
     return {
         "summary": {
             "revenue": revenue,
             "total_tickets": total_tickets,
             "average_ticket": average_ticket,
-            "open_tickets": len(active_orders),
-            "completed_tickets": len(completed_orders),
+            "open_tickets": len(active_groups),
+            "completed_tickets": len(completed_groups),
         },
         "status_counts": status_counts,
         "top_items": sorted(item_totals.values(), key=lambda item: item["revenue"], reverse=True)[:8],
         "hourly_sales": sorted(hourly_sales.values(), key=lambda item: item["hour"]),
-        "recent_orders": list(reversed(orders[-10:])),
-        "orders": orders,
+        "recent_orders": recent_order_groups,
+        "orders": report_order_groups,
         "business_date": business_date or "all",
         "business_period": period or ("range" if from_date or to_date else ("daily" if business_date else "all")),
         "payment_totals": payment_totals,
@@ -7642,13 +7723,21 @@ def build_cashier_waiter_collection(tenant_id: str, session_id: str) -> dict:
     """Return only the waiter collection view needed by an active cashier."""
     orders = list_stored_orders(tenant_id, session_id)
     payments_by_order = list_order_payments_for_orders(tenant_id, [order["id"] for order in orders])
-    sale_statuses = {OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value}
+    sale_statuses = SALE_ORDER_STATUSES
+    service_group_by_ticket = {
+        int(ticket["id"]): group
+        for group in group_order_tickets_by_service(orders)
+        for ticket in group["tickets"]
+    }
     totals: dict[str, dict[str, Any]] = {}
     for order in orders:
         if order.get("status") not in sale_statuses:
             continue
-        waiter = first_name(order.get("waiter_name") or "Unassigned")
-        record = totals.setdefault(waiter, {"name": waiter, "orders": 0, "order_total": 0.0, "paid": 0.0, "verified": 0.0, "pending_verification": 0.0, "unpaid": 0.0, "outstanding": 0.0, "pending_payments": [], "_payment_events": {}})
+        service_group = service_group_by_ticket.get(int(order["id"]))
+        service_root = service_group["root"] if service_group else order
+        service_order_id = int(service_root["id"])
+        waiter = first_name(service_root.get("waiter_name") or "Unassigned")
+        record = totals.setdefault(waiter, {"name": waiter, "orders": 0, "order_total": 0.0, "paid": 0.0, "verified": 0.0, "pending_verification": 0.0, "unpaid": 0.0, "outstanding": 0.0, "pending_payments": [], "_payment_events": {}, "_service_order_ids": set()})
         order_total = calculate_order_total(order)
         payments = [payment for payment in payments_by_order.get(int(order["id"]), []) if payment.get("status") in {"authorized", "captured"}]
         waiter_processed_payments = [
@@ -7657,7 +7746,9 @@ def build_cashier_waiter_collection(tenant_id: str, session_id: str) -> dict:
         ]
         paid = sum(float(payment.get("amount", 0)) for payment in payments)
         verified = sum(float(payment.get("amount", 0)) for payment in payments if payment.get("verification_status") == "verified")
-        record["orders"] += 1
+        if service_order_id not in record["_service_order_ids"]:
+            record["_service_order_ids"].add(service_order_id)
+            record["orders"] += 1
         record["order_total"] = round(record["order_total"] + order_total, 2)
         record["paid"] = round(record["paid"] + paid, 2)
         record["verified"] = round(record["verified"] + verified, 2)
@@ -7694,6 +7785,7 @@ def build_cashier_waiter_collection(tenant_id: str, session_id: str) -> dict:
             event["handoff_statuses"].append(str(payment.get("cashier_handoff_status", "pending")))
             event["cashier_received_amount"] += float(payment.get("cashier_received_amount", 0) or 0)
     for record in totals.values():
+        record.pop("_service_order_ids", None)
         for event in record.pop("_payment_events").values():
             event["amount"] = round(event["amount"], 2)
             event["received_amount"] = round(event["received_amount"] or event["amount"], 2)
@@ -9283,6 +9375,41 @@ async def post_order_payment(tenant_id: str, order_id: int, payment: OrderPaymen
     # Addition tickets are separate kitchen cards but remain one customer bill.
     # Allocate one cashier payment across the parent and its linked additions.
     group_orders = linked_order_group(tenant_id, order_id)
+    group_order_ids = [int(candidate["id"]) for candidate in group_orders]
+    request_event_id = str((payment.metadata or {}).get("payment_event_id") or "")
+    if payment.reference or request_event_id:
+        existing_by_order = list_order_payments_for_orders(tenant_id, group_order_ids)
+        existing_event = []
+        for candidate in group_orders:
+            for existing in existing_by_order.get(int(candidate["id"]), []):
+                existing_reference = str(existing.get("reference") or "")
+                reference_matches = bool(payment.reference) and (
+                    existing_reference == payment.reference
+                    or re.fullmatch(re.escape(payment.reference) + r"-\d+", existing_reference) is not None
+                )
+                existing_event_id = str((existing.get("metadata") or {}).get("payment_event_id") or "")
+                event_matches = bool(request_event_id) and existing_event_id == request_event_id
+                if reference_matches or event_matches:
+                    existing_event.append(existing)
+        if existing_event:
+            existing_event.sort(key=lambda item: int(item.get("id") or 0))
+            group_paid = sum(get_order_payment_summary(tenant_id, int(candidate["id"]))["paid_total"] for candidate in group_orders)
+            group_total = sum(calculate_order_total(candidate) for candidate in group_orders)
+            event_metadata = existing_event[0].get("metadata") or {}
+            received_amount = max(float(event_metadata.get("received_amount", 0) or 0), sum(float(item.get("amount", 0) or 0) for item in existing_event))
+            tip_amount = max(float((item.get("metadata") or {}).get("tip_amount", 0) or 0) for item in existing_event)
+            return {
+                "status": "success",
+                "payment": existing_event[-1],
+                "payments": existing_event,
+                "group_order_ids": group_order_ids,
+                "paid_total": round(group_paid, 2),
+                "group_total": round(group_total, 2),
+                "balance_due": round(max(0.0, group_total - group_paid), 2),
+                "received_amount": round(received_amount, 2),
+                "tip_amount": round(tip_amount, 2),
+                "idempotent_replay": True,
+            }
     if any(item.get("cancellation_status") == "pending" for candidate in group_orders for item in candidate.get("items", [])):
         raise HTTPException(status_code=409, detail="A menu item cancellation is awaiting administrator review. Payment is paused until the request is decided.")
     group_outstanding = round(sum(
