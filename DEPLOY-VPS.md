@@ -25,33 +25,31 @@ docker compose -f compose.vps.yaml up -d --build
 
 ufw allow OpenSSH
 ufw allow 80/tcp
+ufw allow 443/tcp
+ufw allow 443/udp
 ufw --force enable
 ```
 
-Open `http://77.216.217.129` to verify the site. Do not put customer ordering into general use until HTTPS is enabled.
+Open `https://77.216.217.129` to verify the site. Caddy obtains and renews a short-lived, publicly trusted IP-address certificate automatically. Keep ports 80 and 443 reachable in both the VPS firewall and the VPS provider firewall. The UDP rule enables HTTP/3; HTTPS itself uses TCP 443.
 
 ## Preserve the current menu and staff database
 
 The application database is deliberately not in Git. To deploy the current local menu, employees and POS data, copy `backend/gezi.db` into `/opt/meekas/app/data/gezi.db` **before** starting the containers. Take a backup of the VPS `data/gezi.db` first if one already exists.
 
-## Enable the domain and HTTPS
+## HTTPS without a domain
 
-Create DNS `A` records for `meekastrading.com`, `www`, `cafe`, `cloud`, and `erp`, all pointing to `77.216.217.129`. Then change `Caddyfile` to:
+The VPS setup uses the public IP address directly, so a domain name is not required. The `Caddyfile` requests a Let's Encrypt short-lived IP certificate; the `web` service uses Caddy 2.10.1 or newer and keeps certificate data in persistent Docker volumes. Let's Encrypt IP certificates are valid for about six days, so leave Caddy running and keep ports 80 and 443 open for automatic renewal.
 
-```caddyfile
-meekastrading.com, www.meekastrading.com, cafe.meekastrading.com, cloud.meekastrading.com, erp.meekastrading.com {
-	encode zstd gzip
-	reverse_proxy app:8000
-}
-```
-
-Open port 443 with `ufw allow 443/tcp`, then run:
+After changing deployment files, apply them on the VPS with:
 
 ```bash
-docker compose -f compose.vps.yaml up -d
+cd /opt/meekas/app
+git pull --ff-only
+docker compose -f compose.vps.yaml up -d --build
+docker compose -f compose.vps.yaml logs -f web
 ```
 
-Caddy obtains and renews HTTPS certificates automatically when the DNS records point to the VPS.
+Confirm Caddy obtains the certificate, then open `https://77.216.217.129` in a browser.
 
 ## Operations
 

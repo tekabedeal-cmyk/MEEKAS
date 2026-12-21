@@ -1,7 +1,10 @@
-# Initial VPS access is intentionally HTTP-only at the server IP.
-# Replace this with the domain configuration in DEPLOY-VPS.md once DNS is ready;
-# Caddy will then obtain and renew HTTPS certificates automatically.
-:80 {
+https://77.216.217.129 {
+    tls {
+        issuer acme {
+            profile shortlived
+        }
+    }
+
 	encode zstd gzip
 	@html path *.html /
 	header @html Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
