@@ -1,3 +1,7 @@
+{
+	default_sni 77.216.217.129
+}
+
 https://77.216.217.129 {
     tls {
         issuer acme {
