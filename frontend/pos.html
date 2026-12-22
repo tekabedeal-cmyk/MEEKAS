@@ -192,12 +192,14 @@
         #payment-trigger-btn, #validate-payment-btn { background: linear-gradient(135deg,#15956d,#0d694e) !important; box-shadow: 0 9px 18px rgba(18,129,94,.2), inset 0 1px 0 rgba(213,255,236,.22); }
         #payment-trigger-btn:hover, #validate-payment-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
         #pos-dashboard #dashboard-cancellation-layout { grid-template-columns: minmax(0, 1fr); gap: .75rem; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
-        #dashboard-waiter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); align-items: start; gap: .75rem; min-width: 0; overflow: visible; padding: 0 0 .75rem; }
+        #dashboard-waiter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: .5rem; min-width: 0; overflow: visible; overflow-wrap: anywhere; padding: 0 0 .75rem; }
         #dashboard-waiter-grid > * { width: auto; min-width: 0; }
-        #dashboard-waiter-grid .waiter-payment-handoff { overflow-wrap: anywhere; }
-        @media (min-width: 768px) { #pos-dashboard #dashboard-cancellation-layout { grid-template-columns: minmax(0, 20%) minmax(0, 1fr); gap: 1rem; } }
+        @media (min-width: 640px) { #dashboard-waiter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+        @media (min-width: 768px) { #dashboard-waiter-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }
+        @media (min-width: 1024px) { #pos-dashboard #dashboard-cancellation-layout { grid-template-columns: minmax(0, 20%) minmax(0, 1fr); gap: 1rem; } }
         #dashboard-cancellation-column { min-width: 0; display: flex; flex-direction: column; gap: .75rem; }
         #dashboard-cancellation-icon { min-height: 7.5rem; flex-direction: column; gap: .45rem; border-color: rgba(220,181,77,.65) !important; color: #f2d78e !important; background: radial-gradient(circle at 50% 0%,rgba(239,206,117,.16),transparent 60%),linear-gradient(145deg,#302315,#1d170f) !important; box-shadow: 0 12px 25px rgba(49,34,8,.18),inset 0 1px 0 rgba(255,245,208,.12); transition: transform .18s ease,box-shadow .18s ease; }
+        @media (max-width: 1023px) { #dashboard-cancellation-icon { width: min(100%, 12rem); min-height: 3rem; flex-direction: row; } }
         #dashboard-cancellation-icon:hover { transform: translateY(-2px); box-shadow: 0 16px 30px rgba(49,34,8,.24),inset 0 1px 0 rgba(255,245,208,.18); }
         #dashboard-cancellation-count { top: .55rem !important; right: .55rem !important; background: linear-gradient(145deg,#b34a3b,#7e2d25) !important; box-shadow: 0 3px 10px rgba(83,25,20,.28); }
         #admin-cancellation-requests { min-width: 0; border: 1px solid rgba(201,149,16,.36) !important; border-radius: 1rem !important; background: linear-gradient(155deg,#fffdf8,#f8f0df) !important; box-shadow: 0 14px 30px rgba(82,58,8,.12),inset 0 1px 0 rgba(255,255,255,.9); }
@@ -2076,17 +2078,17 @@
                 const pendingHandoffs = waiterHandoffs.filter(payment => payment.handoff_status !== 'received');
                 const pendingHandoffTotal = pendingHandoffs.reduce((sum, payment) => sum + Number(payment.received_amount ?? (Number(payment.amount || 0) + Number(payment.tip_amount || 0))), 0);
                 return `<div class="w-full min-w-0 flex flex-col gap-2">
-                <div class="w-3/4 justify-self-center self-center rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm aspect-square flex flex-col">
+                <div class="w-3/4 md:w-full justify-self-center self-center rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm aspect-square flex flex-col">
                     <div class="min-h-0 flex-1 flex items-center justify-center overflow-hidden">
                         ${photo ? `<div class="w-full h-full rounded-xl overflow-hidden"><img src="${photo}" alt="${escapeHtml(fullName)}" class="block w-full h-full rounded-xl object-cover" style="object-position:50% 0%"></div>` : `<div class="w-full h-full rounded-xl bg-slate-200 flex items-center justify-center"><i data-lucide="user-round" class="w-8 h-8 text-gray-300"></i></div>`}
                     </div>
-                    <div class="h-[10%] min-h-8 px-2 flex items-center justify-between gap-1 border-t border-gray-100 bg-white">
-                        <span class="truncate text-[11px] font-black text-gray-700">${escapeHtml(fullName)}</span>
-                        <span class="shrink-0 text-[11px] font-black text-amber-600">${formatMoney(summary.tips ?? 0)}</span>
+                    <div class="shrink-0 min-h-8 px-1 py-1 flex flex-col items-center justify-center gap-0.5 border-t border-gray-100 bg-white text-center">
+                        <span class="max-w-full text-[11px] leading-tight font-black text-gray-700">${escapeHtml(fullName)}</span>
+                        <span class="max-w-full text-[10px] leading-tight font-black text-amber-600">${formatMoney(summary.tips ?? 0)}</span>
                     </div>
                 </div>
                 ${(isCashierOnly() || canManagePosConfiguration()) ? `<div class="space-y-1.5">
-                    <div class="flex items-center justify-between gap-2 rounded-lg border border-[#d6b75e]/45 bg-[#fffaf0] px-2 py-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-1 rounded-lg border border-[#d6b75e]/45 bg-[#fffaf0] px-2 py-1.5">
                         <span class="text-[9px] font-black uppercase tracking-wide text-gray-500">Awaiting</span>
                         <span class="text-[11px] font-black ${pendingHandoffs.length ? 'text-amber-800' : 'text-emerald-700'}">${pendingHandoffs.length ? formatMoney(pendingHandoffTotal) : 'Clear'}</span>
                     </div>
@@ -2099,12 +2101,12 @@
                     const countedAmount = Number(payment.cashier_received_amount || 0);
                     const difference = Number((countedAmount - expectedAmount).toFixed(2));
                     return `<div class="waiter-payment-handoff rounded-xl border p-2.5 text-gray-700" data-payment-id="${Number(payment.id)}">
-                        <div class="flex items-center justify-between gap-1">
+                        <div class="flex flex-wrap items-center justify-between gap-1">
                             <span class="truncate rounded-full border border-[#a8753c]/25 bg-white/75 px-1.5 py-0.5 text-[9px] font-black text-[#80562e]">${escapeHtml(payment.method || 'Payment')}</span>
                             <span class="shrink-0 text-[9px] font-bold text-gray-500">${formatDateTime(payment.created_at)}</span>
                         </div>
                         <div class="mt-1.5 text-[10px] font-black text-gray-900">Table ${escapeHtml(payment.table)} · ${escapeHtml(payment.ticket_label || `Order #${payment.ticket}`)}</div>
-                        <div class="mt-1 flex items-center justify-between gap-1 text-[9px] font-bold text-gray-600"><span>Sale ${formatMoney(saleAmount)}</span><span>Tip ${formatMoney(tipAmount)}</span></div>
+                        <div class="mt-1 flex flex-wrap items-center justify-between gap-1 text-[9px] font-bold text-gray-600"><span>Sale ${formatMoney(saleAmount)}</span><span>Tip ${formatMoney(tipAmount)}</span></div>
                         <div class="mt-1 rounded-lg border border-white/80 bg-white/75 px-2 py-1.5">
                             <div class="text-[8px] font-black uppercase tracking-wide text-gray-500">Expected from waiter</div>
                             <div class="text-sm font-black text-gray-900">${formatMoney(expectedAmount)}</div>
