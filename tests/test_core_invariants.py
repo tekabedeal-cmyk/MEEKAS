@@ -8,6 +8,7 @@ Run with either:
     python3 -m unittest discover -s tests -v
 """
 
+import asyncio
 import hashlib
 import importlib
 import json
@@ -193,6 +194,34 @@ class CoreInvariantsTest(unittest.TestCase):
             state = m.reconcile_restaurant_table_state(conn, tenant, "C 2")
         self.assertEqual(state["status"], "occupied")
         self.assertEqual(state["current_order_id"], 9202)
+
+    def test_fully_paid_order_creation_does_not_reoccupy_table(self):
+        m = self.app_module
+        tenant = "tenant_upfront_payment_table_test"
+        with m.get_db_connection() as conn:
+            m.seed_default_restaurant_tables(conn, tenant)
+        session = m.open_pos_session(
+            tenant,
+            m.PosSessionOpen(cashier_name="Test Cashier", opening_balance=0, business_date="2026-12-29"),
+        )
+        order = m.OrderCreate(
+            id=9301,
+            table_number="C 2",
+            waiter_name="Test Waiter",
+            items=[{"name": "Tea", "price": 100, "qty": 1}],
+            session_id=session["id"],
+            source="self_order",
+            vat_rate=0,
+            payments=[{"method": "Cash", "amount": 100, "reference": "upfront-table-payment"}],
+        )
+
+        asyncio.run(m.create_order(tenant, order))
+
+        table = next(item for item in m.list_restaurant_tables(tenant) if item["id"] == "C 2")
+        stored_order = m.get_stored_order(tenant, 9301)
+        self.assertEqual(stored_order["metadata"].get("payment_state"), "paid")
+        self.assertEqual(table["status"], "available")
+        self.assertIsNone(table["current_order_id"])
 
     def test_payment_idempotency_and_closed_session_lock(self):
         m = self.app_module

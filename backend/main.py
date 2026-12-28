@@ -8795,8 +8795,10 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
             order_record["session_ticket_number"] = next_session_ticket_number(tenant_id, session["id"])
             order_record["order_ref"] = f"{session['id']}-T{order_record['session_ticket_number']}"
     enqueue_kitchen_print_jobs(tenant_id, order_record)
-    for payment_payload in order.payments:
-        add_order_payment(tenant_id, order.id, OrderPaymentCreate(**payment_payload), current_user)
+    # Reserve the table before applying any payment included with order
+    # creation. A fully paid upfront ticket can then reconcile it back to
+    # available; setting it occupied after payment would resurrect a stale
+    # table pointer.
     with get_db_connection() as connection:
         set_restaurant_table_state(
             connection,
@@ -8806,6 +8808,8 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
             order.guest_count,
             order.id,
         )
+    for payment_payload in order.payments:
+        add_order_payment(tenant_id, order.id, OrderPaymentCreate(**payment_payload), current_user)
     consume_inventory_for_order(tenant_id, order_record)
     record_pos_sync_event(
         tenant_id,
