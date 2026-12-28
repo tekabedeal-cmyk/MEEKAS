@@ -157,6 +157,38 @@ class CoreInvariantsTest(unittest.TestCase):
         parsed = json.loads(row["report_json"])
         self.assertEqual(parsed["cash_control"]["opening_cash"], 500)
 
+    def test_table_reconciliation_ignores_paid_kitchen_ticket_but_keeps_unpaid(self):
+        m = self.app_module
+        tenant = "tenant_table_release_test"
+        with m.get_db_connection() as conn:
+            m.seed_default_restaurant_tables(conn, tenant)
+            m.save_order(tenant, {
+                "id": 9201,
+                "table_number": "C 2",
+                "guest_count": 2,
+                "items": [{"name": "Tea", "price": 60, "qty": 1, "status": "queued"}],
+                "status": m.OrderStatus.queued.value,
+                "metadata": {"payment_state": "paid"},
+                "session_id": "table-release-test",
+            })
+            state = m.reconcile_restaurant_table_state(conn, tenant, "C 2")
+        self.assertEqual(state["status"], "available")
+        self.assertIsNone(state["current_order_id"])
+
+        with m.get_db_connection() as conn:
+            m.save_order(tenant, {
+                "id": 9202,
+                "table_number": "C 2",
+                "guest_count": 2,
+                "items": [{"name": "Coffee", "price": 100, "qty": 1, "status": "queued"}],
+                "status": m.OrderStatus.queued.value,
+                "metadata": {"payment_state": "unpaid"},
+                "session_id": "table-release-test",
+            })
+            state = m.reconcile_restaurant_table_state(conn, tenant, "C 2")
+        self.assertEqual(state["status"], "occupied")
+        self.assertEqual(state["current_order_id"], 9202)
+
     def test_payment_idempotency_and_closed_session_lock(self):
         m = self.app_module
         tenant = "tenant_payment_test"
