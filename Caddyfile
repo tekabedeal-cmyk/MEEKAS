@@ -1,5 +1,5 @@
 {
-	default_sni 77.216.217.129
+    default_sni 77.216.217.129
 }
 
 https://77.216.217.129 {
@@ -9,8 +9,16 @@ https://77.216.217.129 {
         }
     }
 
-	encode zstd gzip
-	@html path *.html /
-	header @html Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
-	reverse_proxy app:8000
+    encode zstd gzip
+    @html path *.html /
+    header @html Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+
+    route {
+        handle_path /gofoodie/* {
+            reverse_proxy gofoodie-api:3000
+        }
+        handle {
+            reverse_proxy app:8000
+        }
+    }
 }

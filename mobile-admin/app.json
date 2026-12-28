@@ -4,13 +4,13 @@
     "slug": "meekas-admin",
     "version": "0.1.0",
     "orientation": "default",
-    "userInterfaceStyle": "light",
-    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon-launcher.png",
     "android": {
       "package": "com.meekas.erp.admin",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#fffaf0"
+        "foregroundImage": "./assets/icon-foreground.png",
+        "backgroundColor": "#000000"
       }
     },
     "extra": {
