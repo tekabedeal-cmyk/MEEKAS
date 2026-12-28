@@ -162,29 +162,34 @@ class CoreInvariantsTest(unittest.TestCase):
         tenant = "tenant_table_release_test"
         with m.get_db_connection() as conn:
             m.seed_default_restaurant_tables(conn, tenant)
-            m.save_order(tenant, {
-                "id": 9201,
-                "table_number": "C 2",
-                "guest_count": 2,
-                "items": [{"name": "Tea", "price": 60, "qty": 1, "status": "queued"}],
-                "status": m.OrderStatus.queued.value,
-                "metadata": {"payment_state": "paid"},
-                "session_id": "table-release-test",
-            })
+        m.save_order(tenant, {
+            "id": 9201,
+            "table_number": "C 2",
+            "guest_count": 2,
+            "items": [{"name": "Tea", "price": 60, "qty": 1, "status": "queued"}],
+            "status": m.OrderStatus.queued.value,
+            "metadata": {"payment_state": "paid"},
+            "session_id": "table-release-test",
+            "created_at": "2026-12-29T00:00:00+00:00",
+            "updated_at": "2026-12-29T00:00:00+00:00",
+        })
+        with m.get_db_connection() as conn:
             state = m.reconcile_restaurant_table_state(conn, tenant, "C 2")
         self.assertEqual(state["status"], "available")
         self.assertIsNone(state["current_order_id"])
 
+        m.save_order(tenant, {
+            "id": 9202,
+            "table_number": "C 2",
+            "guest_count": 2,
+            "items": [{"name": "Coffee", "price": 100, "qty": 1, "status": "queued"}],
+            "status": m.OrderStatus.queued.value,
+            "metadata": {"payment_state": "unpaid"},
+            "session_id": "table-release-test",
+            "created_at": "2026-12-29T00:01:00+00:00",
+            "updated_at": "2026-12-29T00:01:00+00:00",
+        })
         with m.get_db_connection() as conn:
-            m.save_order(tenant, {
-                "id": 9202,
-                "table_number": "C 2",
-                "guest_count": 2,
-                "items": [{"name": "Coffee", "price": 100, "qty": 1, "status": "queued"}],
-                "status": m.OrderStatus.queued.value,
-                "metadata": {"payment_state": "unpaid"},
-                "session_id": "table-release-test",
-            })
             state = m.reconcile_restaurant_table_state(conn, tenant, "C 2")
         self.assertEqual(state["status"], "occupied")
         self.assertEqual(state["current_order_id"], 9202)
