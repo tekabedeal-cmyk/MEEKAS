@@ -24,3 +24,14 @@ PY
 chmod 600 "$DEST"
 find "$BACKUP_DIR" -type f -name 'gezi-*.db' -mtime +14 -delete
 printf 'Created %s (%s)\n' "$DEST" "$(du -h "$DEST" | awk '{print $1}')"
+
+# Optional off-site replication (no-op unless MEEKAS_RCLONE_REMOTE is set).
+# Example: MEEKAS_RCLONE_REMOTE=r2-crypt:meekas-backups/prod
+if [[ -n "${MEEKAS_RCLONE_REMOTE:-}" ]]; then
+  if command -v rclone >/dev/null 2>&1; then
+    rclone copy "$DEST" "$MEEKAS_RCLONE_REMOTE" --transfers=1 --quiet
+    printf 'Uploaded %s to %s\n' "$(basename "$DEST")" "$MEEKAS_RCLONE_REMOTE"
+  else
+    echo "Warning: MEEKAS_RCLONE_REMOTE is set but rclone is not installed; skipping off-site copy." >&2
+  fi
+fi

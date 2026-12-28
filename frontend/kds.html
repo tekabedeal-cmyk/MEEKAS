@@ -29,11 +29,33 @@
 <body class="bg-slate-50 text-gray-800 font-sans h-screen flex flex-col overflow-hidden">
 
     <header class="bg-white border-b border-gray-200 px-6 py-3 flex justify-between items-center shrink-0 shadow-sm">
-        <div class="flex items-center gap-3">
-            <img src="assets/meeka%20icon.png" alt="MEEKA'S ERP" class="brand-logo w-12 h-12 rounded-xl object-contain border border-teal-900/10">
-            <div>
-                <h1 class="text-lg font-bold text-gray-800">Kitchen Display System (KDS)</h1>
-                <p class="text-xs text-gray-400">MEEKA'S ERP - Main Kitchen</p>
+        <div class="flex min-w-0 items-center gap-3">
+            <img src="assets/meeka%20icon.png" alt="MEEKA'S ERP logo" class="h-10 w-10 shrink-0 object-contain">
+            <h1 class="shrink-0 text-lg font-bold text-gray-800">KDS</h1>
+            <div id="kds-category-switcher" class="relative">
+                <button id="kds-category-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="kds-category-menu" onclick="toggleKdsCategoryMenu()" class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-black text-gray-800 shadow-sm transition hover:border-amber-400 hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-300 focus:ring-offset-2">
+                    <span id="kds-selected-category-icon" class="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white text-amber-700 shadow-sm"><i data-lucide="chef-hat" class="h-4 w-4"></i></span>
+                    <span id="kds-selected-category-label" class="max-w-32 truncate">Kitchen</span>
+                    <i data-lucide="chevron-down" class="h-4 w-4 text-gray-500 transition-transform"></i>
+                </button>
+                <div id="kds-category-menu" hidden class="absolute left-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-gray-200 bg-white p-2 shadow-xl shadow-slate-900/10">
+                    <p class="px-2 pb-2 pt-1 text-[10px] font-black uppercase tracking-[0.14em] text-gray-400">Kitchen window</p>
+                    <button type="button" data-kds-category="kitchen" aria-pressed="true" onclick="switchKdsCategory('kitchen')" class="kds-category-option flex w-full items-center gap-3 rounded-xl bg-amber-50 px-2.5 py-2 text-left text-gray-900">
+                        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white text-amber-700"><i data-lucide="chef-hat" class="h-4 w-4"></i></span><span class="min-w-0 flex-1"><span class="block text-sm font-black">Kitchen</span><span class="block text-[10px] font-semibold text-gray-400">Main food prep</span></span><span data-kds-category-count="kitchen" class="min-w-6 rounded-md bg-white px-1.5 py-1 text-center text-[10px] font-black text-gray-600">0</span><i data-kds-category-check class="h-4 w-4 text-amber-700" data-lucide="check"></i>
+                    </button>
+                    <button type="button" data-kds-category="juice" aria-pressed="false" onclick="switchKdsCategory('juice')" class="kds-category-option flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-gray-600 transition hover:bg-slate-50">
+                        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-orange-50 text-orange-700"><i data-lucide="glass-water" class="h-4 w-4"></i></span><span class="min-w-0 flex-1"><span class="block text-sm font-black">Juice</span><span class="block text-[10px] font-semibold text-gray-400">Juice and smoothies</span></span><span data-kds-category-count="juice" class="min-w-6 rounded-md bg-slate-100 px-1.5 py-1 text-center text-[10px] font-black text-gray-500">0</span><i data-kds-category-check hidden class="h-4 w-4 text-amber-700" data-lucide="check"></i>
+                    </button>
+                    <button type="button" data-kds-category="cake" aria-pressed="false" onclick="switchKdsCategory('cake')" class="kds-category-option flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-gray-600 transition hover:bg-slate-50">
+                        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-pink-50 text-pink-700"><i data-lucide="cake-slice" class="h-4 w-4"></i></span><span class="min-w-0 flex-1"><span class="block text-sm font-black">Cake</span><span class="block text-[10px] font-semibold text-gray-400">Cakes and pastry</span></span><span data-kds-category-count="cake" class="min-w-6 rounded-md bg-slate-100 px-1.5 py-1 text-center text-[10px] font-black text-gray-500">0</span><i data-kds-category-check hidden class="h-4 w-4 text-amber-700" data-lucide="check"></i>
+                    </button>
+                    <button type="button" data-kds-category="barista" aria-pressed="false" onclick="switchKdsCategory('barista')" class="kds-category-option flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-gray-600 transition hover:bg-slate-50">
+                        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sky-50 text-sky-700"><i data-lucide="coffee" class="h-4 w-4"></i></span><span class="min-w-0 flex-1"><span class="block text-sm font-black">Barista</span><span class="block text-[10px] font-semibold text-gray-400">Drinks and espresso</span></span><span data-kds-category-count="barista" class="min-w-6 rounded-md bg-slate-100 px-1.5 py-1 text-center text-[10px] font-black text-gray-500">0</span><i data-kds-category-check hidden class="h-4 w-4 text-amber-700" data-lucide="check"></i>
+                    </button>
+                    <button type="button" data-kds-category="coffee" aria-pressed="false" onclick="switchKdsCategory('coffee')" class="kds-category-option flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-gray-600 transition hover:bg-slate-50">
+                        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700"><i data-lucide="coffee" class="h-4 w-4"></i></span><span class="min-w-0 flex-1"><span class="block text-sm font-black">Traditional coffee</span><span class="block text-[10px] font-semibold text-gray-400">Traditional coffee orders</span></span><span data-kds-category-count="coffee" class="min-w-6 rounded-md bg-slate-100 px-1.5 py-1 text-center text-[10px] font-black text-gray-500">0</span><i data-kds-category-check hidden class="h-4 w-4 text-amber-700" data-lucide="check"></i>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -163,12 +185,22 @@
         const WS_PROTOCOL = API_PROTOCOL === "https:" ? "wss:" : "ws:";
         const authToken = () => GezhiAuth.readSession()?.access_token || "";
         const wsUrl = () => `${WS_PROTOCOL}//${window.location.host}/ws/kds/${TENANT_ID}?access_token=${encodeURIComponent(authToken())}`;
+        const KDS_CATEGORIES = ["kitchen", "juice", "cake", "barista", "coffee"];
+        const KDS_CATEGORY_META = {
+            kitchen: { label: "Kitchen", icon: "chef-hat" },
+            juice: { label: "Juice", icon: "glass-water" },
+            cake: { label: "Cake", icon: "cake-slice" },
+            barista: { label: "Barista", icon: "coffee" },
+            coffee: { label: "Traditional coffee", icon: "coffee" },
+        };
         let socket = null;
         let reconnectTimer = null;
         let reconnectDelay = 2000;
         let ageTimer = null;
         let wakeLock = null;
         let kdsSessionGeneration = 0;
+        let currentDisplayCategory = readSavedKdsCategory();
+        let kitchenOrderRecords = new Map();
 
         let currentActiveView = 'queued';
 
@@ -176,11 +208,19 @@
             const session = await GezhiAuth.requireAuth();
             if (!session) return;
             lucide.createIcons();
+            syncKdsCategoryTrigger();
             ageTimer = window.setInterval(updateTicketAges, 1000);
             requestKdsWakeLock();
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden) { requestKdsWakeLock(); if (!socket || socket.readyState !== WebSocket.OPEN) connectKitchenSocket(); }
             });
+            document.addEventListener("click", event => {
+                if (!event.target.closest("#kds-category-switcher")) closeKdsCategoryMenu();
+            });
+            document.addEventListener("keydown", event => {
+                if (event.key === "Escape") closeKdsCategoryMenu(true);
+            });
+            renderKdsCategoryChoices();
             connectKitchenSocket();
             loadSavedOrders();
             updateColumnCounters();
@@ -238,6 +278,103 @@
             });
         }
 
+        function getDisplayOrderItems(orderData, category = currentDisplayCategory) {
+            return (orderData.items || [])
+                .map((item, index) => ({ item, index: Number.isInteger(item.kds_item_index) ? item.kds_item_index : index }))
+                .filter(({ item }) => (item.display_category || "kitchen") === category);
+        }
+
+        function getCategoryOrderState(orderData, category = currentDisplayCategory) {
+            const statuses = getDisplayOrderItems(orderData, category)
+                .filter(({ item }) => !item.is_cancelled)
+                .map(({ item }) => String(item.status || "queued").toLowerCase());
+            if (!statuses.length) return "queued";
+            if (statuses.every(status => status === "completed")) return "completed";
+            if (statuses.every(status => status === "ready" || status === "completed")) return "ready";
+            if (statuses.includes("preparing")) return "preparing";
+            return "queued";
+        }
+
+        function readSavedKdsCategory() {
+            try {
+                const savedCategory = localStorage.getItem("kdsDisplayCategory");
+                return KDS_CATEGORIES.includes(savedCategory) ? savedCategory : "kitchen";
+            } catch (err) {
+                return "kitchen";
+            }
+        }
+
+        function syncKdsCategoryTrigger() {
+            const meta = KDS_CATEGORY_META[currentDisplayCategory];
+            document.getElementById("kds-selected-category-label").innerText = meta.label;
+            document.getElementById("kds-selected-category-icon").innerHTML = `<i data-lucide="${meta.icon}" class="h-4 w-4"></i>`;
+            lucide.createIcons();
+        }
+
+        function switchKdsCategory(category) {
+            if (!KDS_CATEGORIES.includes(category)) return;
+            currentDisplayCategory = category;
+            try { localStorage.setItem("kdsDisplayCategory", category); } catch (err) { /* Storage may be disabled in kiosk mode. */ }
+            syncKdsCategoryTrigger();
+            renderKdsCategoryChoices();
+            closeKdsCategoryMenu(true);
+            renderKitchenBoard();
+        }
+
+        function toggleKdsCategoryMenu() {
+            const menu = document.getElementById("kds-category-menu");
+            const trigger = document.getElementById("kds-category-trigger");
+            const isOpening = menu.hidden;
+            menu.hidden = !isOpening;
+            trigger.setAttribute("aria-expanded", String(isOpening));
+            if (isOpening) {
+                renderKdsCategoryChoices();
+                lucide.createIcons();
+                document.querySelector(`#kds-category-menu [data-kds-category="${currentDisplayCategory}"]`)?.focus();
+            }
+        }
+
+        function closeKdsCategoryMenu(returnFocus = false) {
+            const menu = document.getElementById("kds-category-menu");
+            const trigger = document.getElementById("kds-category-trigger");
+            if (!menu || menu.hidden) return;
+            menu.hidden = true;
+            trigger.setAttribute("aria-expanded", "false");
+            if (returnFocus) trigger.focus();
+        }
+
+        function renderKdsCategoryChoices() {
+            document.querySelectorAll("#kds-category-menu [data-kds-category]").forEach(button => {
+                const category = button.dataset.kdsCategory;
+                const active = category === currentDisplayCategory;
+                const count = [...kitchenOrderRecords.values()].filter(order =>
+                    getDisplayOrderItems(order, category).some(({ item }) => !item.is_cancelled) &&
+                    getCategoryOrderState(order, category) !== "completed"
+                ).length;
+                button.setAttribute("aria-pressed", String(active));
+                button.className = active
+                    ? "kds-category-option flex w-full items-center gap-3 rounded-xl bg-amber-50 px-2.5 py-2 text-left text-gray-900"
+                    : "kds-category-option flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left text-gray-600 transition hover:bg-slate-50";
+                button.querySelector("[data-kds-category-count]").innerText = count;
+                button.querySelector("[data-kds-category-count]").className = active
+                    ? "min-w-6 rounded-md bg-white px-1.5 py-1 text-center text-[10px] font-black text-gray-600"
+                    : "min-w-6 rounded-md bg-slate-100 px-1.5 py-1 text-center text-[10px] font-black text-gray-500";
+                button.querySelector("[data-kds-category-check]").hidden = !active;
+            });
+        }
+
+        function renderKitchenBoard() {
+            ["queued", "preparing", "ready", "completed"].forEach(state => {
+                document.getElementById(`lane-${state}`).innerHTML = "";
+            });
+            [...kitchenOrderRecords.values()].forEach(order => {
+                if (!getDisplayOrderItems(order).some(({ item }) => !item.is_cancelled)) return;
+                renderOrderCard(order, getCategoryOrderState(order));
+            });
+            updateColumnCounters();
+            renderKdsCategoryChoices();
+        }
+
         function connectKitchenSocket() {
             if (!authToken()) return;
             setConnectionState('connecting');
@@ -258,25 +395,18 @@
                         // Register closure resets only the operational display;
                         // the backend keeps all historical orders and reports.
                         kdsSessionGeneration += 1;
-                        document.querySelectorAll('[data-order-card]').forEach(card => card.remove());
-                        updateColumnCounters();
-                        renderKitchenReport();
-                    } else if (payload && ["ORDER_STATUS_UPDATED", "ORDER_UPDATED"].includes(payload.event)) {
+                        kitchenOrderRecords.clear();
+                        renderKitchenBoard();
+                    } else if (payload && ["ORDER_STATUS_UPDATED", "ORDER_UPDATED", "ORDER_ITEM_STATUS_UPDATED"].includes(payload.event)) {
                         if (payload.data.status === 'cancelled') {
-                            document.getElementById(`order-${payload.data.id}`)?.remove();
-                            updateColumnCounters();
-                            renderKitchenReport();
-                            return;
-                        }
-                        const screenState = mapBackendStatusToKdsState(payload.data.status);
-                        if (!document.getElementById(`order-${payload.data.id}`)) {
+                            kitchenOrderRecords.delete(String(payload.data.id));
+                        } else if (Array.isArray(payload.data.items)) {
+                            kitchenOrderRecords.set(String(payload.data.id), payload.data);
+                        } else {
                             loadSavedOrders(kdsSessionGeneration);
                             return;
                         }
-                        const existingCard = document.getElementById(`order-${payload.data.id}`);
-                        existingCard.dataset.order = JSON.stringify(payload.data);
-                        updateOrderCardContent(existingCard, payload.data);
-                        moveOrder(String(payload.data.id), screenState, false);
+                        renderKitchenBoard();
                     }
                 } catch(e) { console.error("Error parsed payload data:", e); }
             };
@@ -305,54 +435,44 @@
             label.innerText = text;
         }
 
-        function mapKdsStateToBackendStatus(kdsState) {
-            const statusMap = {
-                queued: "queued",
-                preparing: "preparing",
-                ready: "ready",
-                completed: "completed",
-                archive: "archived",
-                cancelled: "cancelled"
-            };
-            return statusMap[kdsState] || "queued";
-        }
-
-        function mapBackendStatusToKdsState(status) {
-            const stateMap = {
-                queued: "queued",
-                preparing: "preparing",
-                ready: "ready",
-                completed: "completed",
-                archived: "archive",
-                cancelled: "cancelled",
-                refunded: "cancelled"
-            };
-            return stateMap[status] || "queued";
-        }
-
         async function loadSavedOrders(expectedGeneration = kdsSessionGeneration) {
             try {
                 const payload = await GezhiAuth.authFetch(`/api/kds/${TENANT_ID}/orders`);
                 if (expectedGeneration !== kdsSessionGeneration) return;
-                const visibleOrders = payload.orders
+                const visibleOrders = (payload.orders || [])
                     .filter(order => !["draft", "archived", "cancelled", "refunded"].includes(order.status));
-                const visibleIds = new Set(visibleOrders.map(order => String(order.id)));
-                document.querySelectorAll('[data-order-card]').forEach(card => {
-                    if (!visibleIds.has(String(card.id).replace('order-', ''))) card.remove();
-                });
-                visibleOrders.forEach(order => renderOrderCard(order, mapBackendStatusToKdsState(order.status)));
-                updateColumnCounters();
-                renderKitchenReport();
+                kitchenOrderRecords = new Map(visibleOrders.map(order => [String(order.id), order]));
+                renderKitchenBoard();
             } catch (err) {
                 console.error("Failed to load saved orders:", err);
             }
         }
 
         async function syncOrderStatus(orderId, nextState) {
-            return GezhiAuth.authFetch(`/api/kds/${TENANT_ID}/orders/${orderId}/status`, {
+            const order = kitchenOrderRecords.get(String(orderId));
+            if (!order) throw new Error("Order is no longer on this display.");
+            const category = currentDisplayCategory;
+            const itemRows = getDisplayOrderItems(order, category).filter(({ item }) => !item.is_cancelled);
+            if (!itemRows.length) return;
+            const statusOrder = { queued: 0, preparing: 1, ready: 2, completed: 3 };
+            for (const { item, index } of itemRows) {
+                const currentStatus = String(item.status || "queued").toLowerCase();
+                if (nextState !== "queued" && (statusOrder[currentStatus] ?? 0) >= (statusOrder[nextState] ?? 0)) continue;
+                if (nextState === "queued" && currentStatus === "queued") continue;
+                await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${orderId}/items/${index}/status`, {
+                    method: "PATCH",
+                    body: JSON.stringify({ status: nextState })
+                });
+            }
+            await loadSavedOrders();
+        }
+
+        async function syncOrderItemStatus(orderId, itemIndex, nextState) {
+            await GezhiAuth.authFetch(`/api/orders/${TENANT_ID}/${orderId}/items/${itemIndex}/status`, {
                 method: "PATCH",
-                body: JSON.stringify({ status: mapKdsStateToBackendStatus(nextState) })
+                body: JSON.stringify({ status: nextState })
             });
+            await loadSavedOrders();
         }
 
         function getNextTicketState(currentState) {
@@ -360,7 +480,6 @@
                 queued: "preparing",
                 preparing: "ready",
                 ready: "completed",
-                completed: "archive"
             };
             return nextMap[currentState] || "";
         }
@@ -393,10 +512,12 @@
             event.stopPropagation();
             const card = document.getElementById(`order-${orderId}`);
             if (!card || card.dataset.state === "cancelled") return;
-            const row = card.querySelector(`[data-item-row][data-item-index="${itemIndex}"]`);
-            if (!row) return;
-            row.dataset.stageMarked = row.dataset.stageMarked === "true" ? "false" : "true";
-            applyStageItemMark(row);
+            const order = kitchenOrderRecords.get(String(orderId));
+            const item = order && getDisplayOrderItems(order).find(({ index }) => index === itemIndex)?.item;
+            const nextState = getNextTicketState(item?.status || "queued");
+            if (!nextState) return;
+            syncOrderItemStatus(orderId, itemIndex, nextState)
+                .catch(err => alert(err.message || "Kitchen item status could not be saved. Please try again."));
         }
 
         function updateColumnCounters() {
@@ -462,38 +583,26 @@
         }
 
         function renderNewOrderCard(orderData) {
-            renderOrderCard(orderData, "queued");
+            kitchenOrderRecords.set(String(orderData.id), orderData);
+            renderKitchenBoard();
         }
 
         function getItemRowBaseClass() {
             return "flex justify-between gap-3 font-semibold rounded-lg px-2 py-2 cursor-pointer transition text-gray-700 hover:bg-amber-50";
         }
 
-        function applyStageItemMark(row) {
-            const isMarked = row.dataset.stageMarked === "true";
-            row.className = isMarked
-                ? `${getItemRowBaseClass()} bg-teal-50 text-geziTeal line-through decoration-2 decoration-geziTeal`
-                : getItemRowBaseClass();
-            const statusEl = row.querySelector('[data-item-local-status]');
-            if (statusEl) {
-                statusEl.innerText = isMarked ? "Marked" : "Tap";
-            }
-        }
-
-        function clearStageItemMarks(card) {
-            card.querySelectorAll('[data-item-row]').forEach(row => {
-                row.dataset.stageMarked = "false";
-                applyStageItemMark(row);
-            });
-        }
-
         function renderOrderItems(orderData) {
-            return (orderData.items || []).map((item, index) => `
-                <li data-item-row data-item-index="${index}" data-stage-marked="false" onclick="handleOrderItemClick(event, '${escapeHtml(orderData.id)}', ${index})" class="${getItemRowBaseClass()}">
-                    <span>${escapeHtml(item.qty)}x ${escapeHtml(item.name)} <small class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-black text-gray-500">${escapeHtml(item.entry_source || 'C')} · ${escapeHtml(firstName(item.responsible_waiter || orderData.waiter_name))}</small>${item.note ? `<strong class="kitchen-note mt-1 block rounded px-2 py-1 text-[11px] font-black">NOTE: ${escapeHtml(item.note)}</strong>` : ''}${item.routing === 'printer+kds' ? '<small class="mt-1 block text-[9px] font-black uppercase tracking-wide text-sky-700">Print + display</small>' : ''}</span>
-                    <span data-item-local-status class="shrink-0 text-[10px] font-black uppercase tracking-wide">Tap</span>
-                </li>
-            `).join('');
+            return getDisplayOrderItems(orderData).map(({ item, index }) => {
+                const status = String(item.status || "queued").toLowerCase();
+                const label = status === "queued" ? "New" : status;
+                const completedClass = status === "completed" ? "line-through decoration-2 opacity-60" : "";
+                return `
+                    <li data-item-row data-item-index="${index}" onclick="handleOrderItemClick(event, '${escapeHtml(orderData.id)}', ${index})" class="${getItemRowBaseClass()} ${completedClass}">
+                        <span>${escapeHtml(item.qty)}x ${escapeHtml(item.name)} <small class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-black text-gray-500">${escapeHtml(item.entry_source || 'C')} · ${escapeHtml(firstName(item.responsible_waiter || orderData.waiter_name))}</small>${item.note ? `<strong class="kitchen-note mt-1 block rounded px-2 py-1 text-[11px] font-black">NOTE: ${escapeHtml(item.note)}</strong>` : ''}${item.routing === 'printer+kds' ? '<small class="mt-1 block text-[9px] font-black uppercase tracking-wide text-sky-700">Print + display</small>' : ''}</span>
+                        <span data-item-local-status class="shrink-0 text-[10px] font-black uppercase tracking-wide">${escapeHtml(label)}</span>
+                    </li>
+                `;
+            }).join('');
         }
 
         function updateOrderCardContent(card, orderData) {
@@ -586,8 +695,6 @@
             const backBtn = card.querySelector('[data-back-action]');
             const ticketHint = card.querySelector('[data-ticket-hint]');
             const tagSpan = card.querySelector('[data-ticket-label]');
-            clearStageItemMarks(card);
-
             // A malformed/stale card must not prevent the remaining tickets
             // from being placed in their correct status lane.
             if (!backBtn || !tagSpan) return;
@@ -674,6 +781,7 @@
                 }
                 return {
                     ...order,
+                    items: getDisplayOrderItems(order).map(({ item }) => item),
                     id: order.id || card.id.replace('order-', ''),
                     state: card.dataset.state,
                     created_at: card.dataset.createdAt || order.created_at
