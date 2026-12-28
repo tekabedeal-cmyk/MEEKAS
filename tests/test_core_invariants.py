@@ -223,6 +223,28 @@ class CoreInvariantsTest(unittest.TestCase):
         self.assertEqual(table["status"], "available")
         self.assertIsNone(table["current_order_id"])
 
+    def test_zero_value_completed_ticket_does_not_hold_table(self):
+        m = self.app_module
+        tenant = "tenant_zero_value_release_test"
+        with m.get_db_connection() as conn:
+            m.seed_default_restaurant_tables(conn, tenant)
+        m.save_order(tenant, {
+            "id": 9401,
+            "table_number": "V-10",
+            "guest_count": 1,
+            "items": [],
+            "status": m.OrderStatus.completed.value,
+            "metadata": {},
+            "session_id": "closed-zero-value-session",
+            "created_at": "2026-12-19T14:32:28+00:00",
+            "updated_at": "2026-12-19T14:32:28+00:00",
+        })
+        with m.get_db_connection() as conn:
+            m.set_restaurant_table_state(conn, tenant, "V-10", "occupied", 1, 9401)
+            state = m.reconcile_restaurant_table_state(conn, tenant, "V-10")
+        self.assertEqual(state["status"], "available")
+        self.assertIsNone(state["current_order_id"])
+
     def test_payment_idempotency_and_closed_session_lock(self):
         m = self.app_module
         tenant = "tenant_payment_test"

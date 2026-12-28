@@ -3365,7 +3365,8 @@ def add_order_payment(tenant_id: str, order_id: int, payment: OrderPaymentCreate
                 ).fetchall()
                 remaining = next(
                     (candidate for candidate in candidates
-                     if json.loads(candidate["metadata_json"] or "{}").get("payment_state") != "paid"),
+                     if (candidate_order := get_stored_order(tenant_id, int(candidate["id"])))
+                     and not order_is_settled(tenant_id, candidate_order, connection)),
                     None,
                 )
                 if remaining:
@@ -3494,7 +3495,8 @@ def verify_order_payment(tenant_id: str, payment_id: int, verifier: dict, note: 
                     ).fetchall()
                     remaining = next(
                         (candidate for candidate in candidates
-                         if json.loads(candidate["metadata_json"] or "{}").get("payment_state") != "paid"),
+                         if (candidate_order := get_stored_order(tenant_id, int(candidate["id"])))
+                         and not order_is_settled(tenant_id, candidate_order, connection)),
                         None,
                     )
                     if remaining:
@@ -3731,17 +3733,19 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
         if order_ids:
             placeholders = ",".join("?" for _ in order_ids)
             linked_orders = connection.execute(
-                f"SELECT id, status, session_id, metadata_json, waiter_name FROM orders WHERE tenant_id = ? AND id IN ({placeholders})",
+                f"SELECT orders.*, COALESCE(restaurant_tables.name, orders.table_number) AS table_name, "
+                f"COALESCE((SELECT SUM(p.amount) FROM order_payments p WHERE p.tenant_id = orders.tenant_id "
+                f"AND p.order_id = orders.id AND p.status IN ('authorized', 'captured') "
+                f"AND p.verification_status = 'verified'), 0) AS verified_paid "
+                f"FROM orders LEFT JOIN restaurant_tables ON restaurant_tables.tenant_id = orders.tenant_id "
+                f"AND restaurant_tables.id = orders.table_number WHERE orders.tenant_id = ? AND orders.id IN ({placeholders})",
                 [tenant_id, *order_ids],
             ).fetchall()
             order_statuses = {int(item["id"]): item["status"] for item in linked_orders}
             order_sessions = {int(item["id"]): str(item["session_id"] or "") for item in linked_orders}
             for item in linked_orders:
-                try:
-                    if json.loads(item["metadata_json"] or "{}").get("payment_state") == "paid":
-                        paid_order_ids.add(int(item["id"]))
-                except (TypeError, ValueError):
-                    pass
+                if order_is_settled(tenant_id, row_to_order(item), connection, float(item["verified_paid"] or 0)):
+                    paid_order_ids.add(int(item["id"]))
         now = datetime.now(timezone.utc).isoformat()
         # Repair the opposite form of drift as well: an active order may exist
         # while a table pointer was lost by an older client or interrupted
@@ -3752,7 +3756,13 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value,
         }
         active_rows = connection.execute(
-            "SELECT id, table_number, status, session_id, guest_count, updated_at, created_at, metadata_json, waiter_name FROM orders WHERE tenant_id = ? AND status IN (?, ?, ?, ?, ?, ?)",
+            "SELECT orders.*, COALESCE(restaurant_tables.name, orders.table_number) AS table_name, "
+            "COALESCE((SELECT SUM(p.amount) FROM order_payments p WHERE p.tenant_id = orders.tenant_id "
+            "AND p.order_id = orders.id AND p.status IN ('authorized', 'captured') "
+            "AND p.verification_status = 'verified'), 0) AS verified_paid "
+            "FROM orders LEFT JOIN restaurant_tables ON restaurant_tables.tenant_id = orders.tenant_id "
+            "AND restaurant_tables.id = orders.table_number "
+            "WHERE orders.tenant_id = ? AND orders.status IN (?, ?, ?, ?, ?, ?)",
             [tenant_id, *sorted(active_statuses)],
         ).fetchall()
         active_by_table = {}
@@ -3765,11 +3775,8 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             # A paid ticket may still be queued/preparing on the kitchen
             # display. It must not re-occupy the table after payment has
             # already released it.
-            try:
-                if json.loads(item["metadata_json"] or "{}").get("payment_state") == "paid":
-                    continue
-            except (TypeError, ValueError):
-                pass
+            if order_is_settled(tenant_id, row_to_order(item), connection, float(item["verified_paid"] or 0)):
+                continue
             previous = active_by_table.get(table_key)
             if previous is None or (str(item["updated_at"] or item["created_at"] or ""), int(item["id"])) > (str(previous["updated_at"] or previous["created_at"] or ""), int(previous["id"])):
                 active_by_table[table_key] = item
@@ -4182,12 +4189,15 @@ def reconcile_restaurant_table_state(connection: sqlite3.Connection, tenant_id: 
     }
     placeholders = ",".join("?" for _ in active_statuses)
     rows = connection.execute(
-        f"SELECT id, guest_count, metadata_json FROM orders WHERE tenant_id = ? "
-        f"AND table_number = ? AND status IN ({placeholders}) ORDER BY updated_at DESC, id DESC",
+        f"SELECT orders.*, COALESCE(restaurant_tables.name, orders.table_number) AS table_name "
+        f"FROM orders LEFT JOIN restaurant_tables "
+        f"ON restaurant_tables.tenant_id = orders.tenant_id AND restaurant_tables.id = orders.table_number "
+        f"WHERE orders.tenant_id = ? AND orders.table_number = ? "
+        f"AND orders.status IN ({placeholders}) ORDER BY orders.updated_at DESC, orders.id DESC",
         [tenant_id, table_id, *sorted(active_statuses)],
     ).fetchall()
     remaining = next(
-        (row for row in rows if json.loads(row["metadata_json"] or "{}").get("payment_state") != "paid"),
+        (row for row in rows if not order_is_settled(tenant_id, row_to_order(row), connection)),
         None,
     )
     status = "occupied" if remaining else "available"
@@ -4230,6 +4240,37 @@ def get_stored_order(tenant_id: str, order_id: int) -> dict | None:
             (tenant_id, order_id),
         ).fetchone()
     return row_to_order(row) if row else None
+
+
+def order_is_settled(tenant_id: str, order_record: dict, connection=None, verified_total: float | None = None) -> bool:
+    """Whether an operational ticket has no remaining customer balance.
+
+    Trust the paid marker written by the payment flow, but also reconcile
+    older records from verified ledger entries. A zero-value ticket has no
+    balance to collect and must not keep a table occupied forever.
+    """
+    metadata = order_record.get("metadata") or {}
+    if str(metadata.get("payment_state") or "").lower() == "paid":
+        return True
+    total = calculate_order_total(order_record)
+    if total <= 0.01:
+        return True
+    if verified_total is not None:
+        return float(verified_total) + 0.01 >= total
+
+    def verified_total(db):
+        row = db.execute(
+            "SELECT COALESCE(SUM(amount), 0) AS paid FROM order_payments "
+            "WHERE tenant_id = ? AND order_id = ? "
+            "AND status IN ('authorized', 'captured') AND verification_status = 'verified'",
+            (tenant_id, int(order_record["id"])),
+        ).fetchone()
+        return float(row["paid"] or 0)
+
+    if connection is not None:
+        return verified_total(connection) + 0.01 >= total
+    with get_db_connection() as db:
+        return verified_total(db) + 0.01 >= total
 
 
 def get_order_by_client_uid(tenant_id: str, client_order_uid: str) -> dict | None:
@@ -8734,7 +8775,7 @@ async def create_order(tenant_id: str, order: OrderCreate, authorization: str = 
                 and int(addition_parent["id"]) in linked_ids
                 and str(addition_parent.get("table_number") or "") == canonical_table_id
                 and addition_parent.get("status") in active_table_statuses
-                and (addition_parent.get("metadata") or {}).get("payment_state") != "paid"
+                and not order_is_settled(tenant_id, addition_parent)
             )
             if occupying and occupying.get("status") in active_table_statuses and not valid_addition:
                 raise HTTPException(status_code=409, detail="This table already has an active order. Reopen it before adding items.")
@@ -9166,7 +9207,7 @@ async def release_table(tenant_id: str, table_id: str, authorization: str = Head
     active_orders = [
         order for order in list_stored_orders(tenant_id)
         if str(order.get("table_number")) == table_id and order.get("status") in active_statuses
-        and str((order.get("metadata") or {}).get("payment_state") or "").lower() != "paid"
+        and not order_is_settled(tenant_id, order)
     ]
     if active_orders:
         raise HTTPException(status_code=409, detail="Table cannot be released while it has active orders")
