@@ -794,6 +794,24 @@
         </div>
     </div>
 
+    <div id="unresolved-close-warning-modal" class="hidden fixed inset-0 z-[60] bg-[#17130c]/70 p-4 items-center justify-center backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="unresolved-close-title">
+        <div class="w-full max-w-xl overflow-hidden rounded-2xl border border-[#d8b34b] bg-[#fffaf0] shadow-[0_24px_80px_rgba(0,0,0,.38)]">
+            <div class="border-b border-[#ead9a8] bg-gradient-to-r from-[#3a2813] to-[#6c4a16] px-6 py-5 text-[#fff8e6]">
+                <div class="flex items-center gap-3"><span class="flex h-11 w-11 items-center justify-center rounded-xl border border-[#f1d57b]/50 bg-[#f1d57b]/15 text-[#f1d57b]"><i data-lucide="clipboard-alert" class="h-6 w-6"></i></span><div><h2 id="unresolved-close-title" class="text-lg font-black">Register closeout needs review</h2><p class="mt-1 text-sm font-semibold text-[#f8eac1]/80">MEEKAS · Point of Sale</p></div></div>
+            </div>
+            <div class="space-y-4 px-6 py-6">
+                <p class="text-lg font-extrabold leading-7 text-[#302416]">There is/are unresolved orders, please resolve them and come back</p>
+                <p lang="am" class="text-base font-bold leading-7 text-[#684912]">ያልጨረሱት ትዕዛዝ/ትዕዛዞች አሉ፣ አስተካክለው ይመለሱ፡፡</p>
+                <div id="unresolved-close-warning-list" class="max-h-36 overflow-y-auto rounded-xl border border-[#ead9a8] bg-white/80 p-3 text-sm font-semibold text-[#5b4a32]"></div>
+                <p class="text-xs font-medium leading-5 text-[#766b58]">Proceeding closes the register and records unresolved tickets and the cash difference in its locked report. Orders and payments will not be changed.</p>
+            </div>
+            <div class="grid grid-cols-2 gap-3 border-t border-[#ead9a8] bg-[#fbf2dc] p-4">
+                <button type="button" onclick="goBackFromUnresolvedCloseout()" class="rounded-xl border border-[#aa7a18] bg-white px-3 py-3 text-[#51380d] shadow-sm transition hover:bg-[#fff7df] focus:outline-none focus:ring-2 focus:ring-[#d8b34b]"><span class="block text-sm font-black">Go Back</span><span lang="am" class="mt-0.5 block text-sm font-bold">ይመለሱ</span></button>
+                <button type="button" onclick="proceedWithUnresolvedCloseout()" class="rounded-xl bg-[#a66b13] px-3 py-3 text-white shadow-md transition hover:bg-[#87550d] focus:outline-none focus:ring-2 focus:ring-[#d8b34b]"><span class="block text-sm font-black">Proceed</span><span lang="am" class="mt-0.5 block text-sm font-bold">ይቀጥሉ</span></button>
+            </div>
+        </div>
+    </div>
+
     <div id="product-editor-modal" class="hidden fixed inset-0 z-50 bg-slate-950/50 p-4 items-center justify-center">
         <div class="bg-white rounded-lg shadow-2xl border border-gray-200 w-full max-w-2xl max-h-[92vh] overflow-hidden flex flex-col">
             <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -959,6 +977,8 @@
         let posStatusReconnectTimer = null;
         let serviceEmployees = [];
         let closingCheck = { can_close: true, orders: [] };
+        let pendingCloseoutCart = null;
+        let registerCloseChecking = false;
         let registerClosing = false;
         let floorEditing = false;
         let floorEditSelection = null;
@@ -2813,6 +2833,7 @@
                                 <span>Entered by: ${escapeHtml(creatorTotals.length ? creatorTotals.map(item => `${item.employee_id || item.user_id || 'Unattributed'} (${item.orders || 0})`).join(', ') : '—')}</span>
                                 <span>Paid by: ${escapeHtml(processorTotals.length ? processorTotals.map(item => `${item.employee_id || item.user_id || 'Unattributed'} (${formatMoney(item.amount || 0)})`).join(', ') : '—')}</span>
                             </div>
+                            ${report?.closeout_review?.proceeded_with_unresolved ? `<div class="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900"><span class="font-black">Closed with unresolved work:</span> ${Number(report.closeout_review.unresolved_order_count || 0)} ticket(s) · ${formatMoney(report.closeout_review.unpaid_total || 0)} unpaid${report.closeout_review.unsent_cart ? ` · unsent cart at ${escapeHtml(report.closeout_review.unsent_cart.table_number || 'Walk-in')} (${formatMoney(report.closeout_review.unsent_cart_estimated_total || 0)})` : ''} · ${escapeHtml((report.closeout_review.unresolved_orders || []).map(item => item.table_name || item.table_number || `#${item.id}`).join(', '))}</div>` : ''}
                         </div>
                         <span class="text-xs font-black px-2 py-1 rounded-md ${session.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}">${escapeHtml(session.status || 'active')}</span>
                         <p class="lg:text-right text-sm font-black text-gray-900">${formatMoney(revenue)}<br><span class="text-xs text-gray-400">${ticketCount} service orders • expected cash ${formatMoney(expectedCash)}${session.status === 'closed' ? ` • diff ${formatMoney(discrepancy)}` : ''}</span></p>
@@ -2927,17 +2948,65 @@
                 openRegisterModal();
                 return;
             }
-            if (cart.length || activeOrderId) {
-                showPosToast('Finish, send, pay, or cancel the current cart order before closing the register.', 'warning', 6000);
-                return;
+            if (registerCloseChecking || registerClosing) return;
+            registerCloseChecking = true;
+            try {
+                await loadAllOrders();
+                await loadCashMovements();
+                await loadClosingCheck();
+                pendingCloseoutCart = cart.length ? {
+                    table_number: document.getElementById('table-selector')?.value || '',
+                    order_id: activeOrderId ? String(activeOrderId) : '',
+                    kitchen_status: activeKitchenStatus || kitchenSendState || '',
+                    items: cart.filter(item => Number(item.qty || 0) > 0).map(item => ({
+                        name: String(item.name || 'Unnamed item').slice(0, 160),
+                        qty: Number(item.qty || 0),
+                        price: Math.max(0, Number(item.price || 0)),
+                        discount: Math.min(100, Math.max(0, Number(item.discount || 0)))
+                    }))
+                } : null;
+                document.getElementById('close-cash-count-input').value = Number(registerSession.expectedCash || 0).toFixed(2);
+                renderCloseRegisterModal();
+                document.getElementById('close-register-modal').classList.remove('hidden');
+                document.getElementById('close-register-modal').classList.add('flex');
+                if ((closingCheck.orders || []).length || pendingCloseoutCart?.items?.length) openUnresolvedCloseWarning();
+            } catch (err) {
+                showPosToast('Register closeout details could not be loaded. Please try again.', 'error', 5000);
+            } finally {
+                registerCloseChecking = false;
             }
-            await loadAllOrders();
-            await loadCashMovements();
-            await loadClosingCheck();
-            document.getElementById('close-cash-count-input').value = Number(registerSession.expectedCash || 0).toFixed(2);
-            renderCloseRegisterModal();
-            document.getElementById('close-register-modal').classList.remove('hidden');
-            document.getElementById('close-register-modal').classList.add('flex');
+        }
+
+        function openUnresolvedCloseWarning() {
+            const modal = document.getElementById('unresolved-close-warning-modal');
+            const orders = closingCheck.orders || [];
+            const orderRows = orders.map(order => {
+                const table = escapeHtml(order.table_name || order.table_number || 'Walk-in');
+                const reasons = [order.unpaid ? `${formatMoney(order.balance_due)} unpaid` : '', order.unfinished ? `Kitchen: ${escapeHtml(order.status || 'unfinished')}` : ''].filter(Boolean).join(' · ');
+                return `<div class="flex items-start justify-between gap-3 border-b border-[#f0e7d2] py-2 last:border-0"><span class="font-black text-[#3d2b13]">${table} · #${escapeHtml(order.id)}</span><span class="text-right">${reasons}</span></div>`;
+            });
+            const cartRow = pendingCloseoutCart?.items?.length ? `<div class="border-t border-[#e6d5ad] pt-3"><p class="font-black text-[#3d2b13]">Current unsent cart · ${escapeHtml(pendingCloseoutCart.table_number || 'Walk-in')}${pendingCloseoutCart.order_id ? ` · #${escapeHtml(pendingCloseoutCart.order_id)}` : ''}</p><p class="mt-1">${pendingCloseoutCart.items.map(item => `${escapeHtml(item.name)} × ${Number(item.qty)}`).join(' · ')}</p><p class="mt-1 font-bold">This cart will be recorded as unresolved work if you proceed.</p></div>` : '';
+            document.getElementById('unresolved-close-warning-list').innerHTML = [...orderRows, cartRow].filter(Boolean).join('') || '<p>No unresolved orders were returned.</p>';
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeUnresolvedCloseWarning() {
+            const modal = document.getElementById('unresolved-close-warning-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function goBackFromUnresolvedCloseout() {
+            closeUnresolvedCloseWarning();
+            closeCloseRegisterModal(true);
+            showPosSection('tables');
+        }
+
+        function proceedWithUnresolvedCloseout() {
+            closeUnresolvedCloseWarning();
+            submitCloseRegister(true);
         }
 
         function closeCloseRegisterModal(force = false) {
@@ -2962,13 +3031,13 @@
             const blockers = closingCheck.orders || [];
             warning.classList.toggle('hidden', !blockers.length);
             warningList.innerHTML = blockers.map(order => `<li>Table ${escapeHtml(order.table_name || order.table_number)} · Order #${escapeHtml(order.id)} · ${formatMoney(order.balance_due)} due</li>`).join('');
-            closeButton.disabled = registerClosing || blockers.length > 0;
+            closeButton.disabled = registerClosing;
             closeButton.setAttribute('aria-busy', String(registerClosing));
             closeButton.innerHTML = registerClosing
                 ? '<i data-lucide="loader-circle" class="mr-2 h-5 w-5 animate-spin"></i><span>Closing…</span>'
                 : 'Close Register';
-            closeButton.classList.toggle('opacity-50', registerClosing || blockers.length > 0);
-            closeButton.classList.toggle('cursor-not-allowed', registerClosing || blockers.length > 0);
+            closeButton.classList.toggle('opacity-50', registerClosing);
+            closeButton.classList.toggle('cursor-not-allowed', registerClosing);
             document.querySelectorAll('#close-register-modal button').forEach(button => {
                 if (button.id !== 'submit-close-register-btn') button.disabled = registerClosing;
             });
@@ -3047,7 +3116,7 @@
             downloadSessionReport(registerSession.id);
         }
 
-        async function submitCloseRegister() {
+        async function submitCloseRegister(proceedWithUnresolved = false) {
             if (registerClosing) return;
             if (!requireNetworkForAction()) return;
             if (!registerSession?.isOpen) return;
@@ -3059,19 +3128,31 @@
                 const response = await fetch(`${API_BASE}/api/pos/${TENANT_ID}/sessions/${encodeURIComponent(registerSession.id)}/close`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ counted_cash: countedCash, note })
+                    body: JSON.stringify({ counted_cash: countedCash, note, proceed_with_unresolved: proceedWithUnresolved, unsent_cart: proceedWithUnresolved ? pendingCloseoutCart : null })
                 });
                 if (!response.ok) {
                     const body = await response.json().catch(() => ({}));
                     const detail = body.detail;
                     if (detail?.orders) closingCheck = { can_close: false, orders: detail.orders };
                     renderCloseRegisterModal();
+                    if (detail?.orders?.length) openUnresolvedCloseWarning();
                     throw new Error(detail?.message || detail || "Close register failed");
                 }
                 const payload = await response.json();
                 registerSession = normalizeServerSession(payload.session);
                 registerSession.isOpen = false;
                 localStorage.removeItem(getRegisterStorageKey());
+                if (pendingCloseoutCart?.items?.length) {
+                    cart = [];
+                    selectedIndex = null;
+                    activeOrderId = null;
+                    activeOrderSentAt = '';
+                    activePaymentReference = '';
+                    activeKitchenStatus = '';
+                    activeOriginalItems = [];
+                    pendingCloseoutCart = null;
+                    renderCart();
+                }
                 closeCloseRegisterModal(true);
                 await loadPosSessions();
                 await loadPosReport();
@@ -3221,6 +3302,25 @@
                 ['Cash', formatMoney(options.expectedCash ?? totals.byPayment.Cash ?? 0), formatMoney(options.countedCash ?? 0)],
                 ['Difference', '', formatMoney(options.discrepancy ?? ((options.countedCash ?? 0) - (options.expectedCash ?? 0)))]
             ], y + 12, page);
+            const review = options.closeoutReview;
+            if (review?.proceeded_with_unresolved) {
+                y = writePdfBand(doc, 'Closeout exceptions', y + 12, page);
+                y = writePdfSummaryRows(doc, 'Unresolved work at register close', [
+                    ['Tickets', String(review.unresolved_order_count || 0), ''],
+                    ['Unpaid balance', '', formatMoney(review.unpaid_total || 0)],
+                    ['Cash difference', '', formatMoney(review.cash_difference || 0)],
+                    ...(review.unsent_cart ? [[
+                        `Unsent cart · ${review.unsent_cart.table_number || 'Walk-in'}`,
+                        (review.unsent_cart.items || []).map(item => `${item.name} × ${item.qty}`).join(', '),
+                        formatMoney(review.unsent_cart_estimated_total || 0)
+                    ]] : []),
+                    ...(review.unresolved_orders || []).map(order => [
+                        `${order.table_name || order.table_number || 'Walk-in'} · #${order.id}`,
+                        [order.unpaid ? `${formatMoney(order.balance_due)} unpaid` : '', order.unfinished ? `Kitchen ${order.status}` : ''].filter(Boolean).join(', '),
+                        ''
+                    ])
+                ], y, page);
+            }
         }
 
         function writePdfBand(doc, title, y, page) {
@@ -3365,7 +3465,8 @@
                     expectedCash: Number(cashControl.expected_cash ?? session.expected_cash ?? 0),
                     countedCash: Number(cashControl.counted_cash ?? session.counted_cash ?? 0),
                     discrepancy: Number(cashControl.discrepancy ?? session.discrepancy ?? 0),
-                    paymentTotals: report?.payment_totals || undefined
+                    paymentTotals: report?.payment_totals || undefined,
+                    closeoutReview: report?.closeout_review || undefined
                 }
             );
             doc.save(`pos-session-${sessionId}.pdf`);

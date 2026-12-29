@@ -143,9 +143,25 @@ class PosSessionOpen(BaseModel):
     business_date: str = ""
 
 
+class PosCloseoutCartItem(BaseModel):
+    name: str = Field(max_length=160)
+    qty: float = Field(gt=0)
+    price: float = Field(ge=0)
+    discount: float = Field(default=0, ge=0, le=100)
+
+
+class PosCloseoutCartSnapshot(BaseModel):
+    table_number: str = ""
+    order_id: str = ""
+    kitchen_status: str = ""
+    items: List[PosCloseoutCartItem] = Field(default_factory=list, max_length=100)
+
+
 class PosSessionClose(BaseModel):
     counted_cash: float = Field(ge=0)
     note: str = ""
+    proceed_with_unresolved: bool = False
+    unsent_cart: PosCloseoutCartSnapshot | None = None
 
 
 class PosCashMovementCreate(BaseModel):

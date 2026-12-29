@@ -3676,9 +3676,10 @@ def get_order_payment_summary(tenant_id: str, order_id: int) -> dict:
 
 
 def get_session_unsettled_table_orders(tenant_id: str, session_id: str) -> list[dict]:
-    """Do not close a live register while any sale remains unpaid."""
+    """Return unpaid tickets and tickets whose kitchen work is not finished."""
     blocked = []
     excluded_statuses = {OrderStatus.cancelled.value, OrderStatus.refunded.value, OrderStatus.archived.value}
+    unfinished_statuses = {OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value, OrderStatus.preparing.value, OrderStatus.ready.value}
     orders = list_stored_orders(tenant_id, session_id)
     payments_by_order = list_order_payments_for_orders(tenant_id, [order["id"] for order in orders])
     for order in orders:
@@ -3686,11 +3687,14 @@ def get_session_unsettled_table_orders(tenant_id: str, session_id: str) -> list[
             continue
         total = calculate_order_total(order)
         paid = round(sum(payment["amount"] for payment in payments_by_order.get(int(order["id"]), []) if payment["status"] in {"authorized", "captured"}), 2)
-        if paid + 0.009 < total:
+        unpaid = paid + 0.009 < total
+        unfinished = order.get("status") in unfinished_statuses
+        if unpaid or unfinished:
             blocked.append({
                 "id": order["id"], "table_number": str(order.get("table_number", "")), "table_name": order.get("table_name") or order.get("table_number", ""), "order_ref": order.get("order_ref", ""),
                 "status": order.get("status", "draft"), "total": total, "paid_total": paid,
-                "balance_due": round(total - paid, 2), "waiter_name": order.get("waiter_name", ""),
+                "balance_due": round(max(0.0, total - paid), 2), "waiter_name": order.get("waiter_name", ""),
+                "unpaid": unpaid, "unfinished": unfinished,
             })
     return blocked
 
@@ -4491,10 +4495,11 @@ def close_pos_session(tenant_id: str, session_id: str, payload: PosSessionClose,
     if existing["status"] != PosSessionStatus.active.value:
         raise HTTPException(status_code=409, detail="Only active POS sessions can be closed")
     unsettled_orders = get_session_unsettled_table_orders(tenant_id, session_id)
-    if unsettled_orders:
+    unsent_cart = payload.unsent_cart.model_dump() if payload.unsent_cart else None
+    if (unsettled_orders or unsent_cart) and not payload.proceed_with_unresolved:
         raise HTTPException(
             status_code=409,
-            detail={"message": "Resolve unpaid orders before closing the register", "orders": unsettled_orders},
+            detail={"message": "Review unfinished or unpaid work before closing the register", "orders": unsettled_orders, "unsent_cart": unsent_cart},
         )
     now = datetime.now(timezone.utc).isoformat()
     expected_cash = calculate_session_expected_cash(tenant_id, existing)
@@ -4518,9 +4523,18 @@ def close_pos_session(tenant_id: str, session_id: str, payload: PosSessionClose,
                 session_id,
             ),
         )
-        log_audit(connection, tenant_id, actor_id or existing["cashier_name"], "Close POS Session", "pos_sessions", session_id, existing, {"expected_cash": expected_cash, "counted_cash": payload.counted_cash, "discrepancy": discrepancy})
+        log_audit(connection, tenant_id, actor_id or existing["cashier_name"], "Close POS Session", "pos_sessions", session_id, existing, {"expected_cash": expected_cash, "counted_cash": payload.counted_cash, "discrepancy": discrepancy, "proceeded_with_unresolved": bool((unsettled_orders or unsent_cart) and payload.proceed_with_unresolved), "unresolved_order_ids": [item["id"] for item in unsettled_orders] if payload.proceed_with_unresolved else [], "unsent_cart_table": unsent_cart.get("table_number", "") if unsent_cart and payload.proceed_with_unresolved else ""})
     closed_session = get_pos_session(tenant_id, session_id)
-    lock_pos_session_report(tenant_id, session_id)
+    closeout_review = {
+        "proceeded_with_unresolved": bool((unsettled_orders or unsent_cart) and payload.proceed_with_unresolved),
+        "unresolved_order_count": len(unsettled_orders),
+        "unresolved_orders": unsettled_orders if payload.proceed_with_unresolved else [],
+        "unpaid_total": round(sum(item["balance_due"] for item in unsettled_orders), 2) if payload.proceed_with_unresolved else 0,
+        "unsent_cart": unsent_cart if payload.proceed_with_unresolved else None,
+        "unsent_cart_estimated_total": round(sum(item["price"] * item["qty"] * (1 - item["discount"] / 100) for item in unsent_cart["items"]), 2) if unsent_cart and payload.proceed_with_unresolved else 0,
+        "cash_difference": discrepancy,
+    }
+    lock_pos_session_report(tenant_id, session_id, closeout_review=closeout_review)
     return closed_session
 
 
@@ -4533,7 +4547,7 @@ def get_locked_pos_session_report(tenant_id: str, session_id: str) -> dict | Non
     return json.loads(row["report_json"]) if row else None
 
 
-def lock_pos_session_report(tenant_id: str, session_id: str) -> None:
+def lock_pos_session_report(tenant_id: str, session_id: str, closeout_review: dict | None = None) -> None:
     """Persist the final closeout report once; the application has no update path."""
     session = get_pos_session(tenant_id, session_id)
     if session is None or session["status"] != PosSessionStatus.closed.value:
@@ -4541,6 +4555,8 @@ def lock_pos_session_report(tenant_id: str, session_id: str) -> None:
     if get_locked_pos_session_report(tenant_id, session_id) is not None:
         return
     report = build_pos_session_report(tenant_id, session_id, allow_snapshot=False)
+    if closeout_review is not None:
+        report["closeout_review"] = closeout_review
     serialized = json.dumps(report, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
     with get_db_connection() as connection:

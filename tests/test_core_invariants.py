@@ -158,6 +158,73 @@ class CoreInvariantsTest(unittest.TestCase):
         parsed = json.loads(row["report_json"])
         self.assertEqual(parsed["cash_control"]["opening_cash"], 500)
 
+    def test_register_close_override_locks_unresolved_work_and_cash_difference(self):
+        m = self.app_module
+        tenant = "tenant_closeout_review_test"
+        session = m.open_pos_session(
+            tenant,
+            m.PosSessionOpen(cashier_name="Test Cashier", opening_balance=100, business_date="2026-12-29"),
+        )
+        m.save_order(tenant, {
+            "id": 9401,
+            "table_number": "C 2",
+            "items": [{"name": "Coffee", "price": 100, "qty": 1}],
+            "status": m.OrderStatus.preparing.value,
+            "session_id": session["id"],
+            "created_at": "2026-12-29T10:00:00+00:00",
+            "updated_at": "2026-12-29T10:00:00+00:00",
+        })
+        issues = m.get_session_unsettled_table_orders(tenant, session["id"])
+        self.assertEqual(len(issues), 1)
+        self.assertTrue(issues[0]["unpaid"])
+        self.assertTrue(issues[0]["unfinished"])
+        with self.assertRaises(HTTPException) as ctx:
+            m.close_pos_session(tenant, session["id"], m.PosSessionClose(counted_cash=85))
+        self.assertEqual(ctx.exception.status_code, 409)
+
+        closed = m.close_pos_session(
+            tenant,
+            session["id"],
+            m.PosSessionClose(counted_cash=85, proceed_with_unresolved=True),
+        )
+        self.assertEqual(closed["status"], "closed")
+        report = m.get_locked_pos_session_report(tenant, session["id"])
+        self.assertTrue(report["closeout_review"]["proceeded_with_unresolved"])
+        self.assertEqual(report["closeout_review"]["unresolved_orders"][0]["id"], 9401)
+        self.assertEqual(report["closeout_review"]["unpaid_total"], 100)
+        self.assertEqual(report["closeout_review"]["cash_difference"], -15)
+
+    def test_register_close_override_records_unsent_cart_snapshot(self):
+        m = self.app_module
+        tenant = "tenant_closeout_unsent_cart_test"
+        session = m.open_pos_session(
+            tenant,
+            m.PosSessionOpen(cashier_name="Test Cashier", opening_balance=0, business_date="2026-12-29"),
+        )
+        unsent_cart = {
+            "table_number": "C 2",
+            "order_id": "draft-9402",
+            "kitchen_status": "draft",
+            "items": [{"name": "Coffee", "qty": 2, "price": 120, "discount": 10}],
+        }
+        with self.assertRaises(HTTPException) as ctx:
+            m.close_pos_session(
+                tenant,
+                session["id"],
+                m.PosSessionClose(counted_cash=0, unsent_cart=unsent_cart),
+            )
+        self.assertEqual(ctx.exception.status_code, 409)
+        m.close_pos_session(
+            tenant,
+            session["id"],
+            m.PosSessionClose(counted_cash=0, proceed_with_unresolved=True, unsent_cart=unsent_cart),
+        )
+        report = m.get_locked_pos_session_report(tenant, session["id"])
+        self.assertTrue(report["closeout_review"]["proceeded_with_unresolved"])
+        self.assertEqual(report["closeout_review"]["unsent_cart"]["table_number"], "C 2")
+        self.assertEqual(report["closeout_review"]["unsent_cart_estimated_total"], 216)
+        self.assertEqual(m.list_stored_orders(tenant, session["id"]), [])
+
     def test_table_reconciliation_ignores_paid_kitchen_ticket_but_keeps_unpaid(self):
         m = self.app_module
         tenant = "tenant_table_release_test"
@@ -316,6 +383,12 @@ class CoreInvariantsTest(unittest.TestCase):
         summary = m.get_order_payment_summary(tenant, 9001)
         self.assertEqual(summary["paid_total"], 300.0)
         self.assertEqual(len(summary["payments"]), 1)
+
+        # This test isolates payment idempotency and closed-session locking;
+        # kitchen work must be completed before a normal register close.
+        order = m.get_stored_order(tenant, 9001)
+        order["status"] = m.OrderStatus.completed.value
+        m.save_order(tenant, order)
 
         # Closing the session locks the order against further payments
         m.close_pos_session(tenant, session["id"], m.PosSessionClose(counted_cash=400, note="done"))
