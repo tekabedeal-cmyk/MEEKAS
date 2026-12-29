@@ -959,6 +959,7 @@
         let posStatusReconnectTimer = null;
         let serviceEmployees = [];
         let closingCheck = { can_close: true, orders: [] };
+        let registerClosing = false;
         let floorEditing = false;
         let floorEditSelection = null;
         let cashierWaiterCollection = { session_id: '', waiters: [] };
@@ -2939,7 +2940,8 @@
             document.getElementById('close-register-modal').classList.add('flex');
         }
 
-        function closeCloseRegisterModal() {
+        function closeCloseRegisterModal(force = false) {
+            if (registerClosing && !force) return;
             document.getElementById('close-register-modal').classList.add('hidden');
             document.getElementById('close-register-modal').classList.remove('flex');
         }
@@ -2960,9 +2962,18 @@
             const blockers = closingCheck.orders || [];
             warning.classList.toggle('hidden', !blockers.length);
             warningList.innerHTML = blockers.map(order => `<li>Table ${escapeHtml(order.table_name || order.table_number)} · Order #${escapeHtml(order.id)} · ${formatMoney(order.balance_due)} due</li>`).join('');
-            closeButton.disabled = blockers.length > 0;
-            closeButton.classList.toggle('opacity-50', blockers.length > 0);
-            closeButton.classList.toggle('cursor-not-allowed', blockers.length > 0);
+            closeButton.disabled = registerClosing || blockers.length > 0;
+            closeButton.setAttribute('aria-busy', String(registerClosing));
+            closeButton.innerHTML = registerClosing
+                ? '<i data-lucide="loader-circle" class="mr-2 h-5 w-5 animate-spin"></i><span>Closing…</span>'
+                : 'Close Register';
+            closeButton.classList.toggle('opacity-50', registerClosing || blockers.length > 0);
+            closeButton.classList.toggle('cursor-not-allowed', registerClosing || blockers.length > 0);
+            document.querySelectorAll('#close-register-modal button').forEach(button => {
+                if (button.id !== 'submit-close-register-btn') button.disabled = registerClosing;
+            });
+            document.getElementById('close-cash-count-input').disabled = registerClosing;
+            document.getElementById('closing-note-input').disabled = registerClosing;
             lucide.createIcons();
         }
 
@@ -3037,8 +3048,11 @@
         }
 
         async function submitCloseRegister() {
+            if (registerClosing) return;
             if (!requireNetworkForAction()) return;
             if (!registerSession?.isOpen) return;
+            registerClosing = true;
+            renderCloseRegisterModal();
             const countedCash = Number(document.getElementById('close-cash-count-input').value || 0);
             const note = document.getElementById('closing-note-input').value.trim();
             try {
@@ -3058,7 +3072,7 @@
                 registerSession = normalizeServerSession(payload.session);
                 registerSession.isOpen = false;
                 localStorage.removeItem(getRegisterStorageKey());
-                closeCloseRegisterModal();
+                closeCloseRegisterModal(true);
                 await loadPosSessions();
                 await loadPosReport();
                 renderRegisterDashboard();
@@ -3067,6 +3081,9 @@
                 showPosToast('Register closed successfully.', 'success');
             } catch (err) {
                 showPosToast(err.message || 'The register could not be closed. Please try again.', 'error', 5000);
+            } finally {
+                registerClosing = false;
+                renderCloseRegisterModal();
             }
         }
 
