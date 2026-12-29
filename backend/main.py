@@ -3755,16 +3755,22 @@ def list_restaurant_tables(tenant_id: str) -> list[dict]:
             OrderStatus.draft.value, OrderStatus.held.value, OrderStatus.queued.value,
             OrderStatus.preparing.value, OrderStatus.ready.value, OrderStatus.completed.value,
         }
-        active_rows = connection.execute(
-            "SELECT orders.*, COALESCE(restaurant_tables.name, orders.table_number) AS table_name, "
-            "COALESCE((SELECT SUM(p.amount) FROM order_payments p WHERE p.tenant_id = orders.tenant_id "
-            "AND p.order_id = orders.id AND p.status IN ('authorized', 'captured') "
-            "AND p.verification_status = 'verified'), 0) AS verified_paid "
-            "FROM orders LEFT JOIN restaurant_tables ON restaurant_tables.tenant_id = orders.tenant_id "
-            "AND restaurant_tables.id = orders.table_number "
-            "WHERE orders.tenant_id = ? AND orders.status IN (?, ?, ?, ?, ?, ?)",
-            [tenant_id, *sorted(active_statuses)],
-        ).fetchall()
+        active_rows = []
+        if active_session_ids:
+            session_ids = sorted(active_session_ids)
+            session_placeholders = ",".join("?" for _ in session_ids)
+            status_placeholders = ",".join("?" for _ in active_statuses)
+            active_rows = connection.execute(
+                "SELECT orders.*, COALESCE(restaurant_tables.name, orders.table_number) AS table_name, "
+                "COALESCE((SELECT SUM(p.amount) FROM order_payments p WHERE p.tenant_id = orders.tenant_id "
+                "AND p.order_id = orders.id AND p.status IN ('authorized', 'captured') "
+                "AND p.verification_status = 'verified'), 0) AS verified_paid "
+                "FROM orders LEFT JOIN restaurant_tables ON restaurant_tables.tenant_id = orders.tenant_id "
+                "AND restaurant_tables.id = orders.table_number "
+                f"WHERE orders.tenant_id = ? AND orders.session_id IN ({session_placeholders}) "
+                f"AND orders.status IN ({status_placeholders})",
+                [tenant_id, *session_ids, *sorted(active_statuses)],
+            ).fetchall()
         active_by_table = {}
         for item in active_rows:
             if str(item["session_id"] or "") not in active_session_ids:

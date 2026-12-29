@@ -245,6 +245,44 @@ class CoreInvariantsTest(unittest.TestCase):
         self.assertEqual(state["status"], "available")
         self.assertIsNone(state["current_order_id"])
 
+    def test_table_repair_uses_current_register_orders(self):
+        m = self.app_module
+        tenant = "tenant_table_session_filter_test"
+        with m.get_db_connection() as conn:
+            m.seed_default_restaurant_tables(conn, tenant)
+        session = m.open_pos_session(
+            tenant,
+            m.PosSessionOpen(cashier_name="Test Cashier", opening_balance=0, business_date="2026-12-29"),
+        )
+        m.save_order(tenant, {
+            "id": 9501,
+            "table_number": "C 2",
+            "guest_count": 2,
+            "items": [{"name": "Tea", "price": 100, "qty": 1}],
+            "status": m.OrderStatus.queued.value,
+            "metadata": {},
+            "session_id": session["id"],
+            "created_at": "2026-12-29T10:00:00+00:00",
+            "updated_at": "2026-12-29T10:00:00+00:00",
+        })
+        # A later timestamp in a closed register must not compete with the
+        # current session's active service ticket for this table.
+        m.save_order(tenant, {
+            "id": 9502,
+            "table_number": "C 2",
+            "guest_count": 1,
+            "items": [{"name": "Coffee", "price": 100, "qty": 1}],
+            "status": m.OrderStatus.completed.value,
+            "metadata": {},
+            "session_id": "closed-older-register",
+            "created_at": "2026-12-29T11:00:00+00:00",
+            "updated_at": "2026-12-29T11:00:00+00:00",
+        })
+
+        table = next(item for item in m.list_restaurant_tables(tenant) if item["id"] == "C 2")
+        self.assertEqual(table["status"], "occupied")
+        self.assertEqual(table["current_order_id"], 9501)
+
     def test_payment_idempotency_and_closed_session_lock(self):
         m = self.app_module
         tenant = "tenant_payment_test"
