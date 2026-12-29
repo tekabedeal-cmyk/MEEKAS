@@ -3735,6 +3735,42 @@
             renderCart();
         }
 
+        function handleCartBackspace(event) {
+            if (event.key !== 'Backspace' || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+            const target = event.target;
+            if (target instanceof Element && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
+            const sellingWorkspace = document.getElementById('selling-workspace');
+            const cartView = document.getElementById('odoo-cart-view');
+            if (!sellingWorkspace || sellingWorkspace.classList.contains('hidden') || !cartView || cartView.classList.contains('hidden')) return;
+            if ([...document.querySelectorAll('.fixed.inset-0')].some(modal => !modal.classList.contains('hidden'))) return;
+            event.preventDefault();
+            if (selectedIndex === null || !cart[selectedIndex] || kitchenSendState === 'sent' || kitchenSendState === 'sending') return;
+
+            const item = cart[selectedIndex];
+            if (item.is_cancelled || item.cancellation_status === 'pending') return;
+
+            // A reopened kitchen ticket is read-only. If the operator has
+            // added quantity since it was sent, Backspace can reduce only
+            // that unsent delta and never the quantity already in the kitchen.
+            const sentLine = activeOrderId && activeKitchenStatus !== 'draft'
+                ? activeOriginalItems.find(original => String(original.line_id || '') === String(item.line_id || ''))
+                : null;
+            const sentQuantity = Number(sentLine?.qty || 0);
+            const currentQuantity = Number(item.qty || 0);
+            if (sentQuantity > 0 && currentQuantity <= sentQuantity) return;
+
+            markTicketChanged();
+            if (currentQuantity <= 0 && sentQuantity <= 0) {
+                cart.splice(selectedIndex, 1);
+                selectedIndex = cart.length ? Math.min(selectedIndex, cart.length - 1) : null;
+            } else {
+                item.qty = Math.max(sentQuantity, currentQuantity - 1, 0);
+            }
+            renderCart();
+        }
+
+        document.addEventListener('keydown', handleCartBackspace);
+
         function changeNumpadMode(mode) {
             numpadMode = mode;
             ['qty', 'disc', 'price'].forEach(m => {
@@ -3974,8 +4010,13 @@
                 return;
             }
             
-            payBtn.disabled = false;
-            payBtn.className = "bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl transition text-sm tracking-wider uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer w-full";
+            const hasPositiveCartItems = cart.some(item => !item.is_cancelled && Number(item.qty || 0) > 0);
+            const hasZeroQuantityLine = cart.some(item => !item.is_cancelled && Number(item.qty || 0) <= 0);
+            const canPay = !hasZeroQuantityLine && (hasPositiveCartItems || historicalOrders.length > 0);
+            payBtn.disabled = !canPay;
+            payBtn.className = canPay
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl transition text-sm tracking-wider uppercase flex items-center justify-center gap-2 shadow-md cursor-pointer w-full"
+                : "bg-emerald-600 opacity-50 cursor-not-allowed text-white font-black py-3 rounded-xl text-sm uppercase flex items-center justify-center gap-2 w-full";
             updateKitchenSendButton();
 
             let totalCount = 0;
@@ -3999,6 +4040,7 @@
                             <p class="text-xs text-gray-500 pl-1">
                                 <span class="text-geziTeal font-bold">${item.qty}</span> units x ${item.price.toFixed(2)} Br
                                 ${item.discount > 0 ? `<span class="text-red-500 font-medium ml-1">(-${item.discount}%)</span>` : ''}
+                                ${isActive && Number(item.qty || 0) <= 0 ? '<span class="ml-1 font-bold text-amber-700">· Press Backspace again to remove</span>' : ''}
                             </p>
                             ${item.note ? `<p class="text-[11px] font-black text-amber-700 truncate"><i data-lucide="message-square" class="inline-block w-3 h-3 mr-1"></i>${escapeHtml(item.note)}</p>` : ''}
                         </div>
@@ -4046,12 +4088,13 @@
             if (!button) return;
             const label = button.querySelector('span');
             const icon = button.querySelector('i');
-            const isEmpty = cart.length === 0;
+            const isEmpty = !cart.some(item => !item.is_cancelled && Number(item.qty || 0) > 0);
+            const hasZeroQuantityLine = cart.some(item => !item.is_cancelled && Number(item.qty || 0) <= 0);
             const isSent = kitchenSendState === 'sent';
             const isSending = kitchenSendState === 'sending';
             const needsKitchenUpdate = kitchenSendState === 'update';
             const isAddition = kitchenSendState === 'addition';
-            button.disabled = isEmpty || isSent || isSending;
+            button.disabled = isEmpty || hasZeroQuantityLine || isSent || isSending;
 
             if (isSent) {
                 button.className = "bg-emerald-600 text-white font-black py-3 rounded-xl transition text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-xs cursor-not-allowed opacity-95";
@@ -4110,6 +4153,10 @@
         async function validatePaymentOrder() {
             if (paymentProcessing) return;
             if (!requireNetworkForAction()) return;
+            if (cart.some(item => !item.is_cancelled && Number(item.qty || 0) <= 0)) {
+                showPosToast('Press Backspace again to remove zero-quantity items before payment.', 'warning');
+                return;
+            }
             if (activeOrderId) await loadActiveOrderGroup(activeOrderId);
             let due = getPaymentOutstandingTotal();
             let inputAmount = parseFloat(document.getElementById('cash-tendered-input').value) || 0;
@@ -4172,6 +4219,10 @@
             if (cart.length === 0) {
                 // Empty tickets are not orders. The button is disabled in the
                 // UI, and programmatic/keyboard calls remain a silent no-op.
+                return false;
+            }
+            if (cart.some(item => !item.is_cancelled && Number(item.qty || 0) <= 0)) {
+                showPosToast('Press Backspace again to remove zero-quantity items before sending.', 'warning');
                 return false;
             }
             if (!registerSession?.isOpen || !registerSession.id) {
