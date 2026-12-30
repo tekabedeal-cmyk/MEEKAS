@@ -1,0 +1,792 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  BackHandler,
+  Platform,
+  Pressable,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import * as LocalAuthentication from "expo-local-authentication";
+import { Ionicons } from "@expo/vector-icons";
+import {
+  ApiError,
+  decideCancellation,
+  getKdsWebSocketUrl,
+  loadAdminSnapshot,
+  loadCancellationHistory,
+  loadHrData,
+  loadKitchenOrders,
+  loadPeriodReport,
+  loadPosSessionReport,
+  loadSalesDetails,
+  loginWithPin,
+  reconcileBankTransaction,
+  updateKitchenOrderStatus,
+} from "./src/api/client";
+import type {
+  AdminSnapshot,
+  ErpOrder,
+  GroupedBankEvent,
+  ReportPeriod,
+  ScreenKey,
+} from "./src/types/erp";
+import { storage } from "./src/utils/storage";
+import { formatTime, groupBankEvents, isActiveKitchenStatus } from "./src/utils/business";
+import { getPalette, RADIUS, SPACING, type ThemeMode } from "./src/theme";
+import { BottomNav } from "./src/components/BottomNav";
+import { OrderDetailSheet } from "./src/components/OrderDetailSheet";
+import { StatusBanner } from "./src/components/ui";
+import { SignInScreen } from "./src/screens/SignInScreen";
+import { HomeScreen } from "./src/screens/HomeScreen";
+import { OrdersScreen } from "./src/screens/OrdersScreen";
+import { BanksScreen } from "./src/screens/BanksScreen";
+import { KdsScreen } from "./src/screens/KdsScreen";
+import { MoreScreen } from "./src/screens/MoreScreen";
+import { CancellationsScreen } from "./src/screens/CancellationsScreen";
+import { WaitersScreen } from "./src/screens/WaitersScreen";
+import { SessionsScreen } from "./src/screens/SessionsScreen";
+import { FinancesScreen } from "./src/screens/FinancesScreen";
+import { SalesDetailsScreen } from "./src/screens/SalesDetailsScreen";
+import { HrScreen } from "./src/screens/HrScreen";
+import { AlertsScreen } from "./src/screens/AlertsScreen";
+
+const SCREEN_TITLES: Record<ScreenKey, string> = {
+  home: "MEEKA'S Admin",
+  orders: "Orders",
+  banks: "Bank Checks",
+  kds: "Kitchen Display",
+  more: "More",
+  waiters: "Waiters",
+  cancellations: "Cancellations",
+  sessions: "Cash Sessions",
+  finances: "Finances",
+  salesDetails: "Sales Details",
+  hr: "HR & Attendance",
+  alerts: "Alerts",
+};
+
+const PRIMARY_TABS: ScreenKey[] = ["home", "orders", "banks", "kds", "more"];
+
+function AdminAppShell() {
+  const insets = useSafeAreaInsets();
+  const [themeMode, setThemeMode] = useState<ThemeMode>("light");
+  const palette = useMemo(() => getPalette(themeMode), [themeMode]);
+
+  const [booting, setBooting] = useState(true);
+  const [savedToken, setSavedToken] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
+
+  const [pin, setPin] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [screen, setScreen] = useState<ScreenKey>("home");
+  const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null);
+  const [loadingSnapshot, setLoadingSnapshot] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+
+  const [selectedOrder, setSelectedOrder] = useState<ErpOrder | null>(null);
+  const [toast, setToast] = useState<{ text: string; tone: "ok" | "danger" } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((text: string, tone: "ok" | "danger" = "ok") => {
+    setToast({ text, tone });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  // Hide clunky desktop scrollbars inside the web phone preview so scrolling feels native
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const styleId = "meekas-mobile-no-scrollbar";
+    if (document.getElementById(styleId)) return;
+    const style = document.createElement("style");
+    style.id = styleId;
+    style.textContent = `
+      * { scrollbar-width: none; -ms-overflow-style: none; }
+      *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+      html, body, #root { -webkit-font-smoothing: antialiased; }
+    `;
+    document.head.appendChild(style);
+  }, []);
+
+  // Fast boot: restore theme + check stored token + biometric capability
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const [storedTheme, storedToken] = await Promise.all([
+          storage.getTheme(),
+          storage.getToken(),
+        ]);
+        if (!mounted) return;
+        if (storedTheme === "dark" || storedTheme === "light") {
+          setThemeMode(storedTheme);
+        }
+        if (storedToken) {
+          setSavedToken(storedToken);
+          if (Platform.OS !== "web") {
+            const hasHw = await LocalAuthentication.hasHardwareAsync().catch(() => false);
+            const enrolled = hasHw
+              ? await LocalAuthentication.isEnrolledAsync().catch(() => false)
+              : false;
+            if (mounted) setBiometricAvailable(enrolled);
+          }
+          // Fast restore directly into workspace; 401 handler clears if expired
+          setToken(storedToken);
+        }
+      } finally {
+        if (mounted) setBooting(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    await storage.clearToken();
+    setToken(null);
+    setSavedToken(null);
+    setSnapshot(null);
+    setPin("");
+    setAuthError(null);
+    setScreen("home");
+    setSelectedOrder(null);
+  }, []);
+
+  const refreshSnapshot = useCallback(
+    async (isPull = false) => {
+      if (!token) return;
+      if (isPull) setRefreshing(true);
+      else setLoadingSnapshot(true);
+
+      try {
+        const next = await loadAdminSnapshot({ token });
+        setSnapshot(next);
+        setLastUpdated(new Date());
+        setSyncError(null);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          showToast("Session expired. Please sign in again.", "danger");
+          await handleSignOut();
+          return;
+        }
+        setSyncError(err instanceof Error ? err.message : "Could not reach ERP server.");
+      } finally {
+        setLoadingSnapshot(false);
+        setRefreshing(false);
+      }
+    },
+    [handleSignOut, showToast, token]
+  );
+
+  useEffect(() => {
+    if (!token) return;
+    refreshSnapshot(false);
+    const pollId = setInterval(() => {
+      refreshSnapshot(false);
+    }, 30000);
+    return () => clearInterval(pollId);
+  }, [refreshSnapshot, token]);
+
+  // Isolated WebSocket connection for real-time KDS updates with auto-reconnect
+  useEffect(() => {
+    if (!token) {
+      setWsConnected(false);
+      return;
+    }
+
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let closedByUser = false;
+
+    const connect = () => {
+      if (closedByUser) return;
+      try {
+        ws = new WebSocket(getKdsWebSocketUrl(token));
+        ws.onopen = () => {
+          if (!closedByUser) setWsConnected(true);
+        };
+        ws.onmessage = () => {
+          if (closedByUser) return;
+          loadKitchenOrders({ token })
+            .then((orders) => {
+              setSnapshot((prev) => (prev ? { ...prev, kitchenOrders: orders } : prev));
+            })
+            .catch(() => {});
+        };
+        ws.onerror = () => {
+          if (!closedByUser) setWsConnected(false);
+        };
+        ws.onclose = () => {
+          if (closedByUser) return;
+          setWsConnected(false);
+          reconnectTimer = setTimeout(connect, 5000);
+        };
+      } catch {
+        setWsConnected(false);
+        reconnectTimer = setTimeout(connect, 5000);
+      }
+    };
+
+    connect();
+    return () => {
+      closedByUser = true;
+      setWsConnected(false);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
+  }, [token]);
+
+  // Android hardware Back button navigation stack
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (selectedOrder) {
+        setSelectedOrder(null);
+        return true;
+      }
+      if (screen !== "home") {
+        setScreen(PRIMARY_TABS.includes(screen) ? "home" : "more");
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [screen, selectedOrder]);
+
+  const handlePinSubmit = useCallback(async (completedPin: string) => {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      const res = await loginWithPin(completedPin);
+      if (!res.access_token) throw new Error("Missing access token");
+      await storage.setToken(res.access_token);
+      setSavedToken(res.access_token);
+      setToken(res.access_token);
+      setPin("");
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Invalid PIN. Please try again.");
+      setPin("");
+    } finally {
+      setSigningIn(false);
+    }
+  }, []);
+
+  const handleBiometricUnlock = useCallback(async () => {
+    if (!savedToken) return;
+    const result = await LocalAuthentication.authenticateAsync({
+      promptMessage: "Unlock MEEKA'S Admin",
+      fallbackLabel: "Use PIN",
+    });
+    if (result.success) {
+      setToken(savedToken);
+      setAuthError(null);
+    }
+  }, [savedToken]);
+
+  const handleToggleTheme = useCallback(async () => {
+    const next: ThemeMode = themeMode === "dark" ? "light" : "dark";
+    setThemeMode(next);
+    await storage.setTheme(next);
+  }, [themeMode]);
+
+  const handleReconcileBank = useCallback(
+    async (event: GroupedBankEvent, action: "verify" | "not-received", note: string) => {
+      if (!token) return;
+      const previous = snapshot;
+      const nextStatus = action === "verify" ? "verified" : "not_received";
+      const ids = new Set(event.payment_ids);
+
+      // Optimistic update across every ticket row linked to this bank transfer event
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              transactions: prev.transactions.map((tx) =>
+                ids.has(Number(tx.id))
+                  ? { ...tx, verification_status: nextStatus, verification_note: note }
+                  : tx
+              ),
+            }
+          : prev
+      );
+
+      try {
+        await Promise.all(
+          event.payment_ids.map((paymentId) =>
+            reconcileBankTransaction({ token }, paymentId, action, note)
+          )
+        );
+        showToast(
+          action === "verify" ? "Bank transfer verified" : "Marked as not received",
+          "ok"
+        );
+        await refreshSnapshot(false);
+      } catch (err) {
+        if (previous) setSnapshot(previous);
+        showToast(
+          err instanceof Error ? err.message : "Could not update transfer status",
+          "danger"
+        );
+        throw err;
+      }
+    },
+    [refreshSnapshot, showToast, snapshot, token]
+  );
+
+  const handleDecideCancellation = useCallback(
+    async (requestId: string, approve: boolean, note: string) => {
+      if (!token) return;
+      try {
+        await decideCancellation({ token }, requestId, approve, note);
+        showToast(approve ? "Cancellation approved" : "Cancellation rejected", "ok");
+        await refreshSnapshot(false);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : "Could not save cancellation decision",
+          "danger"
+        );
+        throw err;
+      }
+    },
+    [refreshSnapshot, showToast, token]
+  );
+
+  const handleAdvanceKds = useCallback(
+    async (orderId: number | string, status: string) => {
+      if (!token) return;
+      try {
+        await updateKitchenOrderStatus({ token }, orderId, status);
+        showToast(`Order marked ${status}`, "ok");
+        const orders = await loadKitchenOrders({ token });
+        setSnapshot((prev) => (prev ? { ...prev, kitchenOrders: orders } : prev));
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : "Could not update kitchen status",
+          "danger"
+        );
+      }
+    },
+    [showToast, token]
+  );
+
+  // Derived badge counts
+  const pendingBankCount = useMemo(
+    () =>
+      groupBankEvents(snapshot?.transactions || []).filter(
+        (e) => e.method.toLowerCase() !== "cash" && e.verification_status === "pending"
+      ).length,
+    [snapshot?.transactions]
+  );
+
+  const pendingCancelCount = useMemo(
+    () =>
+      (snapshot?.cancellations || []).filter(
+        (c) => String(c.status || "pending").toLowerCase() === "pending"
+      ).length,
+    [snapshot?.cancellations]
+  );
+
+  const activeKdsCount = useMemo(
+    () => (snapshot?.kitchenOrders || []).filter((o) => isActiveKitchenStatus(o.status)).length,
+    [snapshot?.kitchenOrders]
+  );
+
+  const unreadAlertsCount = useMemo(
+    () => (snapshot?.notifications || []).filter((n) => !n.is_read).length,
+    [snapshot?.notifications]
+  );
+
+  const allOrders = useMemo(() => {
+    const fromSession = snapshot?.sessionReport?.orders || [];
+    if (fromSession.length > 0) return fromSession;
+    return snapshot?.report?.orders || snapshot?.report?.recent_orders || [];
+  }, [snapshot?.report?.orders, snapshot?.report?.recent_orders, snapshot?.sessionReport?.orders]);
+
+  const isSecondaryScreen = !PRIMARY_TABS.includes(screen);
+
+  if (booting) {
+    return (
+      <View style={[styles.boot, { backgroundColor: palette.bg }]}>
+        <ActivityIndicator size="large" color={palette.accent} />
+      </View>
+    );
+  }
+
+  if (!token) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top", "bottom"]}>
+        <StatusBar
+          barStyle={themeMode === "dark" ? "light-content" : "dark-content"}
+        />
+        <SignInScreen
+          palette={palette}
+          themeMode={themeMode}
+          pin={pin}
+          loading={signingIn}
+          error={authError}
+          biometricAvailable={Boolean(savedToken && biometricAvailable)}
+          onChangePin={(next) => {
+            setAuthError(null);
+            setPin(next);
+          }}
+          onSubmitPin={handlePinSubmit}
+          onBiometricUnlock={handleBiometricUnlock}
+          onToggleTheme={handleToggleTheme}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]} edges={["top"]}>
+      <StatusBar
+        barStyle={themeMode === "dark" ? "light-content" : "dark-content"}
+      />
+
+      <View
+        style={[
+          styles.header,
+          { backgroundColor: palette.surface, borderBottomColor: palette.border },
+        ]}
+      >
+        <View style={styles.headerLeft}>
+          {isSecondaryScreen ? (
+            <Pressable
+              onPress={() => setScreen("more")}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Back to More"
+              style={styles.headerIconBtn}
+            >
+              <Ionicons name="arrow-back" size={22} color={palette.text} />
+            </Pressable>
+          ) : null}
+          <Text style={[styles.headerTitle, { color: palette.text }]} numberOfLines={1}>
+            {SCREEN_TITLES[screen]}
+          </Text>
+        </View>
+
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => refreshSnapshot(true)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh data"
+            style={styles.headerIconBtn}
+          >
+            <Ionicons name="refresh" size={20} color={palette.muted} />
+          </Pressable>
+          <Pressable
+            onPress={handleToggleTheme}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Toggle light or dark mode"
+            style={styles.headerIconBtn}
+          >
+            <Ionicons
+              name={themeMode === "dark" ? "sunny-outline" : "moon-outline"}
+              size={20}
+              color={palette.muted}
+            />
+          </Pressable>
+        </View>
+      </View>
+
+      {syncError ? (
+        <View style={styles.errorBannerWrap}>
+          <StatusBanner
+            palette={palette}
+            tone="danger"
+            icon="cloud-offline-outline"
+            text={
+              lastUpdated
+                ? `Offline · Showing data from ${formatTime(lastUpdated.toISOString())}`
+                : syncError
+            }
+            actionLabel="Retry"
+            onAction={() => refreshSnapshot(true)}
+          />
+        </View>
+      ) : null}
+
+      <View style={styles.body}>
+        {screen === "home" ? (
+          <HomeScreen
+            palette={palette}
+            snapshot={snapshot}
+            loading={loadingSnapshot}
+            refreshing={refreshing}
+            onRefresh={() => refreshSnapshot(true)}
+            onNavigate={setScreen}
+          />
+        ) : null}
+
+        {screen === "orders" ? (
+          <OrdersScreen
+            palette={palette}
+            orders={allOrders}
+            refreshing={refreshing}
+            onRefresh={() => refreshSnapshot(true)}
+            onSelectOrder={setSelectedOrder}
+          />
+        ) : null}
+
+        {screen === "banks" ? (
+          <BanksScreen
+            palette={palette}
+            transactions={snapshot?.transactions || []}
+            refreshing={refreshing}
+            onRefresh={() => refreshSnapshot(true)}
+            onReconcile={handleReconcileBank}
+          />
+        ) : null}
+
+        {screen === "kds" ? (
+          <KdsScreen
+            palette={palette}
+            orders={snapshot?.kitchenOrders || []}
+            wsConnected={wsConnected}
+            refreshing={refreshing}
+            onRefresh={() => refreshSnapshot(true)}
+            onAdvanceStatus={handleAdvanceKds}
+          />
+        ) : null}
+
+        {screen === "more" ? (
+          <MoreScreen
+            palette={palette}
+            themeMode={themeMode}
+            pendingCancels={pendingCancelCount}
+            unreadAlerts={unreadAlertsCount}
+            onNavigate={setScreen}
+            onToggleTheme={handleToggleTheme}
+            onSignOut={handleSignOut}
+          />
+        ) : null}
+
+        {screen === "cancellations" ? (
+          <CancellationsScreen
+            palette={palette}
+            pendingRequests={snapshot?.cancellations || []}
+            refreshing={refreshing}
+            onRefresh={() => refreshSnapshot(true)}
+            onLoadHistory={() => loadCancellationHistory({ token }, 7)}
+            onDecide={handleDecideCancellation}
+          />
+        ) : null}
+
+        {screen === "waiters" ? (
+          <WaitersScreen
+            palette={palette}
+            initialReport={snapshot?.waiterReport}
+            onLoadPeriod={(period: ReportPeriod) => loadPeriodReport({ token }, period)}
+          />
+        ) : null}
+
+        {screen === "sessions" ? (
+          <SessionsScreen
+            palette={palette}
+            sessions={snapshot?.sessions || []}
+            refreshing={refreshing}
+            onRefresh={() => refreshSnapshot(true)}
+            onLoadReport={(sessionId) => loadPosSessionReport({ token }, sessionId)}
+          />
+        ) : null}
+
+        {screen === "finances" ? (
+          <FinancesScreen
+            palette={palette}
+            onLoadPeriod={(period: ReportPeriod) => loadPeriodReport({ token }, period)}
+          />
+        ) : null}
+
+        {screen === "salesDetails" ? (
+          <SalesDetailsScreen
+            palette={palette}
+            onLoadRange={(fromDate, toDate) => loadSalesDetails({ token }, fromDate, toDate)}
+            onSelectOrder={setSelectedOrder}
+          />
+        ) : null}
+
+        {screen === "hr" ? (
+          <HrScreen
+            palette={palette}
+            onLoadHr={(period: ReportPeriod) => loadHrData({ token }, period)}
+          />
+        ) : null}
+
+        {screen === "alerts" ? (
+          <AlertsScreen
+            palette={palette}
+            notifications={snapshot?.notifications || []}
+            refreshing={refreshing}
+            onRefresh={() => refreshSnapshot(true)}
+          />
+        ) : null}
+      </View>
+
+      {toast ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.toast,
+            {
+              backgroundColor: toast.tone === "ok" ? palette.ok : palette.danger,
+              bottom: Math.max(insets.bottom, 8) + 74,
+            },
+          ]}
+        >
+          <Text style={styles.toastText}>{toast.text}</Text>
+        </View>
+      ) : null}
+
+      <BottomNav
+        palette={palette}
+        activeScreen={screen}
+        pendingBanks={pendingBankCount}
+        pendingCancels={pendingCancelCount}
+        activeKds={activeKdsCount}
+        bottomInset={insets.bottom}
+        onSelect={setScreen}
+      />
+
+      <OrderDetailSheet
+        palette={palette}
+        order={selectedOrder}
+        onClose={() => setSelectedOrder(null)}
+      />
+    </SafeAreaView>
+  );
+}
+
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "#F6F4F0",
+            padding: 24,
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+          }}
+        >
+          <Text style={{ fontSize: 18, fontWeight: "700", color: "#B91C1C" }}>
+            App crashed while rendering
+          </Text>
+          <Text style={{ fontSize: 13, color: "#1C1814", textAlign: "center" }}>
+            {this.state.error.message}
+          </Text>
+          <Pressable
+            onPress={() => this.setState({ error: null })}
+            style={{
+              backgroundColor: "#9A6B06",
+              paddingHorizontal: 18,
+              paddingVertical: 10,
+              borderRadius: 10,
+            }}
+          >
+            <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>Try again</Text>
+          </Pressable>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <SafeAreaProvider>
+        <AdminAppShell />
+      </SafeAreaProvider>
+    </AppErrorBoundary>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+  },
+  boot: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  header: {
+    minHeight: 56,
+    paddingHorizontal: SPACING.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  headerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    flex: 1,
+  },
+  headerTitle: {
+    fontSize: 19,
+    fontWeight: "700",
+    letterSpacing: -0.2,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  headerIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  errorBannerWrap: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+  },
+  body: {
+    flex: 1,
+  },
+  toast: {
+    position: "absolute",
+    left: SPACING.lg,
+    right: SPACING.lg,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  toastText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "700",
+  },
+});

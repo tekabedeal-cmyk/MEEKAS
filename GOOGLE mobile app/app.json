@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "MEEKAS Admin",
+    "slug": "meekas-admin-google",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/icon-main.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#12100E"
+    },
+    "android": {
+      "package": "com.meekas.erp.admin.v2",
+      "edgeToEdgeEnabled": true,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#F6F4F0"
+      }
+    },
+    "plugins": [
+      "expo-asset",
+      "expo-font",
+      "expo-secure-store",
+      "expo-local-authentication",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      "@react-native-community/datetimepicker"
+    ]
+  }
+}

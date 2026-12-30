@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>MEEKA'S Admin</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #e9e4db;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      .phone {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        width: 410px;
+        height: 864px;
+        padding: 8px;
+        border: 2px solid #35302a;
+        border-radius: 46px;
+        background: #141210;
+        box-shadow:
+          0 22px 58px rgba(28, 24, 20, 0.24),
+          0 3px 12px rgba(28, 24, 20, 0.14);
+        transform-origin: center center;
+        transform: translate(-50%, -50%) scale(0.7);
+      }
+      .camera {
+        position: absolute;
+        top: 15px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #1f1b17;
+        border: 1px solid #332d27;
+        z-index: 10;
+        pointer-events: none;
+      }
+      .screen {
+        width: 390px;
+        height: 844px;
+        border-radius: 36px;
+        overflow: hidden;
+        background: #f6f4f0;
+      }
+      iframe {
+        width: 390px;
+        height: 844px;
+        border: 0;
+        display: block;
+        background: #f6f4f0;
+      }
+      body.native-mobile {
+        background: #f6f4f0;
+      }
+      body.native-mobile .phone {
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        transform: none !important;
+        background: #f6f4f0;
+      }
+      body.native-mobile .camera {
+        display: none;
+      }
+      body.native-mobile .screen,
+      body.native-mobile iframe {
+        width: 100%;
+        height: 100%;
+        border-radius: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="phone" class="phone">
+      <div class="camera"></div>
+      <div class="screen">
+        <iframe id="appFrame" src="about:blank" title="MEEKA'S Admin"></iframe>
+      </div>
+    </div>
+
+    <script>
+      const TENANT_ID = "tenant_001";
+      const TOKEN_KEY = "meekas_google_admin_token";
+      const PHONE_W = 410;
+      const PHONE_H = 864;
+      const MARGIN = 16;
+
+      const phone = document.getElementById("phone");
+      const frame = document.getElementById("appFrame");
+      let loaded = false;
+
+      function fitPhone() {
+        const vw = window.innerWidth || document.documentElement.clientWidth || 410;
+        const vh =
+          (window.visualViewport && window.visualViewport.height) ||
+          window.innerHeight ||
+          document.documentElement.clientHeight ||
+          864;
+
+        // Only go bezel-free on real tall phone viewports
+        if (vw <= 430 && vh >= 660) {
+          document.body.classList.add("native-mobile");
+          return;
+        }
+        document.body.classList.remove("native-mobile");
+
+        const availW = Math.max(120, vw - MARGIN * 2);
+        const availH = Math.max(200, vh - MARGIN * 2);
+        const scale = Math.min(availW / PHONE_W, availH / PHONE_H, 1);
+        phone.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(4)})`;
+      }
+
+      fitPhone();
+      window.addEventListener("resize", fitPhone);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", fitPhone);
+      }
+
+      function loadApp() {
+        if (loaded) return;
+        loaded = true;
+        frame.src = `/google-mobile?t=${Date.now()}`;
+      }
+
+      const fallbackTimer = setTimeout(loadApp, 2000);
+
+      (async () => {
+        try {
+          const controller = new AbortController();
+          const abortId = setTimeout(() => controller.abort(), 1800);
+          const res = await fetch(`/api/auth/${TENANT_ID}/pin-login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pin: "1142" }),
+            signal: controller.signal,
+          });
+          clearTimeout(abortId);
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.access_token) {
+            try {
+              window.localStorage.setItem(TOKEN_KEY, data.access_token);
+            } catch {}
+          }
+        } catch {}
+        clearTimeout(fallbackTimer);
+        loadApp();
+      })();
+    </script>
+  </body>
+</html>

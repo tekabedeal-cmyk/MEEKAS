@@ -1,0 +1,19 @@
+{
+  "name": "meekas-erp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MEEKA'S ERP - Hospitality POS, KDS, Inventory, HR, and Admin Core",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node --check src/seedData.js",
+    "lint": "node --check server.js && node --check src/seedData.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  }
+}
