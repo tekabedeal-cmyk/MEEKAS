@@ -40,13 +40,8 @@
         <nav class="flex items-center bg-slate-100 p-1 rounded-xl border border-gray-200">
             <button id="tab-queued" onclick="switchKdsScreen('queued')" class="px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none bg-white text-gray-800 shadow-sm border border-gray-100">
                 <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-                NEW
+                TO COOK
                 <span id="count-queued" class="bg-slate-100 text-gray-600 px-2 py-0.5 rounded-md text-xs font-mono ml-1">0</span>
-            </button>
-            <button id="tab-preparing" onclick="switchKdsScreen('preparing')" class="px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none text-gray-500 hover:text-gray-800">
-                <span class="w-2.5 h-2.5 rounded-full bg-geziTeal"></span>
-                PREPARING
-                <span id="count-preparing" class="bg-transparent text-gray-400 px-2 py-0.5 rounded-md text-xs font-mono ml-1">0</span>
             </button>
             <button id="tab-ready" onclick="switchKdsScreen('ready')" class="px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none text-gray-500 hover:text-gray-800">
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
@@ -69,10 +64,6 @@
 
             <div id="screen-queued" data-kds-screen="queued" data-active="true" class="h-full flex flex-col" style="display:flex">
                 <div id="lane-queued" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
-            </div>
-
-            <div id="screen-preparing" data-kds-screen="preparing" data-active="false" class="h-full hidden flex flex-col" style="display:none">
-                <div id="lane-preparing" class="kds-lane h-full grid grid-cols-5 gap-3 overflow-y-auto pr-1"></div>
             </div>
 
             <div id="screen-ready" data-kds-screen="ready" data-active="false" class="h-full hidden flex flex-col" style="display:none">
@@ -217,7 +208,7 @@
 
         function switchKdsScreen(screenMode) {
             currentActiveView = screenMode;
-            ['queued', 'preparing', 'ready', 'completed'].forEach(mode => {
+            ['queued', 'ready', 'completed'].forEach(mode => {
                 const screenEl = document.getElementById(`screen-${mode}`);
                 const tabEl = document.getElementById(`tab-${mode}`);
                 const countEl = document.getElementById(`count-${mode}`);
@@ -308,7 +299,7 @@
         function mapKdsStateToBackendStatus(kdsState) {
             const statusMap = {
                 queued: "queued",
-                preparing: "preparing",
+                preparing: "ready",
                 ready: "ready",
                 completed: "completed",
                 archive: "archived",
@@ -320,7 +311,7 @@
         function mapBackendStatusToKdsState(status) {
             const stateMap = {
                 queued: "queued",
-                preparing: "preparing",
+                preparing: "queued",
                 ready: "ready",
                 completed: "completed",
                 archived: "archive",
@@ -357,7 +348,7 @@
 
         function getNextTicketState(currentState) {
             const nextMap = {
-                queued: "preparing",
+                queued: "ready",
                 preparing: "ready",
                 ready: "completed",
                 completed: "archive"
@@ -401,7 +392,7 @@
 
         function updateColumnCounters() {
             sortKitchenLanesNewestFirst();
-            ['queued', 'preparing', 'ready', 'completed'].forEach(state => {
+            ['queued', 'ready', 'completed'].forEach(state => {
                 const lane = document.getElementById(`lane-${state}`);
                 const count = lane.querySelectorAll('[data-order-card]').length;
                 setLaneColumns(lane, count);
@@ -423,7 +414,7 @@
         // Keep every kitchen lane newest-first.  The server remains the source
         // of truth for status; this only controls the visual card order.
         function sortKitchenLanesNewestFirst() {
-            ['queued', 'preparing', 'ready', 'completed'].forEach(state => {
+            ['queued', 'ready', 'completed'].forEach(state => {
                 const lane = document.getElementById(`lane-${state}`);
                 if (!lane) return;
                 const cards = Array.from(lane.querySelectorAll('[data-order-card]'));
@@ -449,7 +440,7 @@
             if (!existingEmpty) {
                 const labels = {
                     queued: 'No active orders',
-                    preparing: 'No tickets in preparation',
+                    preparing: 'No orders to cook',
                     ready: 'No orders ready for service',
                     completed: 'No completed tickets'
                 };
@@ -512,9 +503,9 @@
             if (!actionBar) return;
             const orderId = card.id.replace('order-', '');
             const actions = {
-                queued: { next: 'preparing', label: 'Start', className: 'bg-geziTeal hover:opacity-90' },
+                queued: { next: 'ready', label: 'Ready', className: 'bg-emerald-600 hover:bg-emerald-700' },
                 preparing: { next: 'ready', label: 'Ready', className: 'bg-emerald-600 hover:bg-emerald-700' },
-                ready: { next: 'completed', label: 'Done', className: 'bg-slate-700 hover:bg-slate-800' },
+                ready: { next: 'completed', label: 'Completed', className: 'bg-slate-700 hover:bg-slate-800' },
                 completed: null,
             };
             const action = actions[state];
@@ -606,17 +597,7 @@
                 document.getElementById('lane-queued').appendChild(card);
             }
             else if (nextState === 'preparing') {
-                card.dataset.state = "preparing";
-                tagSpan.className = "text-xs font-mono bg-violet-50 text-violet-700 px-2 py-1 rounded font-bold";
-                tagSpan.innerText = "Preparing";
-                card.className = "bg-white rounded-xl shadow-sm border-l-4 border-teal-600 p-3 border border-gray-200/80 relative transition-all duration-300 cursor-pointer";
-
-                backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
-                backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'queued')`);
-
-                ticketHint?.remove();
-
-                document.getElementById('lane-preparing').appendChild(card);
+                return moveOrder(orderId, 'queued', false);
             }
             else if (nextState === 'ready') {
                 card.dataset.state = "ready";
@@ -625,7 +606,7 @@
                 card.className = "bg-white rounded-xl shadow-sm border-l-4 border-emerald-500 p-3 border border-gray-200/80 relative opacity-90 transition-all duration-300 cursor-pointer";
 
                 backBtn.className = "absolute top-5 right-4 text-gray-400 hover:text-amber-600 transition opacity-100 cursor-pointer";
-                backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'preparing')`);
+                backBtn.setAttribute('onclick', `moveOrder('${orderId}', 'queued')`);
 
                 ticketHint?.remove();
 

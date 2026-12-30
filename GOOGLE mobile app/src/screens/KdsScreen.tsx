@@ -15,7 +15,7 @@ import { formatElapsed } from "../utils/business";
 import { RADIUS, SPACING, TABULAR_NUMS, type Palette } from "../theme";
 import { EmptyState, FilterBar, StatusTag } from "../components/ui";
 
-const KDS_FILTERS = ["all", "queued", "preparing", "ready", "completed"] as const;
+const KDS_FILTERS = ["all", "queued", "ready", "completed"] as const;
 type KdsFilter = (typeof KDS_FILTERS)[number];
 
 /** Isolated 1-second timer so elapsed ticks never re-render the parent screen or root app. */
@@ -46,9 +46,8 @@ function ElapsedTimer({
 
 function nextStatusFor(status: string): { target: string; label: string } | null {
   const s = status.toLowerCase();
-  if (s === "queued") return { target: "preparing", label: "Start preparing" };
-  if (s === "preparing") return { target: "ready", label: "Mark ready" };
-  if (s === "ready") return { target: "completed", label: "Complete" };
+  if (s === "queued" || s === "preparing") return { target: "ready", label: "Ready" };
+  if (s === "ready") return { target: "completed", label: "Completed" };
   return null;
 }
 
@@ -138,7 +137,8 @@ export function KdsScreen({
           />
         }
         renderItem={({ item }) => {
-          const status = String(item.status || "queued").toLowerCase();
+          const rawStatus = String(item.status || "queued").toLowerCase();
+          const status = rawStatus === "preparing" ? "queued" : rawStatus;
           const next = nextStatusFor(status);
           const ticket = item.order_ref || `#${item.id}`;
           const tone =
@@ -205,7 +205,7 @@ export function KdsScreen({
                   style={[
                     styles.advanceBtn,
                     {
-                      backgroundColor: status === "preparing" ? palette.ok : palette.accent,
+                      backgroundColor: status === "ready" ? palette.ok : palette.accent,
                       opacity: busyId === String(item.id) ? 0.6 : 1,
                     },
                   ]}
@@ -213,7 +213,7 @@ export function KdsScreen({
                   <Text
                     style={[
                       styles.advanceText,
-                      { color: status === "preparing" ? "#FFFFFF" : palette.accentText },
+                      { color: status === "ready" ? "#FFFFFF" : palette.accentText },
                     ]}
                   >
                     {busyId === String(item.id) ? "Updating…" : next.label}
