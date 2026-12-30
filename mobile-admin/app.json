@@ -4,7 +4,7 @@
     "slug": "meekas-admin",
     "version": "0.1.0",
     "orientation": "default",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.meekas.erp.admin",

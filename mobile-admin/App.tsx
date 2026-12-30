@@ -18,6 +18,7 @@ import {
   Text,
   TextInput,
   View,
+  useColorScheme,
   useWindowDimensions,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -41,6 +42,8 @@ const API_BASE = (
   process.env.EXPO_PUBLIC_API_BASE || "https://77.216.217.129"
 ).replace(/\/$/, "");
 const TENANT_ID = process.env.EXPO_PUBLIC_TENANT_ID || "tenant_001";
+type ThemePreference = "light" | "dark" | "system";
+const THEME_PREFERENCE_KEY = "meekas-admin-theme-preference";
 const adminTokenGet = async (key: string) =>
   Platform.OS === "web"
     ? (typeof window !== "undefined" ? window.localStorage.getItem(key) : null)
@@ -76,6 +79,28 @@ const bankMethodColors: Record<string, string> = {
   Yagout: "#8d1717",
 };
 const bankFilterMethods = ["CBE", "Telebirr", "Abyssinia Bank", "Other Bank", "Card", "Yagout"];
+const SPLASH_FOOD_MARKS: Array<{
+  icon: keyof typeof Ionicons.glyphMap;
+  top: string;
+  left: string;
+  size: number;
+  tone: "gold" | "cream";
+}> = [
+  { icon: "cafe-outline", top: "10%", left: "9%", size: 52, tone: "gold" },
+  { icon: "restaurant-outline", top: "7%", left: "39%", size: 64, tone: "cream" },
+  { icon: "fast-food-outline", top: "13%", left: "72%", size: 56, tone: "gold" },
+  { icon: "pizza-outline", top: "24%", left: "4%", size: 44, tone: "cream" },
+  { icon: "ice-cream-outline", top: "27%", left: "82%", size: 48, tone: "gold" },
+  { icon: "wine-outline", top: "38%", left: "13%", size: 58, tone: "gold" },
+  { icon: "nutrition-outline", top: "40%", left: "78%", size: 47, tone: "cream" },
+  { icon: "fish-outline", top: "54%", left: "5%", size: 50, tone: "cream" },
+  { icon: "cafe-outline", top: "58%", left: "85%", size: 60, tone: "gold" },
+  { icon: "restaurant-outline", top: "69%", left: "16%", size: 48, tone: "gold" },
+  { icon: "fast-food-outline", top: "73%", left: "66%", size: 66, tone: "cream" },
+  { icon: "ice-cream-outline", top: "84%", left: "7%", size: 54, tone: "cream" },
+  { icon: "wine-outline", top: "86%", left: "48%", size: 45, tone: "gold" },
+  { icon: "pizza-outline", top: "82%", left: "82%", size: 50, tone: "cream" },
+];
 
 function canonicalPaymentMethod(method: unknown) {
   const value = String(method || "").trim();
@@ -175,6 +200,7 @@ function cancellationDayLabel(key: string) {
 }
 
 export default function App() {
+  const deviceColorScheme = useColorScheme();
   const [pin, setPin] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -268,11 +294,13 @@ export default function App() {
     null,
   );
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [themePreference, setThemePreference] = useState<ThemePreference>("light");
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const bootPulse = useRef(new Animated.Value(0)).current;
-  // The admin app is intentionally day-theme-only for this visual phase.
-  // The dark palette remains in the source for a later re-enable, but no
-  // session or device preference can switch the live app away from day mode.
-  const themeMode: string = "light";
+  const themeMode: "dark" | "light" =
+    themePreference === "system"
+      ? deviceColorScheme === "dark" ? "dark" : "light"
+      : themePreference;
   const { height: deviceHeight } = useWindowDimensions();
   const palette =
     (themeMode as string) === "dark"
@@ -326,7 +354,12 @@ export default function App() {
     display: "#edfafa",
     messages: "#fff6e5",
   };
-  const pageTint = pageTintByScreen[screen] || palette.surface;
+  const pageTint = themeMode === "light"
+    ? pageTintByScreen[screen] || palette.surface
+    : palette.surface;
+  const accentSurface = (accent: string, lightSurface: string) =>
+    themeMode === "light" ? lightSurface : `${accent}16`;
+  const neutralRowSurface = themeMode === "light" ? "#f7eee5" : palette.surface;
   const themedCard = {
     backgroundColor: pageTint,
     borderColor: pageAccent,
@@ -642,9 +675,8 @@ export default function App() {
     if (method !== "all") void openPaymentMethodHistory(method);
   }
 
-  async function signIn(pinOverride?: string) {
-    const code = pinOverride ?? pin;
-    if (!/^\d{4}$/.test(code)) {
+  async function signIn() {
+    if (!/^\d{4}$/.test(pin)) {
       setError("Enter the four-digit admin PIN.");
       return;
     }
@@ -660,7 +692,7 @@ export default function App() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pin: code }),
+          body: JSON.stringify({ pin }),
         },
       );
       const payload = await response.json().catch(() => ({}));
@@ -674,7 +706,6 @@ export default function App() {
         );
       setPin("");
     } catch (err) {
-      setPin("");
       setError(err instanceof Error ? err.message : "PIN sign-in failed.");
     } finally {
       setBusy(false);
@@ -1266,17 +1297,27 @@ export default function App() {
 
   useEffect(() => {
     const minimumSplash = new Promise<void>((resolve) =>
-      setTimeout(resolve, 450),
+      setTimeout(resolve, 5000),
     );
     void Promise.all([
       adminTokenGet("meekas-admin-access-token"),
+      adminTokenGet(THEME_PREFERENCE_KEY),
       minimumSplash,
     ])
-      .then(([savedToken]) => {
+      .then(([savedToken, savedTheme]) => {
         if (savedToken) setToken(savedToken);
+        if (savedTheme === "light" || savedTheme === "dark" || savedTheme === "system") {
+          setThemePreference(savedTheme);
+        }
       })
       .finally(() => setBooting(false));
   }, []);
+
+  function chooseTheme(nextTheme: ThemePreference) {
+    setThemePreference(nextTheme);
+    setAppearanceOpen(false);
+    void adminTokenSet(THEME_PREFERENCE_KEY, nextTheme);
+  }
 
   useEffect(() => {
     Animated.loop(
@@ -1300,43 +1341,45 @@ export default function App() {
   if (booting) {
     const logoScale = bootPulse.interpolate({
       inputRange: [0, 1],
-      outputRange: [0.96, 1.04],
+      outputRange: [0.97, 1.025],
     });
     const logoOpacity = bootPulse.interpolate({
       inputRange: [0, 1],
-      outputRange: [0.78, 1],
+      outputRange: [0.9, 1],
     });
     return (
       <SafeAreaView
         style={[styles.safe, styles.splash, { backgroundColor: "#000000" }]}
       >
-        <View
-          style={[
-            styles.splashTrace,
-            styles.traceTop,
-            { backgroundColor: palette.gold },
-          ]}
-        />
         <Animated.View
           pointerEvents="none"
           style={[
-            styles.splashSheen,
-            {
-              backgroundColor: palette.gold,
-              opacity: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.04, 0.16] }),
-              transform: [{ rotate: "-24deg" }, { translateX: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [-110, 110] }) }],
-            },
+            styles.splashFoodField,
+            { opacity: bootPulse.interpolate({ inputRange: [0, 1], outputRange: [0.48, 0.72] }) },
           ]}
-        />
-        <View style={[styles.splashTrace, styles.traceMidLeft, { backgroundColor: palette.gold }]} />
-        <View style={[styles.splashTrace, styles.traceMidRight, { backgroundColor: palette.gold }]} />
-        <View
-          style={[
-            styles.splashTrace,
-            styles.traceBottom,
-            { backgroundColor: palette.gold },
-          ]}
-        />
+        >
+          {SPLASH_FOOD_MARKS.map((mark, index) => {
+            const color = mark.tone === "gold" ? "#d8a928" : "#fff8e6";
+            return (
+              <View
+                key={`${mark.icon}-${index}`}
+                style={[
+                  styles.splashFoodMark,
+                  {
+                    width: mark.size,
+                    height: mark.size,
+                    borderRadius: mark.size / 2,
+                    top: mark.top as any,
+                    left: mark.left as any,
+                    borderColor: mark.tone === "gold" ? "rgba(216,169,40,0.30)" : "rgba(255,248,230,0.19)",
+                  },
+                ]}
+              >
+                <Ionicons name={mark.icon} size={Math.round(mark.size * 0.45)} color={color} />
+              </View>
+            );
+          })}
+        </Animated.View>
         <Animated.Image
           source={require("./assets/icon-main.png")}
           style={[
@@ -1350,106 +1393,51 @@ export default function App() {
   }
 
   if (!token) {
-    const keypad = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "back"] as const;
-    const handleKey = (key: string) => {
-      if (busy) return;
-      if (key === "clear") {
-        setPin("");
-        setError("");
-        return;
-      }
-      if (key === "back") {
-        setPin((prev) => prev.slice(0, -1));
-        setError("");
-        return;
-      }
-      if (pin.length >= 4) return;
-      const next = `${pin}${key}`;
-      setPin(next);
-      setError("");
-      if (next.length === 4) {
-        void signIn(next);
-      }
-    };
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
         <StatusBar style={(themeMode as string) === "dark" ? "light" : "dark"} />
-        <View style={[styles.container, { alignItems: "center", justifyContent: "center" }]}>
-          <Image
-            source={require("./assets/icon-main.png")}
-            style={{ width: 72, height: 72, marginBottom: 18 }}
-            resizeMode="contain"
-          />
+        <View style={styles.container}>
           <Text style={[styles.eyebrow, { color: palette.gold }]}>
             MEEKAS
           </Text>
-          <Text style={[styles.title, { color: palette.text, fontSize: 30, textAlign: "center" }]}>
-            Admin sign-in
+          <Text style={[styles.title, { color: palette.text }]}>
+            Admin mobile
           </Text>
-          <Text style={[styles.subtitle, { color: palette.muted, textAlign: "center", marginBottom: 24 }]}>
-            Enter your four-digit PIN to open reports and approvals.
+          <Text style={[styles.subtitle, { color: palette.muted }]}>
+            Enter your admin PIN to view reports and administrative information.
           </Text>
-          <View style={{ flexDirection: "row", gap: 14, marginBottom: 18 }} accessibilityLabel="Four digit PIN indicator">
-            {[0, 1, 2, 3].map((index) => (
-              <View
-                key={index}
-                style={{
-                  width: 16,
-                  height: 16,
-                  borderRadius: 8,
-                  borderWidth: 2,
-                  borderColor: pin.length > index ? palette.gold : palette.border,
-                  backgroundColor: pin.length > index ? palette.gold : "transparent",
-                }}
-              />
-            ))}
-          </View>
-          {busy ? (
-            <ActivityIndicator color={palette.gold} style={{ height: 28, marginBottom: 12 }} />
-          ) : (
-            <Text style={[styles.error, { minHeight: 28, marginTop: 0, marginBottom: 12, textAlign: "center", color: themeMode === "dark" ? "#fca5a5" : "#b91c1c" }]}>
-              {error}
-            </Text>
-          )}
-          <View style={{ width: 268, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 12 }}>
-            {keypad.map((key) => {
-              const isAction = key === "clear" || key === "back";
-              return (
-                <Pressable
-                  key={key}
-                  disabled={busy}
-                  onPress={() => handleKey(key)}
-                  accessibilityLabel={key === "clear" ? "Clear PIN" : key === "back" ? "Delete digit" : `Digit ${key}`}
-                  style={({ pressed }) => ({
-                    width: 80,
-                    height: 58,
-                    borderRadius: 16,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderWidth: 1,
-                    borderColor: palette.border,
-                    backgroundColor: pressed ? palette.border : palette.surface,
-                    opacity: busy ? 0.5 : 1,
-                  })}
-                >
-                  {key === "back" ? (
-                    <Ionicons name="backspace-outline" size={22} color={palette.muted} />
-                  ) : (
-                    <Text
-                      style={{
-                        color: isAction ? palette.muted : palette.text,
-                        fontSize: isAction ? 13 : 22,
-                        fontWeight: isAction ? "700" : "800",
-                        fontVariant: ["tabular-nums"],
-                      }}
-                    >
-                      {key === "clear" ? "Clear" : key}
-                    </Text>
-                  )}
-                </Pressable>
-              );
-            })}
-          </View>
+          <TextInput
+            value={pin}
+            onChangeText={(value) =>
+              setPin(value.replace(/\D/g, "").slice(0, 4))
+            }
+            keyboardType="number-pad"
+            secureTextEntry
+            maxLength={4}
+            placeholder="••••"
+            placeholderTextColor="#776b54"
+            style={[
+              styles.pin,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                color: palette.text,
+              },
+            ]}
+            accessibilityLabel="Admin PIN"
+          />
+          {!!error && <Text style={styles.error}>{error}</Text>}
+          <Pressable
+            style={[styles.button, busy && styles.buttonDisabled]}
+            onPress={signIn}
+            disabled={busy}
+          >
+            {busy ? (
+              <ActivityIndicator color="#17130b" />
+            ) : (
+              <Text style={styles.buttonText}>Continue</Text>
+            )}
+          </Pressable>
         </View>
       </SafeAreaView>
     );
@@ -1460,11 +1448,20 @@ export default function App() {
       <StatusBar style={(themeMode as string) === "dark" ? "light" : "dark"} />
       <View pointerEvents="none" style={styles.backgroundArt}>
         <LinearGradient
-          colors={themeMode === "dark" ? ["#14110c", "#1d1710", "#14110c"] : ["#f7f5f2", "#efe9e0", "#f7f5f2"]}
+          colors={themeMode === "dark" ? ["#17130b", "#211b10", "#17130b"] : ["#fbf6ee", "#f1e4d6", "#fbf6ee"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
+        <View style={[styles.artOrb, styles.artOrbGold]} />
+        <View style={[styles.artOrb, styles.artOrbPeach]} />
+        <View style={styles.artRingLarge} />
+        <View style={styles.artRingSmall} />
+        <Text style={[styles.artGlyph, styles.artGlyphTop]}>✦</Text>
+        <Text style={[styles.artGlyph, styles.artGlyphBottom]}>◌</Text>
+        <Text style={[styles.artGlyph, styles.artGlyphCoffee]}>☕</Text>
+        <Text style={[styles.artGlyph, styles.artGlyphPlate]}>◉</Text>
+        <Text style={[styles.artGlyph, styles.artGlyphLeaf]}>⌁</Text>
       </View>
       <ScrollView
         contentContainerStyle={[
@@ -1505,6 +1502,18 @@ export default function App() {
           </View>
           <View style={styles.headerActions}>
             <Pressable
+              style={[styles.appearanceButton, { borderColor: palette.border, backgroundColor: palette.surface, ...themedDepth }]}
+              accessibilityRole="button"
+              accessibilityLabel="Choose app appearance"
+              onPress={() => setAppearanceOpen(true)}
+            >
+              <Ionicons
+                name={themeMode === "dark" ? "moon" : "sunny"}
+                size={18}
+                color={palette.gold}
+              />
+            </Pressable>
+            <Pressable
               style={[
                 styles.signOutButton,
                 {
@@ -1542,7 +1551,9 @@ export default function App() {
               style={[
                 styles.statusBanner,
                 {
-                  backgroundColor: session ? "#eef2e8" : "#f8eee4",
+                  backgroundColor: session
+                    ? themeMode === "light" ? "#eef2e8" : "#1b2a20"
+                    : themeMode === "light" ? "#f8eee4" : "#2b2110",
                   borderColor: session ? "#6d7b5b" : pageAccent,
                   ...themedDepth,
                   shadowColor: session ? "#6d7b5b" : pageAccent,
@@ -1596,6 +1607,7 @@ export default function App() {
                         styles.tabText,
                         item === "sessions" && styles.foodBeveragesTabText,
                         screen === item && styles.tabTextActive,
+                        { color: screen === item ? "#17130b" : palette.text },
                       ]}
                     >
                       {item === "sessions" ? "F&B" : item === "inventory" ? "Inventory" : item}
@@ -1843,13 +1855,14 @@ export default function App() {
           <View style={styles.metrics}>
             <Metric
               size="wide"
-              icon="wallet-outline"
-              label="Today's revenue"
+              icon="bag-handle-outline"
+              label=""
               value={formatCurrency(liveSummary.revenue)}
               pulse={bootPulse}
               palette={palette}
+              themeMode={themeMode}
               accent="#c99510"
-              tint={themeMode === "dark" ? "#261f12" : "#fffbf2"}
+              tint="#fff8e8"
               onPress={() => {
                 setScreen("sessions");
               }}
@@ -1857,20 +1870,22 @@ export default function App() {
             <BankCard
               pulse={bootPulse}
               palette={palette}
+              themeMode={themeMode}
               onPress={() => {
                 setScreen("banks");
                 void loadBankReport();
               }}
             />
             <Metric
-              icon="tv-outline"
+              icon="lock-open-outline"
               label="KDS"
-              value={`${kitchenOrders.filter((o: any) => ["queued", "preparing", "ready"].includes(String(o.status || "").toLowerCase())).length} active`}
-              labelFontSize={15}
+              value=""
+              labelFontSize={20}
               pulse={bootPulse}
               palette={palette}
+              themeMode={themeMode}
               accent="#159a9c"
-              tint={themeMode === "dark" ? "#162626" : "#f2fafa"}
+              tint="#eefafa"
               onPress={() => setScreen("display")}
             />
             <Pressable
@@ -1886,27 +1901,44 @@ export default function App() {
                 setScreen("salesDetails");
               }}
             >
-              <View
+              <LinearGradient
+                pointerEvents="none"
+                colors={["rgba(92,120,200,0.18)", "rgba(92,120,200,0)"]}
+                style={styles.metricGlow}
+              />
+              <Animated.View
                 style={[
                   styles.metricIcon,
                   {
-                    backgroundColor: themeMode === "dark" ? "rgba(216,169,40,0.12)" : "#f4f1ec",
-                    borderColor: palette.border,
+                  backgroundColor: themeMode === "light" ? "#f0f4ff" : "rgba(92,120,200,0.18)",
+                    borderColor: "rgba(92,120,200,0.38)",
+                    transform: [
+                      {
+                        scale: bootPulse.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.96, 1.04],
+                        }),
+                      },
+                      { perspective: 500 },
+                      {
+                        rotateY: bootPulse.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: ["-2deg", "2deg"],
+                        }),
+                      },
+                    ],
                   },
                 ]}
               >
                 <Ionicons
                   name="calendar-outline"
-                  size={28}
-                  color={palette.gold}
+                  size={32}
+                  color="#5c78c8"
                 />
-              </View>
+              </Animated.View>
               <View style={styles.metricCopy}>
-                <Text style={[styles.metricLabel, { color: palette.muted, fontSize: 15 }]}>
+                <Text style={[styles.metricLabel, { color: palette.muted, fontSize: 20 }]}>
                   Sales
-                </Text>
-                <Text style={[styles.metricValue, { color: palette.text, fontSize: 18, fontVariant: ["tabular-nums"] }]}>
-                  {Number(liveSummary.total_tickets || 0)} orders
                 </Text>
               </View>
             </Pressable>
@@ -1963,8 +1995,8 @@ export default function App() {
                             ? styles.quickCardFinance
                         : null,
                     {
-                      backgroundColor: themeMode === "dark" ? palette.surface : item.tint,
-                      borderColor: themeMode === "dark" ? palette.border : `${item.accent}66`,
+                      backgroundColor: themeMode === "light" ? item.tint : `${item.accent}18`,
+                      borderColor: item.accent,
                       ...themedDepth,
                     },
                   ]}
@@ -1973,24 +2005,44 @@ export default function App() {
                     if (item.target === "hr") void loadHrReport();
                   }}
                 >
-                  <View
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={[`${item.accent}24`, `${item.accent}00`]}
+                    style={styles.quickCardGlow}
+                  />
+                  <Animated.View
                     style={[
                       styles.quickIcon,
                       {
                         backgroundColor:
-                          themeMode === "dark" ? "rgba(216,169,40,0.12)" : `${item.accent}14`,
+                          themeMode === "light" ? `${item.accent}18` : "rgba(216,169,40,0.12)",
                         borderRadius: 16,
                         padding: 7,
-                        borderColor: `${item.accent}44`,
+                        borderColor: `${item.accent}66`,
+                        transform: [
+                          {
+                            scale: bootPulse.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0.96, 1.04],
+                            }),
+                          },
+                          { perspective: 500 },
+                          {
+                            rotateY: bootPulse.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: ["-2deg", "2deg"],
+                            }),
+                          },
+                        ],
                       },
                     ]}
                   >
                     <Ionicons
                       name={item.icon as any}
-                      size={26}
+                      size={28}
                       color={item.accent}
                     />
-                  </View>
+                  </Animated.View>
                   <View style={styles.quickCopy}>
                     <Text style={[styles.quickLabel, item.label === "HR" && styles.quickLabelLarge, { color: palette.text }]}> 
                       {item.label}
@@ -2096,7 +2148,7 @@ export default function App() {
                       <Animated.View key={method} style={[styles.bankMethodFloat, styles.bankMethodFloatActive, { transform: [{ scale: bankFilterPulse }, { translateY: bankFilterPulse.interpolate({ inputRange: [1, 1.2], outputRange: [0, -8] }) }, { perspective: 500 }, { rotateY: bankFilterPulse.interpolate({ inputRange: [1, 1.2], outputRange: ["0deg", "8deg"] }) }] }]}> 
                         <Pressable
                           accessibilityLabel={`Filter transfers by ${method}`}
-                          style={[styles.bankMethodFilter, bankMethodFilter === method && { borderColor: methodColor, backgroundColor: `${methodColor}18` }]}
+                          style={[styles.bankMethodFilter, { backgroundColor: themeMode === "light" ? "rgba(255,255,255,0.48)" : palette.surface, borderColor: themeMode === "light" ? "rgba(118,107,89,0.28)" : palette.border }, bankMethodFilter === method && { borderColor: methodColor, backgroundColor: `${methodColor}18` }]}
                           onPress={() => selectBankMethod(method)}
                         >
                           {icon.image ? (
@@ -2110,7 +2162,7 @@ export default function App() {
                         <View key={method} style={styles.bankMethodFloat}>
                           <Pressable
                             accessibilityLabel={`Filter transfers by ${method}`}
-                            style={styles.bankMethodFilter}
+                            style={[styles.bankMethodFilter, { backgroundColor: themeMode === "light" ? "rgba(255,255,255,0.48)" : palette.surface, borderColor: themeMode === "light" ? "rgba(118,107,89,0.28)" : palette.border }]}
                             onPress={() => selectBankMethod(method)}
                           >
                             {icon.image ? (
@@ -2372,8 +2424,8 @@ export default function App() {
               <Text style={[styles.cardTitle, themedCardTitle]}>Waiter totals</Text>
               {(report?.waiter_totals || []).slice(0, 5).map((waiter: any) => (
                 <View key={waiter.name} style={styles.orderRow}>
-                  <Text style={styles.orderName}>{waiter.name}</Text>
-                  <Text style={styles.orderMeta}>
+                  <Text style={[styles.orderName, { color: palette.text }]}>{waiter.name}</Text>
+                  <Text style={[styles.orderMeta, { color: palette.muted }]}>
                     {waiter.orders} orders ·{" "}
                     {formatCurrency(waiter.revenue)}
                   </Text>
@@ -2386,7 +2438,7 @@ export default function App() {
           </>
         )}
         {screen === "waiters" && (
-          <View style={[styles.card, styles.reportCard, themedCard, { backgroundColor: "#f4efff", borderColor: "#7d5bc6", shadowColor: "#7d5bc6" }]}>
+          <View style={[styles.card, styles.reportCard, themedCard, { backgroundColor: accentSurface("#7d5bc6", "#f4efff"), borderColor: "#7d5bc6", shadowColor: "#7d5bc6" }]}>
             <Text style={[styles.cardTitle, themedCardTitle]}>Waiter performance</Text>
             <View style={styles.sortButtons}>
               <Pressable
@@ -2491,7 +2543,7 @@ export default function App() {
                 </View>
               </View>
             </View>
-            <Text style={styles.sectionLabel}>Payment methods</Text>
+            <Text style={[styles.sectionLabel, { color: palette.gold }]}>Payment methods</Text>
             {Object.entries(financeReport?.payment_method_totals || {}).map(
               ([method, amount]) => (
                 <View key={method} style={[styles.orderRow, styles.financeMethodRow, { borderBottomColor: `${pageAccent}35` }]}>
@@ -2512,7 +2564,7 @@ export default function App() {
         )}
         {screen === "salesDetails" && (
           <View style={[styles.card, styles.reportCard, themedCard, styles.financePageCard, styles.salesDetailsRowsContainer]}>
-            <View style={styles.salesDatePickerRow}>
+            <View style={[styles.salesDatePickerRow, { backgroundColor: neutralRowSurface, borderColor: `${pageAccent}55` }]}>
               <Ionicons name="calendar-outline" size={25} color={pageAccent} />
               <Pressable style={styles.salesDatePickerCopy} onPress={() => setDatePicker("from")}>
                 <Text style={[styles.salesDatePickerLabel, { color: palette.muted }]}>Start date</Text>
@@ -2528,7 +2580,7 @@ export default function App() {
             </View>
             <View style={styles.dailySalesRows}>
       {lastSevenSalesRows.map((day) => (
-                <Pressable key={day.dayKey} style={[styles.sessionReportRow, { borderBottomColor: `${pageAccent}45`, borderLeftColor: pageAccent, backgroundColor: "#f7eee5" }]} onPress={() => setSelectedSalesDay(day.dayKey)}>
+                <Pressable key={day.dayKey} style={[styles.sessionReportRow, { borderBottomColor: `${pageAccent}45`, borderLeftColor: pageAccent, backgroundColor: neutralRowSurface }]} onPress={() => setSelectedSalesDay(day.dayKey)}>
                   <View style={styles.sessionReportCopy}>
                     <Text style={[styles.orderName, { color: palette.text }]}>Daily sales</Text>
                     <Text style={[styles.orderMeta, { color: palette.muted }]}>{formatCurrency(day.revenue)} total sales</Text>
@@ -2553,7 +2605,7 @@ export default function App() {
                 const report = posSessionReports[String(item.id)] || (String(item.id) === String(session?.id) ? sessionReport : null);
                 const fallbackName = `MEEKAS POS ${String(Math.max(1, sessions.length - index)).padStart(4, "0")}`;
                 return (
-                  <Pressable key={String(item.id)} style={[styles.sessionReportRow, { borderBottomColor: `${pageAccent}45`, borderLeftColor: pageAccent, backgroundColor: "#f7eee5" }]} onPress={() => setSelectedPosSession(item)}>
+                  <Pressable key={String(item.id)} style={[styles.sessionReportRow, { borderBottomColor: `${pageAccent}45`, borderLeftColor: pageAccent, backgroundColor: neutralRowSurface }]} onPress={() => setSelectedPosSession(item)}>
                     <View style={styles.sessionReportCopy}>
                       <Text style={[styles.orderName, { color: palette.text }]}>{item.display_name || fallbackName}</Text>
                       <Text style={[styles.orderMeta, { color: palette.muted }]}>{formatCurrency(report?.summary?.revenue)} total sales</Text>
@@ -3351,6 +3403,52 @@ export default function App() {
           </View>
         </View>
       </Modal>
+      <Modal
+        visible={appearanceOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAppearanceOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.appearanceModal, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>Appearance</Text>
+                <Text style={[styles.modalMeta, { color: palette.muted }]}>Choose how MEEKAS looks on this device.</Text>
+              </View>
+              <Pressable onPress={() => setAppearanceOpen(false)} accessibilityLabel="Close appearance settings">
+                <Ionicons name="close" size={25} color={palette.muted} />
+              </Pressable>
+            </View>
+            {([
+              ["light", "Light", "sunny-outline", "Keep the current day theme"],
+              ["dark", "Dark", "moon-outline", "Use the MEEKAS dark palette"],
+              ["system", "System", "phone-portrait-outline", "Follow this phone's setting"],
+            ] as const).map(([value, label, icon, detail]) => {
+              const selected = themePreference === value;
+              return (
+                <Pressable
+                  key={value}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${label} appearance. ${detail}`}
+                  onPress={() => chooseTheme(value)}
+                  style={[styles.appearanceOption, { borderColor: selected ? palette.gold : palette.border, backgroundColor: selected ? `${palette.gold}16` : palette.bg }]}
+                >
+                  <View style={[styles.appearanceIcon, { backgroundColor: `${palette.gold}1F` }]}>
+                    <Ionicons name={icon} size={20} color={palette.gold} />
+                  </View>
+                  <View style={styles.appearanceCopy}>
+                    <Text style={[styles.appearanceOptionTitle, { color: palette.text }]}>{label}</Text>
+                    <Text style={[styles.appearanceOptionDetail, { color: palette.muted }]}>{detail}</Text>
+                  </View>
+                  {selected && <Ionicons name="checkmark-circle" size={22} color={palette.gold} />}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -3366,6 +3464,7 @@ function Metric({
   onPress,
   accent = palette.gold,
   tint = palette.surface,
+  themeMode,
 }: {
   size?: "wide" | "top" | "normal";
   icon: keyof typeof Ionicons.glyphMap;
@@ -3376,6 +3475,7 @@ function Metric({
   onPress?: () => void;
   accent?: string;
   tint?: string;
+  themeMode: "light" | "dark";
   palette: {
     gold: string;
     text: string;
@@ -3391,22 +3491,37 @@ function Metric({
         colors={[`${accent}2e`, `${accent}00`]}
         style={styles.metricGlow}
       />
-      <View
+      <Animated.View
         style={[
           styles.metricIcon,
           size === "top" && styles.metricIconCompact,
           {
             backgroundColor: `${accent}18`,
-            borderColor: `${accent}55`,
+            borderColor: `${accent}66`,
+            transform: [
+              {
+                scale: pulse.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.96, 1.04],
+                }),
+              },
+              { perspective: 500 },
+              {
+                rotateY: pulse.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: ["-2deg", "2deg"],
+                }),
+              },
+            ],
           },
         ]}
       >
         <Ionicons
           name={icon}
-          size={size === "top" ? 26 : 30}
+          size={size === "top" ? 27 : 32}
           color={accent}
         />
-      </View>
+      </Animated.View>
       <View
         style={[styles.metricCopy, size === "top" && styles.metricCopyCompact]}
       >
@@ -3426,7 +3541,7 @@ function Metric({
             style={[
               styles.metricValue,
               size === "top" && styles.metricValueCompact,
-              { color: palette.text, fontVariant: ["tabular-nums"] },
+              { color: palette.text },
             ]}
           >
             {value}
@@ -3442,10 +3557,10 @@ function Metric({
         size === "wide" && styles.metricWide,
         size === "top" && styles.metricTop,
         {
-          backgroundColor: tint,
+          backgroundColor: themeMode === "light" ? tint : `${accent}18`,
           borderColor: accent,
           shadowColor: accent,
-          shadowOpacity: 0.14,
+          shadowOpacity: themeMode === "light" ? 0.14 : 0.28,
           shadowRadius: 12,
           shadowOffset: { width: 0, height: 5 },
           elevation: 3,
@@ -3462,10 +3577,10 @@ function Metric({
         size === "wide" && styles.metricWide,
         size === "top" && styles.metricTop,
         {
-          backgroundColor: tint,
+          backgroundColor: themeMode === "light" ? tint : `${accent}18`,
           borderColor: accent,
           shadowColor: accent,
-          shadowOpacity: 0.14,
+          shadowOpacity: themeMode === "light" ? 0.14 : 0.28,
           shadowRadius: 12,
           shadowOffset: { width: 0, height: 5 },
           elevation: 3,
@@ -3480,15 +3595,21 @@ function Metric({
 function BankCard({
   pulse,
   palette,
+  themeMode,
   onPress,
 }: {
   pulse: Animated.Value;
-  palette: { text: string };
+  palette: { text: string; surface: string; border: string };
+  themeMode: "light" | "dark";
   onPress: () => void;
 }) {
   return (
     <Pressable
-      style={[styles.metric, styles.metricTop, styles.bankHomeCard]}
+      style={[styles.metric, styles.metricTop, styles.bankHomeCard, {
+        backgroundColor: themeMode === "light" ? "#fff4e8" : "rgba(237,138,54,0.16)",
+        borderColor: themeMode === "light" ? "#ed8a36" : "rgba(237,138,54,0.70)",
+        shadowOpacity: themeMode === "light" ? 0.16 : 0.28,
+      }]}
       onPress={onPress}
     >
       <LinearGradient
@@ -3496,13 +3617,24 @@ function BankCard({
         colors={["rgba(237,138,54,0.24)", "rgba(237,138,54,0)"]}
         style={styles.metricGlow}
       />
-      <View style={styles.bankHomeIcons}>
+      <Animated.View
+        style={[
+          styles.bankHomeIcons,
+          {
+            transform: [
+              { scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.04] }) },
+              { perspective: 500 },
+              { rotateY: pulse.interpolate({ inputRange: [0, 1], outputRange: ["-2deg", "2deg"] }) },
+            ],
+          },
+        ]}
+      >
         {Object.entries(bankIconAssets).filter(([method]) => method !== "Yagout").map(([method, source]) => (
           <View key={method} style={styles.bankHomeIconFrame}>
             <Image source={source} style={styles.bankHomeIcon} resizeMode="contain" />
           </View>
         ))}
-      </View>
+      </Animated.View>
     </Pressable>
   );
 }
@@ -3570,18 +3702,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
+    position: "relative",
   },
-  splashTrace: { position: "absolute", height: 1, width: 110, opacity: 0.22 },
-  splashSheen: { position: "absolute", width: 28, height: 330, borderRadius: 16 },
-  traceTop: { top: "29%", left: "7%", transform: [{ rotate: "-28deg" }] },
-  traceBottom: {
-    bottom: "29%",
-    right: "7%",
-    transform: [{ rotate: "-28deg" }],
-  },
-  traceMidLeft: { top: "43%", left: "2%", width: 90, transform: [{ rotate: "18deg" }] },
-  traceMidRight: { top: "56%", right: "2%", width: 90, transform: [{ rotate: "18deg" }] },
-  splashLogo: { width: 235, height: 235, shadowColor: "#d8a928", shadowOpacity: 0.36, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 10 },
+  splashFoodField: { ...StyleSheet.absoluteFill, overflow: "hidden" },
+  splashFoodMark: { position: "absolute", alignItems: "center", justifyContent: "center", borderWidth: 1 },
+  splashLogo: { width: 218, height: 218 },
   container: { flex: 1, padding: 28, justifyContent: "center" },
   dashboardContainer: {
     justifyContent: "flex-start",
@@ -3619,6 +3744,14 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  appearanceButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderRadius: 20,
+  },
   eyebrow: {
     color: "#d8a928",
     fontSize: 12,
@@ -3693,6 +3826,12 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   signOutText: { fontSize: 13, fontWeight: "900" },
+  appearanceModal: { width: "88%", maxWidth: 420, borderWidth: 1, borderRadius: 22, padding: 20 },
+  appearanceOption: { minHeight: 70, borderWidth: 1, borderRadius: 16, paddingHorizontal: 13, paddingVertical: 11, flexDirection: "row", alignItems: "center", gap: 12, marginTop: 10 },
+  appearanceIcon: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
+  appearanceCopy: { flex: 1 },
+  appearanceOptionTitle: { fontSize: 15, fontWeight: "900" },
+  appearanceOptionDetail: { fontSize: 12, lineHeight: 17, marginTop: 2 },
   backButton: { alignSelf: "flex-start", marginTop: 24, paddingVertical: 8 },
   backText: { color: "#d8a928", fontSize: 14, fontWeight: "900" },
   pageHeader: {
@@ -4307,14 +4446,10 @@ const styles = StyleSheet.create({
   },
   bankHomeIcon: { width: 32, height: 32 },
   bankHomeLabel: { fontSize: 14, fontWeight: "900", marginTop: 3, zIndex: 1, letterSpacing: 0.4 },
+  // The home cards deliberately use one surface. Keeping this transparent
+  // removes the former inset band behind each card's content.
   metricGlow: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 48,
-    borderRadius: 14,
-    zIndex: 0,
+    display: "none",
   },
   metricIcon: {
     width: 40,
