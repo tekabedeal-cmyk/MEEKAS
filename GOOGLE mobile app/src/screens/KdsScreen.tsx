@@ -60,9 +60,9 @@ function getKitchenStage(items: ReturnType<typeof getKitchenItems>): "queued" | 
   return "queued";
 }
 
-function nextStatusFor(status: "queued" | "ready" | "completed" | null): { target: string; label: string } | null {
-  if (status === "queued") return { target: "ready", label: "Ready" };
-  if (status === "ready") return { target: "completed", label: "Completed" };
+function nextStatusFor(status: "queued" | "ready" | "completed" | null): string | null {
+  if (status === "queued") return "Ready";
+  if (status === "ready") return "Completed";
   return null;
 }
 
@@ -72,17 +72,14 @@ export function KdsScreen({
   wsConnected,
   refreshing,
   onRefresh,
-  onAdvanceStatus,
 }: {
   palette: Palette;
   orders: ErpOrder[];
   wsConnected: boolean;
   refreshing: boolean;
   onRefresh: () => void;
-  onAdvanceStatus: (order: ErpOrder, status: string) => Promise<void>;
 }) {
   const [filter, setFilter] = useState<KdsFilter>("queued");
-  const [busyId, setBusyId] = useState<string | null>(null);
 
   const { width } = useWindowDimensions();
   const wideLayout = width >= 700;
@@ -102,15 +99,6 @@ export function KdsScreen({
         return bTime - aTime;
       });
   }, [filter, orders]);
-
-  const handleAdvance = async (order: ErpOrder, target: string) => {
-    setBusyId(String(order.id));
-    try {
-      await onAdvanceStatus(order, target);
-    } finally {
-      setBusyId(null);
-    }
-  };
 
   return (
     <View style={styles.container}>
@@ -220,14 +208,15 @@ export function KdsScreen({
 
               {next ? (
                 <Pressable
-                  disabled={busyId === String(item.id)}
-                  onPress={() => handleAdvance(item, next.target)}
+                  disabled
                   accessibilityRole="button"
+                  accessibilityState={{ disabled: true }}
+                  accessibilityHint="Kitchen status can only be changed in the ERP."
                   style={[
                     styles.advanceBtn,
                     {
                       backgroundColor: status === "ready" ? palette.ok : palette.accent,
-                      opacity: busyId === String(item.id) ? 0.6 : 1,
+                      opacity: 0.58,
                     },
                   ]}
                 >
@@ -237,7 +226,7 @@ export function KdsScreen({
                       { color: status === "ready" ? "#FFFFFF" : palette.accentText },
                     ]}
                   >
-                    {busyId === String(item.id) ? "Updating…" : next.label}
+                    {next}
                   </Text>
                 </Pressable>
               ) : null}

@@ -28,7 +28,6 @@ import {
   loadSalesDetails,
   loginWithPin,
   reconcileBankTransaction,
-  updateKitchenItemStatus,
 } from "./src/api/client";
 import type {
   AdminSnapshot,
@@ -510,38 +509,6 @@ function AdminAppShell() {
     [showToast, token]
   );
 
-  const handleAdvanceKds = useCallback(
-    async (order: ErpOrder, status: string) => {
-      if (!token) return;
-      try {
-        const kitchenItems = (order.items || []).map((item, index) => ({ item, index }))
-          .filter(({ item }) =>
-            !item.is_cancelled && String(item.display_category || "kitchen").trim().toLowerCase() === "kitchen"
-          );
-        const rank: Record<string, number> = { queued: 0, preparing: 1, ready: 2, completed: 3 };
-        for (const { item, index } of kitchenItems) {
-          const itemStatus = String(item.status || "queued").trim().toLowerCase();
-          if ((rank[itemStatus] ?? 0) >= (rank[status] ?? Number.MAX_SAFE_INTEGER)) continue;
-          await updateKitchenItemStatus(
-            { token },
-            order.id,
-            Number.isInteger(item.kds_item_index) ? item.kds_item_index! : index,
-            status
-          );
-        }
-        showToast(`Order marked ${status}`, "ok");
-        const orders = await loadKitchenOrders({ token });
-        setSnapshot((prev) => (prev ? { ...prev, kitchenOrders: orders } : prev));
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : "Could not update kitchen status",
-          "danger"
-        );
-      }
-    },
-    [showToast, token]
-  );
-
   // Derived badge counts
   const pendingBankCount = useMemo(
     () =>
@@ -734,7 +701,6 @@ function AdminAppShell() {
             wsConnected={wsConnected}
             refreshing={refreshing}
             onRefresh={() => refreshSnapshot(true)}
-            onAdvanceStatus={handleAdvanceKds}
           />
         ) : null}
 
