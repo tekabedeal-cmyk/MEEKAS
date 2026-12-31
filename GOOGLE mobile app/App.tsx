@@ -333,7 +333,7 @@ function AdminAppShell() {
     async (event: GroupedBankEvent, action: "verify" | "not-received", note: string) => {
       if (!token) return;
       const previous = snapshot;
-      const nextStatus = action === "verify" ? "verified" : "not_received";
+      const nextStatus = action === "verify" ? "received" : "not_received";
       const ids = new Set(event.payment_ids);
 
       // Optimistic update across every ticket row linked to this bank transfer event
@@ -343,7 +343,7 @@ function AdminAppShell() {
               ...prev,
               transactions: prev.transactions.map((tx) =>
                 ids.has(Number(tx.id))
-                  ? { ...tx, verification_status: nextStatus, verification_note: note }
+                  ? { ...tx, bank_reconciliation_status: nextStatus }
                   : tx
               ),
             }
@@ -431,7 +431,7 @@ function AdminAppShell() {
   const pendingBankCount = useMemo(
     () =>
       groupBankEvents(snapshot?.transactions || []).filter(
-        (e) => e.method.toLowerCase() !== "cash" && e.verification_status === "pending"
+        (e) => e.method.toLowerCase() !== "cash" && e.reconciliation_status === "pending"
       ).length,
     [snapshot?.transactions]
   );

@@ -93,7 +93,7 @@ export function BanksScreen({
   const pendingTotal = useMemo(
     () =>
       transferEvents
-        .filter((e) => e.verification_status === "pending")
+        .filter((e) => e.reconciliation_status === "pending")
         .reduce((sum, e) => sum + e.amount, 0),
     [transferEvents]
   );
@@ -299,15 +299,15 @@ export function BanksScreen({
           const isCash = item.method.toLowerCase() === "cash";
           const logo = BANK_LOGOS[item.method];
           const tone =
-            item.verification_status === "verified"
+            item.reconciliation_status === "received"
               ? "ok"
-              : item.verification_status === "not_received"
+              : item.reconciliation_status === "not_received"
                 ? "danger"
                 : "warn";
           const label =
-            item.verification_status === "verified"
+            item.reconciliation_status === "received"
               ? "Verified"
-              : item.verification_status === "not_received"
+              : item.reconciliation_status === "not_received"
                 ? "Not received"
                 : "Pending";
 
@@ -357,7 +357,7 @@ export function BanksScreen({
                 </View>
               </View>
 
-              {!isCash && item.verification_status !== "verified" ? (
+              {!isCash && item.reconciliation_status !== "received" ? (
                 <View style={styles.actionsRow}>
                   <Pressable
                     onPress={() => setPendingAction({ event: item, action: "not-received" })}

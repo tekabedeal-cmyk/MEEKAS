@@ -136,6 +136,8 @@ export interface BankTransaction {
   status?: string;
   verification_status?: string;
   bank_verification_status?: string;
+  bank_reconciliation_status?: string;
+  metadata?: Record<string, unknown>;
   verification_note?: string;
   table_number?: string;
   table_name?: string;
@@ -149,7 +151,7 @@ export interface GroupedBankEvent {
   ticket_numbers: string[];
   method: string;
   amount: number;
-  verification_status: "verified" | "not_received" | "pending";
+  reconciliation_status: "received" | "not_received" | "pending";
   table_label: string;
   waiter_name: string;
   created_at: string;

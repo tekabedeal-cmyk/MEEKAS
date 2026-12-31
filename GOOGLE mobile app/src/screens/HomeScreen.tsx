@@ -57,7 +57,7 @@ export function HomeScreen({
 
   const groupedBanks = groupBankEvents(snapshot?.transactions || []);
   const pendingBankEvents = groupedBanks.filter(
-    (e) => e.method.toLowerCase() !== "cash" && e.verification_status === "pending"
+    (e) => e.method.toLowerCase() !== "cash" && e.reconciliation_status === "pending"
   );
   const pendingBankTotal = pendingBankEvents.reduce((sum, e) => sum + e.amount, 0);
 

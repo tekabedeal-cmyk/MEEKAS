@@ -26,6 +26,14 @@ export function canonicalPaymentMethod(method: unknown): string {
   return PAYMENT_METHOD_ALIASES[raw.toLowerCase()] || raw || "Unknown";
 }
 
+export function bankReconciliationStatus(payment: BankTransaction): "received" | "not_received" | "pending" {
+  const metadataStatus = payment.metadata?.bank_reconciliation_status;
+  const raw = String(payment.bank_reconciliation_status ?? payment.bank_verification_status ?? metadataStatus ?? "pending").toLowerCase();
+  if (raw === "received" || raw === "verified") return "received";
+  if (raw === "not_received" || raw === "not received") return "not_received";
+  return "pending";
+}
+
 export function formatCurrency(value: unknown): string {
   const amount = Number(value || 0);
   const safe = Number.isFinite(amount) ? amount : 0;
@@ -104,7 +112,7 @@ export function groupBankEvents(payments: BankTransaction[]): GroupedBankEvent[]
       ticket_numbers: string[];
       method: string;
       amount: number;
-      allVerified: boolean;
+      allReceived: boolean;
       anyNotReceived: boolean;
       table_label: string;
       waiter_name: string;
@@ -117,8 +125,8 @@ export function groupBankEvents(payments: BankTransaction[]): GroupedBankEvent[]
     const existing = map.get(eventId);
     const ticket = String(payment.order_ref || payment.order_ticket || payment.order_id || "");
     const method = canonicalPaymentMethod(payment.method);
-    const status = String(payment.verification_status || "pending").toLowerCase();
-    const isVerified = status === "verified";
+    const status = bankReconciliationStatus(payment);
+    const isReceived = status === "received";
     const isNotReceived = status === "not_received";
 
     if (!existing) {
@@ -128,8 +136,8 @@ export function groupBankEvents(payments: BankTransaction[]): GroupedBankEvent[]
         ticket_numbers: ticket ? [ticket] : [],
         method,
         amount: Number(payment.amount || 0),
-        allVerified: isVerified,
-        anyNotReceived: isNotReceived,
+        allReceived: isReceived,
+        anyNotReceived: status === "not_received",
         table_label: String(payment.table_name || payment.table_number || "Walk-in"),
         waiter_name: String(payment.waiter_name || "Unassigned"),
         created_at: String(payment.created_at || ""),
@@ -137,8 +145,8 @@ export function groupBankEvents(payments: BankTransaction[]): GroupedBankEvent[]
     } else {
       existing.payment_ids.push(Number(payment.id));
       existing.amount += Number(payment.amount || 0);
-      existing.allVerified = existing.allVerified && isVerified;
-      existing.anyNotReceived = existing.anyNotReceived || isNotReceived;
+      existing.allReceived = existing.allReceived && isReceived;
+      existing.anyNotReceived = existing.anyNotReceived || status === "not_received";
       if (ticket && !existing.ticket_numbers.includes(ticket)) {
         existing.ticket_numbers.push(ticket);
       }
@@ -155,8 +163,8 @@ export function groupBankEvents(payments: BankTransaction[]): GroupedBankEvent[]
       ticket_numbers: entry.ticket_numbers,
       method: entry.method,
       amount: Math.round(entry.amount * 100) / 100,
-      verification_status: entry.allVerified
-        ? ("verified" as const)
+      reconciliation_status: entry.allReceived
+        ? ("received" as const)
         : entry.anyNotReceived
           ? ("not_received" as const)
           : ("pending" as const),
