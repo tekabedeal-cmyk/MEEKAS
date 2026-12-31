@@ -183,6 +183,7 @@ export function CancellationsScreen({
 
       <ConfirmSheet
         palette={palette}
+        centered
         visible={Boolean(decisionTarget)}
         busy={busy}
         title={

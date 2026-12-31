@@ -4,6 +4,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -18,6 +19,7 @@ export function ConfirmSheet({
   message,
   confirmLabel,
   confirmTone = "danger",
+  centered = false,
   requireNote = false,
   notePlaceholder = "Add an optional note…",
   busy = false,
@@ -30,6 +32,7 @@ export function ConfirmSheet({
   message: string;
   confirmLabel: string;
   confirmTone?: "accent" | "ok" | "danger";
+  centered?: boolean;
   requireNote?: boolean;
   notePlaceholder?: string;
   busy?: boolean;
@@ -55,39 +58,47 @@ export function ConfirmSheet({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.backdrop}
+        style={[styles.backdrop, centered && styles.centeredBackdrop]}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={busy ? undefined : onCancel} />
-        <View
+          <View
           style={[
             styles.sheet,
+            centered && styles.centeredSheet,
             { backgroundColor: palette.surface, borderColor: palette.border },
           ]}
         >
-          <View style={[styles.handle, { backgroundColor: palette.border }]} />
-          <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
-          <Text style={[styles.message, { color: palette.muted }]}>{message}</Text>
+          <ScrollView
+            style={centered ? styles.centeredBody : undefined}
+            contentContainerStyle={styles.dialogBodyContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={centered}
+          >
+            <View style={[styles.handle, { backgroundColor: palette.border }]} />
+            <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
+            <Text style={[styles.message, { color: palette.muted }]}>{message}</Text>
 
-          <Text style={[styles.inputLabel, { color: palette.text }]}>
-            Note{requireNote ? " (recommended)" : " (optional)"}
-          </Text>
-          <TextInput
-            value={note}
-            onChangeText={setNote}
-            placeholder={notePlaceholder}
-            placeholderTextColor={palette.muted}
-            multiline
-            numberOfLines={3}
-            editable={!busy}
-            style={[
-              styles.input,
-              {
-                color: palette.text,
-                backgroundColor: palette.surfaceAlt,
-                borderColor: palette.border,
-              },
-            ]}
-          />
+            <Text style={[styles.inputLabel, { color: palette.text }]}>
+              Note{requireNote ? " (recommended)" : " (optional)"}
+            </Text>
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder={notePlaceholder}
+              placeholderTextColor={palette.muted}
+              multiline
+              numberOfLines={3}
+              editable={!busy}
+              style={[
+                styles.input,
+                {
+                  color: palette.text,
+                  backgroundColor: palette.surfaceAlt,
+                  borderColor: palette.border,
+                },
+              ]}
+            />
+          </ScrollView>
 
           <View style={styles.actions}>
             <Pressable
@@ -135,12 +146,33 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.48)",
     justifyContent: "flex-end",
   },
+  centeredBackdrop: {
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.xl,
+  },
   sheet: {
     borderTopLeftRadius: RADIUS.xl,
     borderTopRightRadius: RADIUS.xl,
     borderTopWidth: 1,
     padding: SPACING.xl,
     paddingBottom: SPACING.xxl,
+  },
+  centeredSheet: {
+    width: "100%",
+    maxWidth: 480,
+    maxHeight: "92%",
+    borderRadius: RADIUS.xl,
+    borderTopWidth: 1,
+    borderWidth: 1,
+    paddingBottom: SPACING.xl,
+  },
+  centeredBody: {
+    flexShrink: 1,
+  },
+  dialogBodyContent: {
+    flexGrow: 0,
   },
   handle: {
     width: 36,
