@@ -20,6 +20,7 @@ export function ConfirmSheet({
   confirmLabel,
   confirmTone = "danger",
   centered = false,
+  bottomOffset = 0,
   requireNote = false,
   notePlaceholder = "Add an optional note…",
   busy = false,
@@ -33,6 +34,7 @@ export function ConfirmSheet({
   confirmLabel: string;
   confirmTone?: "accent" | "ok" | "danger";
   centered?: boolean;
+  bottomOffset?: number;
   requireNote?: boolean;
   notePlaceholder?: string;
   busy?: boolean;
@@ -65,6 +67,8 @@ export function ConfirmSheet({
           style={[
             styles.sheet,
             centered && styles.centeredSheet,
+            bottomOffset > 0 && styles.floatingSheet,
+            bottomOffset > 0 && { marginBottom: bottomOffset },
             { backgroundColor: palette.surface, borderColor: palette.border },
           ]}
         >
@@ -158,6 +162,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     padding: SPACING.xl,
     paddingBottom: SPACING.xxl,
+  },
+  floatingSheet: {
+    borderBottomLeftRadius: RADIUS.xl,
+    borderBottomRightRadius: RADIUS.xl,
+    borderWidth: 1,
   },
   centeredSheet: {
     width: "100%",

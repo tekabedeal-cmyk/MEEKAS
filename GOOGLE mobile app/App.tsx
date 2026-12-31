@@ -720,6 +720,7 @@ function AdminAppShell() {
             latestSessionId={[...(snapshot?.sessions || [])]
               .sort((a, b) => new Date(b.opened_at || 0).getTime() - new Date(a.opened_at || 0).getTime())[0]?.id}
             cashCollected={snapshot?.sessionReport?.cash_control.cash_sales || 0}
+            bottomInset={insets.bottom}
             refreshing={refreshing}
             onRefresh={() => refreshSnapshot(true)}
             onReconcile={handleReconcileBank}

@@ -63,6 +63,7 @@ export function BanksScreen({
   activeSessionId,
   latestSessionId,
   cashCollected,
+  bottomInset = 0,
   refreshing,
   onRefresh,
   onReconcile,
@@ -72,6 +73,7 @@ export function BanksScreen({
   activeSessionId?: string;
   latestSessionId?: string;
   cashCollected: number;
+  bottomInset?: number;
   refreshing: boolean;
   onRefresh: () => void;
   onReconcile: (
@@ -509,6 +511,7 @@ export function BanksScreen({
 
       <ConfirmSheet
         palette={palette}
+        bottomOffset={Math.max(bottomInset, 8) + 64}
         visible={Boolean(pendingAction)}
         busy={busy}
         title={
