@@ -10,6 +10,7 @@ export function MoreScreen({
   themeMode,
   pendingCancels,
   unreadAlerts,
+  unreadMessages,
   onNavigate,
   onToggleTheme,
   onSignOut,
@@ -18,6 +19,7 @@ export function MoreScreen({
   themeMode: ThemeMode;
   pendingCancels: number;
   unreadAlerts: number;
+  unreadMessages: number;
   onNavigate: (screen: ScreenKey) => void;
   onToggleTheme: () => void;
   onSignOut: () => void;
@@ -69,11 +71,36 @@ export function MoreScreen({
         />
         <ListRow
           palette={palette}
+          left={<Ionicons name="restaurant-outline" size={20} color={palette.accent} />}
+          title="F&B performance"
+          meta="Food and beverage sales mix"
+          showChevron
+          onPress={() => onNavigate("salesDetails")}
+        />
+        <ListRow
+          palette={palette}
+          left={<Ionicons name="cube-outline" size={20} color={palette.accent} />}
+          title="Inventory report"
+          meta="Stock value, low stock & critical items"
+          showChevron
+          onPress={() => onNavigate("inventory")}
+        />
+        <ListRow
+          palette={palette}
           left={<Ionicons name="id-card-outline" size={20} color={palette.accent} />}
           title="HR & Attendance"
           meta="Team roster & shift status"
           showChevron
           onPress={() => onNavigate("hr")}
+        />
+        <ListRow
+          palette={palette}
+          left={<Ionicons name="chatbubbles-outline" size={20} color={palette.accent} />}
+          title="Messages"
+          meta="Private conversations with ERP users"
+          badgeCount={unreadMessages}
+          showChevron
+          onPress={() => onNavigate("messages")}
         />
         <ListRow
           palette={palette}

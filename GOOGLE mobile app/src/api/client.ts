@@ -10,6 +10,10 @@ import type {
   PosSession,
   ReportPeriod,
   SessionReport,
+  InventoryReport,
+  MessageConversation,
+  MessageRecipient,
+  MessageRecord,
 } from "../types/erp";
 
 function resolveDefaultApiBase(): string {
@@ -22,7 +26,7 @@ function resolveDefaultApiBase(): string {
   ) {
     return window.location.origin.replace(/\/$/, "");
   }
-  return "http://77.216.217.129";
+  return "https://77.216.217.129";
 }
 
 export const DEFAULT_API_BASE = resolveDefaultApiBase();
@@ -102,25 +106,39 @@ export async function loginWithPin(pin: string, baseUrl = DEFAULT_API_BASE, tena
 export async function loadAdminSnapshot(config: ApiConfig): Promise<AdminSnapshot> {
   const { baseUrl, tenantId } = resolve(config);
   const { token } = config;
+  const safeRequest = async <T,>(request: Promise<T>, fallback: T): Promise<T> => {
+    try {
+      return await request;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error;
+      return fallback;
+    }
+  };
 
-  const [report, waiterReport, activeRes, sessionsRes, notificationsRes, cancelsRes, txRes, kdsRes] =
+  const [report, waiterReport, activeRes, sessionsRes, notificationsRes, conversationsRes, cancelsRes, txRes, kdsRes, inventoryRes] =
     await Promise.all([
-      requestJson<PosReport>(`${baseUrl}/api/reports/pos/${tenantId}`, { token }),
-      requestJson<PosReport>(`${baseUrl}/api/reports/pos/${tenantId}?period=daily`, { token }),
-      requestJson<{ session: PosSession | null }>(`${baseUrl}/api/pos/${tenantId}/sessions/active`, { token }),
-      requestJson<{ sessions: PosSession[] }>(`${baseUrl}/api/pos/${tenantId}/sessions`, { token }),
-      requestJson<{ notifications: NotificationItem[] }>(`${baseUrl}/api/notifications/${tenantId}?unread_only=true`, { token }),
-      requestJson<{ requests: CancellationRequest[] }>(`${baseUrl}/api/cancellation-requests/${tenantId}`, { token }),
-      requestJson<{ transactions: BankTransaction[] }>(`${baseUrl}/api/reports/transactions/${tenantId}`, { token }),
-      requestJson<{ orders: ErpOrder[] }>(`${baseUrl}/api/kds/${tenantId}/orders`, { token }),
+      safeRequest(requestJson<PosReport>(`${baseUrl}/api/reports/pos/${tenantId}`, { token }), {}),
+      safeRequest(requestJson<PosReport>(`${baseUrl}/api/reports/pos/${tenantId}?period=daily`, { token }), {}),
+      safeRequest(requestJson<{ session: PosSession | null }>(`${baseUrl}/api/pos/${tenantId}/sessions/active`, { token }), { session: null }),
+      safeRequest(requestJson<{ sessions: PosSession[] }>(`${baseUrl}/api/pos/${tenantId}/sessions`, { token }), { sessions: [] }),
+      safeRequest(requestJson<{ notifications: NotificationItem[] }>(`${baseUrl}/api/notifications/${tenantId}?unread_only=true`, { token }), { notifications: [] }),
+      safeRequest(requestJson<{ conversations: MessageConversation[] }>(`${baseUrl}/api/messages/${tenantId}/conversations`, { token }), { conversations: [] }),
+      safeRequest(requestJson<{ requests: CancellationRequest[] }>(`${baseUrl}/api/cancellation-requests/${tenantId}`, { token }), { requests: [] }),
+      safeRequest(requestJson<{ transactions: BankTransaction[] }>(`${baseUrl}/api/reports/transactions/${tenantId}`, { token }), { transactions: [] }),
+      safeRequest(requestJson<{ orders: ErpOrder[] }>(`${baseUrl}/api/kds/${tenantId}/orders`, { token }), { orders: [] }),
+      safeRequest(requestJson<InventoryReport>(`${baseUrl}/api/inventory/${tenantId}/report`, { token }), null),
     ]);
 
   let sessionReport: SessionReport | null = null;
-  if (activeRes.session?.id) {
-    sessionReport = await requestJson<SessionReport>(
-      `${baseUrl}/api/pos/${tenantId}/sessions/${encodeURIComponent(activeRes.session.id)}/report`,
+  const latestSession = [...(sessionsRes.sessions || [])].sort(
+    (a, b) => new Date(b.opened_at || 0).getTime() - new Date(a.opened_at || 0).getTime()
+  )[0];
+  const reportSession = activeRes.session || latestSession || null;
+  if (reportSession?.id) {
+    sessionReport = await safeRequest(requestJson<SessionReport>(
+      `${baseUrl}/api/pos/${tenantId}/sessions/${encodeURIComponent(reportSession.id)}/report`,
       { token }
-    );
+    ), null);
   }
 
   return {
@@ -130,10 +148,61 @@ export async function loadAdminSnapshot(config: ApiConfig): Promise<AdminSnapsho
     sessionReport,
     sessions: sessionsRes.sessions || [],
     notifications: notificationsRes.notifications || [],
+    conversations: conversationsRes.conversations || [],
     cancellations: cancelsRes.requests || [],
     transactions: txRes.transactions || [],
     kitchenOrders: kdsRes.orders || [],
+    inventory: inventoryRes,
   };
+}
+
+export async function loadMessageRecipients(config: ApiConfig): Promise<MessageRecipient[]> {
+  const { baseUrl, tenantId } = resolve(config);
+  const result = await requestJson<{ users: MessageRecipient[] }>(
+    `${baseUrl}/api/messages/${tenantId}/users`,
+    { token: config.token }
+  );
+  return result.users || [];
+}
+
+export async function loadMessageConversations(config: ApiConfig): Promise<MessageConversation[]> {
+  const { baseUrl, tenantId } = resolve(config);
+  const result = await requestJson<{ conversations: MessageConversation[] }>(
+    `${baseUrl}/api/messages/${tenantId}/conversations`,
+    { token: config.token }
+  );
+  return result.conversations || [];
+}
+
+export async function loadMessageThread(config: ApiConfig, conversationId: string): Promise<{ conversation: MessageConversation; messages: MessageRecord[] }> {
+  const { baseUrl, tenantId } = resolve(config);
+  const result = await requestJson<{ conversation: MessageConversation; messages: MessageRecord[] }>(
+    `${baseUrl}/api/messages/${tenantId}/conversations/${encodeURIComponent(conversationId)}`,
+    { token: config.token }
+  );
+  return { conversation: result.conversation, messages: result.messages || [] };
+}
+
+export async function startMessageConversation(config: ApiConfig, recipientUserId: string, body: string): Promise<string> {
+  const { baseUrl, tenantId } = resolve(config);
+  const result = await requestJson<{ conversation: MessageConversation }>(
+    `${baseUrl}/api/messages/${tenantId}/conversations`,
+    {
+      method: "POST",
+      token: config.token,
+      body: JSON.stringify({ recipient_user_id: recipientUserId, body }),
+    }
+  );
+  return result.conversation.id;
+}
+
+export async function sendMessage(config: ApiConfig, conversationId: string, body: string): Promise<MessageRecord> {
+  const { baseUrl, tenantId } = resolve(config);
+  const result = await requestJson<{ message: MessageRecord }>(
+    `${baseUrl}/api/messages/${tenantId}/conversations/${encodeURIComponent(conversationId)}/messages`,
+    { method: "POST", token: config.token, body: JSON.stringify({ body }) }
+  );
+  return result.message;
 }
 
 export async function loadPeriodReport(config: ApiConfig, period: ReportPeriod): Promise<PosReport> {
@@ -211,9 +280,9 @@ export async function loadKitchenOrders(config: ApiConfig): Promise<ErpOrder[]> 
   return data.orders || [];
 }
 
-export async function updateKitchenOrderStatus(config: ApiConfig, orderId: number | string, status: string) {
+export async function updateKitchenItemStatus(config: ApiConfig, orderId: number | string, itemIndex: number, status: string) {
   const { baseUrl, tenantId } = resolve(config);
-  return requestJson(`${baseUrl}/api/kds/${tenantId}/orders/${orderId}/status`, {
+  return requestJson(`${baseUrl}/api/orders/${tenantId}/${orderId}/items/${itemIndex}/status`, {
     method: "PATCH",
     token: config.token,
     body: JSON.stringify({ status }),

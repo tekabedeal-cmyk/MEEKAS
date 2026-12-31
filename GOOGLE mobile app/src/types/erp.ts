@@ -10,7 +10,9 @@ export type ScreenKey =
   | "finances"
   | "salesDetails"
   | "hr"
-  | "alerts";
+  | "alerts"
+  | "messages"
+  | "inventory";
 
 export type ReportPeriod = "daily" | "weekly" | "monthly";
 
@@ -20,6 +22,8 @@ export interface OrderItem {
   name: string;
   category?: string;
   category_label?: string;
+  display_category?: string;
+  kds_item_index?: number;
   price: number;
   qty: number;
   discount?: number;
@@ -112,6 +116,11 @@ export interface SessionReport {
   payment_method_totals: Record<string, number>;
   top_items: TopItem[];
   waiter_totals: WaiterTotal[];
+  status_counts?: Record<string, number>;
+  category_totals?: Array<{ category: string; revenue: number }>;
+  creator_totals?: Array<{ user_id?: string; employee_id?: string; role?: string; orders: number; revenue: number }>;
+  payment_processor_totals?: Array<{ name?: string; amount?: number; payments?: number }>;
+  cash_movements?: Array<{ id?: number | string; amount: number; reason?: string; note?: string; created_at?: string; type?: string }>;
 }
 
 export interface BankTransaction {
@@ -169,6 +178,38 @@ export interface NotificationItem {
   created_at?: string;
 }
 
+export interface MessageParticipant {
+  user_id: string;
+  display_name: string;
+  employee_id?: string;
+}
+
+export interface MessageRecord {
+  id: string;
+  conversation_id: string;
+  sender_user_id: string;
+  body: string;
+  created_at: string;
+}
+
+export interface MessageConversation {
+  id: string;
+  current_user_id?: string;
+  type: "direct";
+  display_name: string;
+  participants: MessageParticipant[];
+  last_message?: MessageRecord | null;
+  unread_count: number;
+  updated_at: string;
+}
+
+export interface MessageRecipient {
+  id: string;
+  display_name: string;
+  employee_id?: string;
+  roles?: string[];
+}
+
 export interface AttendanceRecord {
   employee_id: string;
   employee_name?: string;
@@ -198,7 +239,15 @@ export interface AdminSnapshot {
   sessionReport: SessionReport | null;
   sessions: PosSession[];
   notifications: NotificationItem[];
+  conversations: MessageConversation[];
   cancellations: CancellationRequest[];
   transactions: BankTransaction[];
   kitchenOrders: ErpOrder[];
+  inventory: InventoryReport | null;
+}
+
+export interface InventoryReport {
+  summary?: { sku_count?: number; stock_value?: number; low_stock_count?: number; critical_count?: number; recipe_coverage?: number };
+  low_stock?: Array<{ id?: string; name?: string; item_name?: string; quantity?: number; current_stock?: number; unit?: string; status?: string }>;
+  requisitions?: Array<{ id: string; department: string; requested_by: string; note?: string; status: string; created_at: string; lines: Array<{ item_id: string; item_name?: string; quantity: number; unit?: string }> }>;
 }

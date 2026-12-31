@@ -1,21 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   FlatList,
-  Platform,
+  useWindowDimensions,
   Pressable,
   RefreshControl,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import * as ScreenOrientation from "expo-screen-orientation";
 import { Ionicons } from "@expo/vector-icons";
 import type { ErpOrder } from "../types/erp";
 import { formatElapsed } from "../utils/business";
 import { RADIUS, SPACING, TABULAR_NUMS, type Palette } from "../theme";
 import { EmptyState, FilterBar, StatusTag } from "../components/ui";
 
-const KDS_FILTERS = ["all", "queued", "ready", "completed"] as const;
+const KDS_FILTERS = ["queued", "ready", "completed"] as const;
 type KdsFilter = (typeof KDS_FILTERS)[number];
 
 /** Isolated 1-second timer so elapsed ticks never re-render the parent screen or root app. */
@@ -44,10 +43,26 @@ function ElapsedTimer({
   );
 }
 
-function nextStatusFor(status: string): { target: string; label: string } | null {
-  const s = status.toLowerCase();
-  if (s === "queued" || s === "preparing") return { target: "ready", label: "Ready" };
-  if (s === "ready") return { target: "completed", label: "Completed" };
+
+function getKitchenItems(order: ErpOrder) {
+  return (order.items || [])
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) =>
+      !line.is_cancelled && String(line.display_category || "kitchen").trim().toLowerCase() === "kitchen"
+    );
+}
+
+function getKitchenStage(items: ReturnType<typeof getKitchenItems>): "queued" | "ready" | "completed" | null {
+  const statuses = items.map(({ line }) => String(line.status || "queued").trim().toLowerCase());
+  if (statuses.length === 0) return null;
+  if (statuses.every((status) => status === "completed")) return "completed";
+  if (statuses.every((status) => status === "ready" || status === "completed")) return "ready";
+  return "queued";
+}
+
+function nextStatusFor(status: "queued" | "ready" | "completed" | null): { target: string; label: string } | null {
+  if (status === "queued") return { target: "ready", label: "Ready" };
+  if (status === "ready") return { target: "completed", label: "Completed" };
   return null;
 }
 
@@ -64,28 +79,34 @@ export function KdsScreen({
   wsConnected: boolean;
   refreshing: boolean;
   onRefresh: () => void;
-  onAdvanceStatus: (orderId: number | string, status: string) => Promise<void>;
+  onAdvanceStatus: (order: ErpOrder, status: string) => Promise<void>;
 }) {
-  const [filter, setFilter] = useState<KdsFilter>("all");
+  const [filter, setFilter] = useState<KdsFilter>("queued");
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (Platform.OS !== "android" && Platform.OS !== "ios") return;
-    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
-    return () => {
-      ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
-    };
-  }, []);
+  const { width } = useWindowDimensions();
+  const wideLayout = width >= 700;
 
   const visibleOrders = useMemo(() => {
-    if (filter === "all") return orders;
-    return orders.filter((o) => String(o.status || "").toLowerCase() === filter);
+    const matchingById = new Map<string, ErpOrder>();
+    for (const order of orders) {
+      if (getKitchenStage(getKitchenItems(order)) === filter) {
+        // The ERP board renders one card per order ID; mirror that if an API
+        // refresh contains duplicate rows for the same ticket.
+        matchingById.set(String(order.id), order);
+      }
+    }
+    return Array.from(matchingById.values()).sort((a, b) => {
+        const aTime = Date.parse(String(a.created_at || "")) || 0;
+        const bTime = Date.parse(String(b.created_at || "")) || 0;
+        return bTime - aTime;
+      });
   }, [filter, orders]);
 
-  const handleAdvance = async (orderId: number | string, target: string) => {
-    setBusyId(String(orderId));
+  const handleAdvance = async (order: ErpOrder, target: string) => {
+    setBusyId(String(order.id));
     try {
-      await onAdvanceStatus(orderId, target);
+      await onAdvanceStatus(order, target);
     } finally {
       setBusyId(null);
     }
@@ -109,12 +130,16 @@ export function KdsScreen({
           options={KDS_FILTERS}
           value={filter}
           onChange={setFilter}
+          formatLabel={(option) => option === "queued" ? "To cook" : option.charAt(0).toUpperCase() + option.slice(1)}
         />
       </View>
 
       <FlatList
         data={visibleOrders}
         keyExtractor={(item) => String(item.id)}
+        numColumns={wideLayout ? 2 : 1}
+        key={wideLayout ? "wide" : "narrow"}
+        columnWrapperStyle={wideLayout ? styles.ticketRow : undefined}
         contentContainerStyle={styles.list}
         refreshControl={
           <RefreshControl
@@ -130,15 +155,14 @@ export function KdsScreen({
             icon="tv-outline"
             title="Kitchen queue is clear"
             message={
-              filter === "all"
-                ? "New kitchen tickets will stream here automatically."
-                : `No tickets currently marked as ${filter}.`
+              `No tickets currently marked as ${filter === "queued" ? "To cook" : filter}.`
             }
           />
         }
         renderItem={({ item }) => {
-          const rawStatus = String(item.status || "queued").toLowerCase();
-          const status = rawStatus === "preparing" ? "queued" : rawStatus;
+          const kitchenItems = getKitchenItems(item);
+          const status = getKitchenStage(kitchenItems);
+          if (!status) return null;
           const next = nextStatusFor(status);
           const ticket = item.order_ref || `#${item.id}`;
           const tone =
@@ -146,14 +170,13 @@ export function KdsScreen({
               ? "accent"
               : status === "completed"
                 ? "ok"
-                : status === "preparing"
-                  ? "warn"
-                  : "neutral";
+                : "neutral";
 
           return (
             <View
               style={[
                 styles.ticketCard,
+                wideLayout && styles.ticketCardWide,
                 { backgroundColor: palette.surface, borderColor: palette.border },
               ]}
             >
@@ -172,18 +195,16 @@ export function KdsScreen({
                   ) : null}
                   <StatusTag
                     palette={palette}
-                    label={status.charAt(0).toUpperCase() + status.slice(1)}
+                    label={status === "queued" ? "To cook" : status.charAt(0).toUpperCase() + status.slice(1)}
                     tone={tone}
                   />
                 </View>
               </View>
 
               <View style={styles.itemsList}>
-                {(item.items || [])
-                  .filter((line) => !line.is_cancelled)
-                  .map((line, idx) => (
+                {kitchenItems.map(({ line, index }) => (
                     <Text
-                      key={line.line_id || `${line.name}-${idx}`}
+                      key={line.line_id || `${line.name}-${index}`}
                       style={[styles.lineItem, { color: palette.text }]}
                     >
                       <Text style={{ fontWeight: "700" }}>{line.qty}×</Text> {line.name}
@@ -200,7 +221,7 @@ export function KdsScreen({
               {next ? (
                 <Pressable
                   disabled={busyId === String(item.id)}
-                  onPress={() => handleAdvance(item.id, next.target)}
+                  onPress={() => handleAdvance(item, next.target)}
                   accessibilityRole="button"
                   style={[
                     styles.advanceBtn,
@@ -250,6 +271,12 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     gap: SPACING.md,
     paddingBottom: SPACING.xxl,
+  },
+  ticketRow: {
+    gap: SPACING.md,
+  },
+  ticketCardWide: {
+    flex: 1,
   },
   ticketCard: {
     borderRadius: RADIUS.lg,

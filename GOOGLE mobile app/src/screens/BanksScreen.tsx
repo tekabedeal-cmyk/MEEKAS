@@ -4,6 +4,7 @@ import {
   Image,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -13,14 +14,14 @@ import { Ionicons } from "@expo/vector-icons";
 import type { BankTransaction, GroupedBankEvent } from "../types/erp";
 import {
   BANK_FILTER_METHODS,
-  canonicalPaymentMethod,
   formatCurrency,
+  formatShortDate,
   formatTime,
   groupBankEvents,
 } from "../utils/business";
 import { RADIUS, SPACING, TABULAR_NUMS, type Palette } from "../theme";
 import { ConfirmSheet } from "../components/ConfirmSheet";
-import { EmptyState, FilterBar, MetricTile, StatusTag } from "../components/ui";
+import { EmptyState, MetricTile, StatusTag } from "../components/ui";
 
 const BANK_LOGOS: Record<string, ImageSourcePropType> = {
   CBE: require("../../assets/cbe.png"),
@@ -29,17 +30,44 @@ const BANK_LOGOS: Record<string, ImageSourcePropType> = {
   Yagout: require("../../assets/yagout.png"),
 };
 
+const BANK_FILTER_ICONS: Record<string, ImageSourcePropType | null> = {
+  CBE: BANK_LOGOS.CBE,
+  Telebirr: BANK_LOGOS.Telebirr,
+  "Abyssinia Bank": BANK_LOGOS["Abyssinia Bank"],
+  Yagout: BANK_LOGOS.Yagout,
+  "Other Bank": null,
+  Card: null,
+};
+
 type BankMethodFilter = (typeof BANK_FILTER_METHODS)[number];
+
+function toLocalDayKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+interface PaymentDaySummary {
+  kind: "day";
+  dayKey: string;
+  events: GroupedBankEvent[];
+  total: number;
+}
 
 export function BanksScreen({
   palette,
   transactions,
+  activeSessionId,
+  cashCollected,
   refreshing,
   onRefresh,
   onReconcile,
 }: {
   palette: Palette;
   transactions: BankTransaction[];
+  activeSessionId?: string;
+  cashCollected: number;
   refreshing: boolean;
   onRefresh: () => void;
   onReconcile: (
@@ -48,7 +76,8 @@ export function BanksScreen({
     note: string
   ) => Promise<void>;
 }) {
-  const [method, setMethod] = useState<BankMethodFilter>("all");
+  const [method, setMethod] = useState<BankMethodFilter | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<{
     event: GroupedBankEvent;
     action: "verify" | "not-received";
@@ -57,32 +86,69 @@ export function BanksScreen({
 
   const grouped = useMemo(() => groupBankEvents(transactions), [transactions]);
 
-  const cashTotal = useMemo(
-    () =>
-      transactions
-        .filter((tx) => canonicalPaymentMethod(tx.method).toLowerCase() === "cash")
-        .reduce((sum, tx) => sum + Number(tx.amount || 0), 0),
-    [transactions]
+  const transferEvents = useMemo(
+    () => grouped.filter((event) => event.method.toLowerCase() !== "cash"),
+    [grouped]
   );
-
   const pendingTotal = useMemo(
     () =>
-      grouped
-        .filter(
-          (e) =>
-            e.method.toLowerCase() !== "cash" &&
-            e.verification_status === "pending"
-        )
+      transferEvents
+        .filter((e) => e.verification_status === "pending")
         .reduce((sum, e) => sum + e.amount, 0),
-    [grouped]
+    [transferEvents]
   );
 
   const visibleEvents = useMemo(() => {
-    if (method === "all") return grouped;
-    return grouped.filter(
-      (e) => e.method.toLowerCase() === method.toLowerCase()
-    );
-  }, [grouped, method]);
+    const filtered = method
+      ? transferEvents.filter((event) => event.method.toLowerCase() === method.toLowerCase())
+      : transferEvents;
+    if (!selectedDay) return filtered;
+    return filtered.filter((event) => {
+      const created = new Date(String(event.created_at || ""));
+      return !Number.isNaN(created.getTime()) && toLocalDayKey(created) === selectedDay;
+    });
+  }, [transferEvents, method, selectedDay]);
+
+  const paymentDays = useMemo<PaymentDaySummary[]>(() => {
+    if (!method) return [];
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+    const start = new Date(end);
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - 6);
+
+    const byDay = new Map<string, GroupedBankEvent[]>();
+    transferEvents
+      .filter((event) => event.method.toLowerCase() === method.toLowerCase())
+      .forEach((event) => {
+        const created = new Date(String(event.created_at || ""));
+        if (Number.isNaN(created.getTime()) || created < start || created > end) return;
+        const dayKey = toLocalDayKey(created);
+        const events = byDay.get(dayKey) || [];
+        events.push(event);
+        byDay.set(dayKey, events);
+      });
+
+    return Array.from(byDay.entries())
+      .map(([dayKey, events]) => ({
+        kind: "day" as const,
+        dayKey,
+        events: events.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
+        total: events.reduce((sum, event) => sum + event.amount, 0),
+      }))
+      .sort((a, b) => b.dayKey.localeCompare(a.dayKey));
+  }, [transferEvents, method]);
+
+  const listData: (GroupedBankEvent | PaymentDaySummary)[] = !method
+    ? []
+    : selectedDay
+      ? visibleEvents
+      : paymentDays;
+
+  const handleMethodSelect = (bankMethod: BankMethodFilter) => {
+    setMethod((current) => current === bankMethod ? null : bankMethod);
+    setSelectedDay(null);
+  };
 
   const handleConfirm = async (note: string) => {
     if (!pendingAction) return;
@@ -98,8 +164,8 @@ export function BanksScreen({
   return (
     <View style={styles.container}>
       <FlatList
-        data={visibleEvents}
-        keyExtractor={(item) => item.payment_event_id}
+        data={listData}
+        keyExtractor={(item) => "kind" in item ? `day-${item.dayKey}` : item.payment_event_id}
         contentContainerStyle={styles.list}
         refreshControl={
           <RefreshControl
@@ -122,31 +188,114 @@ export function BanksScreen({
               <MetricTile
                 palette={palette}
                 label="Cash collected"
-                value={formatCurrency(cashTotal)}
-                meta="Recorded in drawer"
+                value={formatCurrency(activeSessionId ? cashCollected : 0)}
+                meta={activeSessionId ? "Cash payments · active POS session" : "No active POS session"}
               />
             </View>
-            <FilterBar
-              palette={palette}
-              options={BANK_FILTER_METHODS}
-              value={method}
-              onChange={setMethod}
-            />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.methodFilters}
+              accessibilityLabel="Filter by transfer method"
+            >
+              {BANK_FILTER_METHODS.map((bankMethod) => {
+                const selected = method === bankMethod;
+                const logo = BANK_FILTER_ICONS[bankMethod];
+                return (
+                  <Pressable
+                    key={bankMethod}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Show ${bankMethod} transfers`}
+                    accessibilityState={{ selected }}
+                    onPress={() => handleMethodSelect(bankMethod)}
+                    style={[
+                      styles.methodFilter,
+                      {
+                        backgroundColor: selected ? palette.accentSoft : palette.surface,
+                        borderColor: selected ? palette.accent : palette.border,
+                      },
+                    ]}
+                  >
+                    {logo ? (
+                      <Image source={logo} style={styles.methodFilterLogo} resizeMode="contain" />
+                    ) : (
+                      <Ionicons
+                        name={bankMethod === "Card" ? "card-outline" : "business-outline"}
+                        size={25}
+                        color={selected ? palette.accent : palette.muted}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            {method ? (
+              <View style={styles.historyHeading}>
+                {selectedDay ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Back to payment days"
+                    onPress={() => setSelectedDay(null)}
+                    style={styles.historyBack}
+                  >
+                    <Ionicons name="arrow-back" size={19} color={palette.accent} />
+                    <Text style={[styles.historyTitle, { color: palette.text }]}>
+                      {formatShortDate(new Date(`${selectedDay}T12:00:00`))}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Text style={[styles.historyTitle, { color: palette.text }]}>
+                    {method} · Last 7 days
+                  </Text>
+                )}
+                <Text style={[styles.historyMeta, { color: palette.muted }]}>
+                  {selectedDay ? "Payment details" : "Newest day first"}
+                </Text>
+              </View>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
-          <EmptyState
-            palette={palette}
-            icon="wallet-outline"
-            title="No transfers found"
-            message={
-              method === "all"
-                ? "Payment events will appear here grouped by real bank transfer."
-                : `No ${method} payments recorded yet.`
-            }
-          />
+          !method ? (
+            <Text style={[styles.selectMethodPrompt, { color: palette.muted }]}>Select Method</Text>
+          ) : (
+            <EmptyState
+              palette={palette}
+              icon="wallet-outline"
+              title={selectedDay ? "No transfers found" : "No recent payments"}
+              message={
+                selectedDay
+                  ? "No payment events recorded for this day."
+                  : "No payments recorded in the last 7 days."
+              }
+            />
+          )
         }
         renderItem={({ item }) => {
+          if ("kind" in item) {
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${method} payments for ${formatShortDate(new Date(`${item.dayKey}T12:00:00`))}`}
+                onPress={() => setSelectedDay(item.dayKey)}
+                style={[styles.dayCard, { backgroundColor: palette.surface, borderColor: palette.border }]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.dayTitle, { color: palette.text }]}>
+                    {formatShortDate(new Date(`${item.dayKey}T12:00:00`))}
+                  </Text>
+                  <Text style={[styles.meta, { color: palette.muted }]}>
+                    {item.events.length} payment{item.events.length === 1 ? "" : "s"}
+                  </Text>
+                </View>
+                <Text style={[styles.amount, { color: palette.text }, TABULAR_NUMS]}>
+                  {formatCurrency(item.total)}
+                </Text>
+                <Ionicons name="chevron-forward" size={20} color={palette.accent} />
+              </Pressable>
+            );
+          }
+
           const isCash = item.method.toLowerCase() === "cash";
           const logo = BANK_LOGOS[item.method];
           const tone =
@@ -284,6 +433,58 @@ const styles = StyleSheet.create({
   summaryRow: {
     flexDirection: "row",
     gap: SPACING.md,
+  },
+  methodFilters: {
+    gap: SPACING.sm,
+    paddingVertical: 2,
+  },
+  methodFilter: {
+    width: 54,
+    height: 54,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  methodFilterLogo: {
+    width: 38,
+    height: 38,
+  },
+  historyHeading: {
+    gap: 3,
+    paddingTop: SPACING.xs,
+  },
+  historyBack: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.xs,
+  },
+  historyTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  historyMeta: {
+    fontSize: 11,
+  },
+  selectMethodPrompt: {
+    textAlign: "center",
+    paddingVertical: SPACING.xl,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  dayCard: {
+    minHeight: 72,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+  },
+  dayTitle: {
+    fontSize: 15,
+    fontWeight: "700",
   },
   list: {
     padding: SPACING.lg,

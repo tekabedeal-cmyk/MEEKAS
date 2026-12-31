@@ -21,6 +21,7 @@ const SECONDARY_SCREENS: ScreenKey[] = [
   "salesDetails",
   "hr",
   "alerts",
+  "messages",
 ];
 
 export function BottomNav({

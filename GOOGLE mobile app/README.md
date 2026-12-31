@@ -17,7 +17,7 @@ npx expo start
 Configure the backend with environment variables (optional — defaults to the existing production API):
 
 ```env
-EXPO_PUBLIC_API_BASE=http://77.216.217.129
+EXPO_PUBLIC_API_BASE=https://77.216.217.129
 EXPO_PUBLIC_TENANT_ID=tenant_001
 ```
 

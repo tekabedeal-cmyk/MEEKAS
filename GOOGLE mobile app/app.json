@@ -1,15 +1,13 @@
 {
   "expo": {
-    "name": "MEEKAS Admin",
+    "name": "MEEKA'S",
     "slug": "meekas-admin-google",
     "version": "1.0.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
     "splash": {
-      "image": "./assets/icon-main.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#12100E"
+      "backgroundColor": "#1F100A"
     },
     "android": {
       "package": "com.meekas.erp.admin.v2",
@@ -17,7 +15,11 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#F6F4F0"
-      }
+      },
+      "permissions": [
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
+      ]
     },
     "plugins": [
       "expo-asset",
@@ -32,7 +34,14 @@
           }
         }
       ],
-      "@react-native-community/datetimepicker"
-    ]
+      "@react-native-community/datetimepicker",
+      "expo-sharing"
+    ],
+    "owner": "tekabe",
+    "extra": {
+      "eas": {
+        "projectId": "474fe55d-92d2-4724-b014-f9fa96ee9b0e"
+      }
+    }
   }
 }

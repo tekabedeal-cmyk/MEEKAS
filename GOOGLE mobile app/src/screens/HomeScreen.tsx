@@ -9,7 +9,6 @@ import {
   isActiveKitchenStatus,
 } from "../utils/business";
 import { RADIUS, SPACING, TABULAR_NUMS, type Palette } from "../theme";
-import { SkeletonBlock } from "../components/ui";
 
 interface QuickLink {
   key: ScreenKey;
@@ -33,32 +32,24 @@ export function HomeScreen({
   onRefresh: () => void;
   onNavigate: (screen: ScreenKey) => void;
 }) {
-  if (loading && !snapshot) {
-    return (
-      <View style={styles.content}>
-        <SkeletonBlock palette={palette} height={34} />
-        <SkeletonBlock palette={palette} height={116} />
-        <SkeletonBlock palette={palette} height={54} />
-        <View style={styles.gridRow}>
-          <SkeletonBlock palette={palette} height={70} style={{ flex: 1 }} />
-          <SkeletonBlock palette={palette} height={70} style={{ flex: 1 }} />
-        </View>
-        <View style={styles.gridRow}>
-          <SkeletonBlock palette={palette} height={70} style={{ flex: 1 }} />
-          <SkeletonBlock palette={palette} height={70} style={{ flex: 1 }} />
-        </View>
-        <SkeletonBlock palette={palette} height={150} />
-      </View>
-    );
-  }
-
-  // STRICT BUSINESS INVARIANT: Home always reflects live active session data only.
-  const session = snapshot?.session || null;
-  const sessionSummary = session ? snapshot?.sessionReport?.summary || {} : {};
+  const activeSession = snapshot?.session || null;
+  const reportSession = snapshot?.sessionReport?.session || activeSession;
+  const isPreviousSession = !activeSession && Boolean(reportSession);
+  const sessionSummary = snapshot?.sessionReport?.summary || {};
   const liveRevenue = Number(sessionSummary.revenue || 0);
   const liveTickets = Number(sessionSummary.total_tickets || 0);
   const liveAvgTicket = Number(sessionSummary.average_ticket || 0);
   const liveOpenTickets = Number(sessionSummary.open_tickets || 0);
+  const ongoingBalance = activeSession
+    ? (snapshot?.sessionReport?.orders || []).reduce((sum, order) => {
+        const status = String(order.status || "").toLowerCase();
+        if (["cancelled", "canceled", "void", "voided"].includes(status)) return sum;
+        const balance = Number(
+          order.balance_due ?? Math.max(0, Number(order.total || 0) - Number(order.paid_total || 0))
+        );
+        return sum + (Number.isFinite(balance) && balance > 0 ? balance : 0);
+      }, 0)
+    : 0;
 
   const activeKdsCount = (snapshot?.kitchenOrders || []).filter((o) =>
     isActiveKitchenStatus(o.status)
@@ -74,6 +65,7 @@ export function HomeScreen({
     (c) => String(c.status || "pending").toLowerCase() === "pending"
   );
   const unreadAlerts = (snapshot?.notifications || []).filter((n) => !n.is_read).length;
+  const unreadMessages = (snapshot?.conversations || []).reduce((sum, conversation) => sum + Number(conversation.unread_count || 0), 0);
 
   const needsAction = pendingCancels.length > 0 || pendingBankEvents.length > 0;
 
@@ -105,22 +97,26 @@ export function HomeScreen({
         accessibilityRole="button"
         style={[
           styles.statusStrip,
-          { backgroundColor: session ? palette.okSoft : palette.warnSoft },
+          { backgroundColor: activeSession ? palette.okSoft : isPreviousSession ? palette.surfaceAlt : palette.warnSoft },
         ]}
       >
-        <View style={[styles.statusDot, { backgroundColor: session ? palette.ok : palette.warn }]} />
+        <View style={[styles.statusDot, { backgroundColor: activeSession ? palette.ok : isPreviousSession ? palette.accent : palette.warn }]} />
         <Text
-          style={[styles.statusText, { color: session ? palette.ok : palette.warn }]}
+          style={[styles.statusText, { color: activeSession ? palette.ok : isPreviousSession ? palette.accent : palette.warn }]}
           numberOfLines={1}
         >
-          {session
-            ? `Register open · ${session.register_name || "Main"} since ${formatTime(session.opened_at)}`
-            : "Register closed · Open a shift for live totals"}
+          {activeSession
+            ? `Register open · ${activeSession.register_name || "Main"} since ${formatTime(activeSession.opened_at)}`
+            : isPreviousSession
+              ? `Last session · ${reportSession?.register_name || "Main"} · ${formatTime(reportSession?.opened_at)}`
+            : loading && !snapshot
+              ? "Connecting to live register…"
+              : "Register closed · Open a shift for live totals"}
         </Text>
         <Ionicons
           name="chevron-forward"
           size={15}
-          color={session ? palette.ok : palette.warn}
+          color={activeSession ? palette.ok : isPreviousSession ? palette.accent : palette.warn}
         />
       </Pressable>
 
@@ -128,14 +124,14 @@ export function HomeScreen({
       <View style={[styles.heroCard, { backgroundColor: palette.heroBg }]}>
         <View style={styles.heroTop}>
           <Text style={[styles.heroEyebrow, { color: palette.heroMuted }]}>
-            {session ? "LIVE SESSION REVENUE" : "LIVE SESSION"}
+            {activeSession ? "LIVE SESSION REVENUE" : isPreviousSession ? "LAST SESSION REVENUE" : "SESSION REVENUE"}
           </Text>
           <Pressable onPress={() => onNavigate("finances")} hitSlop={8} accessibilityRole="button">
             <Text style={[styles.heroLink, { color: palette.accent }]}>History ›</Text>
           </Pressable>
         </View>
         <Text style={[styles.heroValue, { color: palette.heroText }, TABULAR_NUMS]}>
-          {formatCurrency(liveRevenue)}
+          {loading && !snapshot ? "Loading…" : formatCurrency(liveRevenue)}
         </Text>
         <View style={styles.heroStats}>
           <View style={styles.heroStatItem}>
@@ -153,9 +149,9 @@ export function HomeScreen({
           </View>
           <View style={styles.heroDivider} />
           <View style={styles.heroStatItem}>
-            <Text style={[styles.heroStatLabel, { color: palette.heroMuted }]}>Open</Text>
+            <Text style={[styles.heroStatLabel, { color: palette.heroMuted }]}>Ongoing</Text>
             <Text style={[styles.heroStatValue, { color: palette.heroText }, TABULAR_NUMS]}>
-              {liveOpenTickets}
+              {formatCurrency(ongoingBalance)}
             </Text>
           </View>
         </View>
@@ -266,21 +262,21 @@ export function HomeScreen({
         </Pressable>
 
         <Pressable
-          onPress={() => onNavigate("cancellations")}
+          onPress={() => onNavigate("inventory")}
           style={[styles.kpiCard, { backgroundColor: palette.surface, borderColor: palette.border }]}
         >
-          <Text style={[styles.kpiLabel, { color: palette.muted }]}>Cancellations</Text>
+          <Text style={[styles.kpiLabel, { color: palette.muted }]}>Inventory alerts</Text>
           <Text
             style={[
               styles.kpiValue,
-              { color: pendingCancels.length > 0 ? palette.danger : palette.ok },
+              { color: Number(snapshot?.inventory?.summary?.critical_count || 0) > 0 ? palette.danger : Number(snapshot?.inventory?.summary?.low_stock_count || 0) > 0 ? palette.warn : palette.ok },
               TABULAR_NUMS,
             ]}
           >
-            {pendingCancels.length}
+            {snapshot?.inventory?.summary?.low_stock_count || 0}
           </Text>
           <Text style={[styles.kpiMeta, { color: palette.muted }]} numberOfLines={1}>
-            {pendingCancels.length > 0 ? "Needs review" : "None pending"}
+            {snapshot?.inventory?.summary?.critical_count || 0} critical · tap for stock
           </Text>
         </Pressable>
       </View>
@@ -318,6 +314,30 @@ export function HomeScreen({
           </Pressable>
         ))}
       </View>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open messages${unreadMessages ? `, ${unreadMessages} unread` : ""}`}
+        onPress={() => onNavigate("messages")}
+        style={({ pressed }) => [
+          styles.messageDock,
+          {
+            backgroundColor: palette.heroBg,
+            borderColor: palette.accent,
+            opacity: pressed ? 0.82 : 1,
+          },
+        ]}
+      >
+        <Ionicons name="chatbubbles" size={27} color={palette.heroText} />
+        <View style={[styles.messageSparkle, { backgroundColor: palette.accent }]}>
+          <Ionicons name="sparkles" size={10} color={palette.heroBg} />
+        </View>
+        {unreadMessages > 0 ? (
+          <View style={[styles.messageUnreadBadge, { backgroundColor: palette.danger }]}>
+            <Text style={styles.messageUnreadText}>{unreadMessages > 9 ? "9+" : unreadMessages}</Text>
+          </View>
+        ) : null}
+      </Pressable>
     </ScrollView>
   );
 }
@@ -491,6 +511,43 @@ const styles = StyleSheet.create({
   mgmtBadgeText: {
     color: "#FFFFFF",
     fontSize: 9,
+    fontWeight: "700",
+  },
+  messageDock: {
+    width: 58,
+    height: 58,
+    borderRadius: 19,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 3,
+    marginBottom: 4,
+    position: "relative",
+  },
+  messageSparkle: {
+    position: "absolute",
+    top: -5,
+    right: -5,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  messageUnreadBadge: {
+    position: "absolute",
+    top: -7,
+    left: -7,
+    minWidth: 19,
+    height: 19,
+    borderRadius: 10,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  messageUnreadText: {
+    color: "#FFFFFF",
+    fontSize: 10,
     fontWeight: "700",
   },
   mgmtLabel: {

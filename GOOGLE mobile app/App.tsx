@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   BackHandler,
   Platform,
   Pressable,
@@ -9,6 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { WebView } from "react-native-webview";
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as LocalAuthentication from "expo-local-authentication";
 import { Ionicons } from "@expo/vector-icons";
@@ -25,7 +25,7 @@ import {
   loadSalesDetails,
   loginWithPin,
   reconcileBankTransaction,
-  updateKitchenOrderStatus,
+  updateKitchenItemStatus,
 } from "./src/api/client";
 import type {
   AdminSnapshot,
@@ -53,6 +53,32 @@ import { FinancesScreen } from "./src/screens/FinancesScreen";
 import { SalesDetailsScreen } from "./src/screens/SalesDetailsScreen";
 import { HrScreen } from "./src/screens/HrScreen";
 import { AlertsScreen } from "./src/screens/AlertsScreen";
+import { MessagesScreen } from "./src/screens/MessagesScreen";
+import { InventoryScreen } from "./src/screens/InventoryScreen";
+import { loadingHtml } from "./src/screens/loadingHtml";
+
+function BrandedSplash({ onDone }: { onDone: () => void }) {
+  const finished = useRef(false);
+  return (
+    <View style={styles.splash}>
+      <StatusBar barStyle="light-content" />
+      <WebView
+        originWhitelist={["*"]}
+        source={{ html: loadingHtml }}
+        javaScriptEnabled
+        scrollEnabled={false}
+        bounces={false}
+        onMessage={(event) => {
+          if (event.nativeEvent.data === "splash:done" && !finished.current) {
+            finished.current = true;
+            onDone();
+          }
+        }}
+        style={styles.splashWebView}
+      />
+    </View>
+  );
+}
 
 const SCREEN_TITLES: Record<ScreenKey, string> = {
   home: "MEEKA'S Admin",
@@ -67,6 +93,8 @@ const SCREEN_TITLES: Record<ScreenKey, string> = {
   salesDetails: "Sales Details",
   hr: "HR & Attendance",
   alerts: "Alerts",
+  messages: "Messages",
+  inventory: "Inventory",
 };
 
 const PRIMARY_TABS: ScreenKey[] = ["home", "orders", "banks", "kds", "more"];
@@ -77,6 +105,7 @@ function AdminAppShell() {
   const palette = useMemo(() => getPalette(themeMode), [themeMode]);
 
   const [booting, setBooting] = useState(true);
+  const [splashDone, setSplashDone] = useState(false);
   const [savedToken, setSavedToken] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
@@ -140,8 +169,8 @@ function AdminAppShell() {
               : false;
             if (mounted) setBiometricAvailable(enrolled);
           }
-          // Fast restore directly into workspace; 401 handler clears if expired
-          setToken(storedToken);
+          // Keep the saved credential for biometric unlock, but require the PIN screen
+          // after every branded startup instead of restoring directly into the workspace.
         }
       } finally {
         if (mounted) setBooting(false);
@@ -349,8 +378,12 @@ function AdminAppShell() {
       if (!token) return;
       try {
         await decideCancellation({ token }, requestId, approve, note);
+        setSnapshot((current) => current ? {
+          ...current,
+          cancellations: current.cancellations.filter((request) => String(request.id) !== String(requestId)),
+        } : current);
         showToast(approve ? "Cancellation approved" : "Cancellation rejected", "ok");
-        await refreshSnapshot(false);
+        void refreshSnapshot(false);
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : "Could not save cancellation decision",
@@ -363,10 +396,24 @@ function AdminAppShell() {
   );
 
   const handleAdvanceKds = useCallback(
-    async (orderId: number | string, status: string) => {
+    async (order: ErpOrder, status: string) => {
       if (!token) return;
       try {
-        await updateKitchenOrderStatus({ token }, orderId, status);
+        const kitchenItems = (order.items || []).map((item, index) => ({ item, index }))
+          .filter(({ item }) =>
+            !item.is_cancelled && String(item.display_category || "kitchen").trim().toLowerCase() === "kitchen"
+          );
+        const rank: Record<string, number> = { queued: 0, preparing: 1, ready: 2, completed: 3 };
+        for (const { item, index } of kitchenItems) {
+          const itemStatus = String(item.status || "queued").trim().toLowerCase();
+          if ((rank[itemStatus] ?? 0) >= (rank[status] ?? Number.MAX_SAFE_INTEGER)) continue;
+          await updateKitchenItemStatus(
+            { token },
+            order.id,
+            Number.isInteger(item.kds_item_index) ? item.kds_item_index! : index,
+            status
+          );
+        }
         showToast(`Order marked ${status}`, "ok");
         const orders = await loadKitchenOrders({ token });
         setSnapshot((prev) => (prev ? { ...prev, kitchenOrders: orders } : prev));
@@ -408,19 +455,15 @@ function AdminAppShell() {
   );
 
   const allOrders = useMemo(() => {
-    const fromSession = snapshot?.sessionReport?.orders || [];
-    if (fromSession.length > 0) return fromSession;
+    // Orders history spans sessions; the active-session report is only for
+    // current shift operations and would hide the previous six days.
     return snapshot?.report?.orders || snapshot?.report?.recent_orders || [];
-  }, [snapshot?.report?.orders, snapshot?.report?.recent_orders, snapshot?.sessionReport?.orders]);
+  }, [snapshot?.report?.orders, snapshot?.report?.recent_orders]);
 
   const isSecondaryScreen = !PRIMARY_TABS.includes(screen);
 
-  if (booting) {
-    return (
-      <View style={[styles.boot, { backgroundColor: palette.bg }]}>
-        <ActivityIndicator size="large" color={palette.accent} />
-      </View>
-    );
+  if (booting || !splashDone) {
+    return <BrandedSplash onDone={() => setSplashDone(true)} />;
   }
 
   if (!token) {
@@ -546,6 +589,8 @@ function AdminAppShell() {
           <BanksScreen
             palette={palette}
             transactions={snapshot?.transactions || []}
+            activeSessionId={snapshot?.session?.id}
+            cashCollected={snapshot?.sessionReport?.cash_control.cash_sales || 0}
             refreshing={refreshing}
             onRefresh={() => refreshSnapshot(true)}
             onReconcile={handleReconcileBank}
@@ -569,6 +614,7 @@ function AdminAppShell() {
             themeMode={themeMode}
             pendingCancels={pendingCancelCount}
             unreadAlerts={unreadAlertsCount}
+            unreadMessages={(snapshot?.conversations || []).reduce((sum, conversation) => sum + Number(conversation.unread_count || 0), 0)}
             onNavigate={setScreen}
             onToggleTheme={handleToggleTheme}
             onSignOut={handleSignOut}
@@ -619,6 +665,10 @@ function AdminAppShell() {
           />
         ) : null}
 
+        {screen === "inventory" ? (
+          <InventoryScreen palette={palette} report={snapshot?.inventory || null} />
+        ) : null}
+
         {screen === "hr" ? (
           <HrScreen
             palette={palette}
@@ -634,6 +684,8 @@ function AdminAppShell() {
             onRefresh={() => refreshSnapshot(true)}
           />
         ) : null}
+
+        {screen === "messages" ? <MessagesScreen palette={palette} token={token} /> : null}
       </View>
 
       {toast ? (
@@ -736,6 +788,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  splash: { flex: 1, backgroundColor: "#1F100A" },
+  splashWebView: { flex: 1, backgroundColor: "#1F100A" },
   header: {
     minHeight: 56,
     paddingHorizontal: SPACING.lg,

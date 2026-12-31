@@ -3,17 +3,22 @@ import type { BankTransaction, ErpOrder, GroupedBankEvent } from "../types/erp";
 const PAYMENT_METHOD_ALIASES: Record<string, string> = {
   visa: "Card",
   mastercard: "Yagout",
+  "cbe birr": "CBE",
+  "commercial bank of ethiopia": "CBE",
+  "cbe mobile banking": "CBE",
+  "abyssinia": "Abyssinia Bank",
+  "abyssinia mobile banking": "Abyssinia Bank",
+  "tele birr": "Telebirr",
+  "tele-birr": "Telebirr",
 };
 
 export const BANK_FILTER_METHODS = [
-  "all",
-  "Cash",
   "CBE",
   "Telebirr",
   "Abyssinia Bank",
+  "Yagout",
   "Other Bank",
   "Card",
-  "Yagout",
 ] as const;
 
 export function canonicalPaymentMethod(method: unknown): string {
