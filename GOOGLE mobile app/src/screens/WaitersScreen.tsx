@@ -24,6 +24,7 @@ export function WaitersScreen({
   onLoadPeriod: (period: ReportPeriod) => Promise<PosReport>;
 }) {
   const [period, setPeriod] = useState<ReportPeriod>("daily");
+  const [sortBy, setSortBy] = useState<"revenue" | "orders">("revenue");
   const [report, setReport] = useState<PosReport | null>(initialReport || null);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<WaiterTotal | null>(null);
@@ -44,7 +45,9 @@ export function WaitersScreen({
   }, [period]);
 
   const waiters = [...(report?.waiter_totals || [])].sort(
-    (a, b) => Number(b.revenue || 0) - Number(a.revenue || 0)
+    (a, b) => sortBy === "revenue"
+      ? Number(b.revenue || 0) - Number(a.revenue || 0)
+      : Number(b.orders || 0) - Number(a.orders || 0)
   );
   const totalRevenue = waiters.reduce((sum, w) => sum + Number(w.revenue || 0), 0);
 
@@ -57,6 +60,41 @@ export function WaitersScreen({
           value={period}
           onChange={setPeriod}
         />
+      </View>
+
+      <View
+        accessibilityRole="tablist"
+        accessibilityLabel="Rank waiters by"
+        style={[styles.sortBar, { backgroundColor: palette.surfaceAlt }]}
+      >
+        {([
+          ["revenue", "Revenue"],
+          ["orders", "Orders served"],
+        ] as const).map(([value, label]) => {
+          const active = sortBy === value;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => setSortBy(value)}
+              style={[
+                styles.sortOption,
+                active && { backgroundColor: palette.surface },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.sortLabel,
+                  { color: active ? palette.text : palette.muted },
+                  active && styles.sortLabelActive,
+                ]}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <ScrollView
@@ -95,13 +133,20 @@ export function WaitersScreen({
                     <View
                       style={[
                         styles.rankBadge,
-                        { backgroundColor: idx === 0 ? palette.accentSoft : palette.surfaceAlt },
+                        { backgroundColor: idx < 3 ? palette.accentSoft : palette.surfaceAlt },
                       ]}
                     >
+                      {idx < 3 && (
+                        <Ionicons
+                          name="trophy"
+                          size={12}
+                          color={idx === 0 ? "#C99510" : idx === 1 ? "#8793A0" : "#A66A3F"}
+                        />
+                      )}
                       <Text
                         style={[
                           styles.rankText,
-                          { color: idx === 0 ? palette.accent : palette.muted },
+                          { color: idx < 3 ? palette.text : palette.muted },
                           TABULAR_NUMS,
                         ]}
                       >
@@ -110,9 +155,13 @@ export function WaitersScreen({
                     </View>
                   }
                   title={w.name}
-                  meta={`${w.orders} orders · Avg ${formatCurrency(avg)}`}
-                  rightTitle={formatCurrency(w.revenue)}
-                  rightMeta={w.tips ? `Tips ${formatCurrency(w.tips)}` : undefined}
+                  meta={sortBy === "revenue"
+                    ? `${w.orders} orders · Avg ${formatCurrency(avg)}`
+                    : `${formatCurrency(w.revenue)} revenue · Avg ${formatCurrency(avg)}`}
+                  rightTitle={sortBy === "revenue" ? formatCurrency(w.revenue) : `${w.orders} orders`}
+                  rightMeta={sortBy === "revenue"
+                    ? (w.tips ? `Tips ${formatCurrency(w.tips)}` : undefined)
+                    : "Orders served"}
                   showChevron
                   isLast={idx === waiters.length - 1}
                   onPress={() => setSelected(w)}
@@ -200,6 +249,24 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.sm,
     paddingBottom: SPACING.xs,
   },
+  sortBar: {
+    flexDirection: "row",
+    alignSelf: "flex-start",
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.xs,
+    padding: 3,
+    borderRadius: RADIUS.md,
+    gap: 2,
+  },
+  sortOption: {
+    minHeight: 34,
+    paddingHorizontal: SPACING.md,
+    borderRadius: RADIUS.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sortLabel: { fontSize: 12, fontWeight: "600" },
+  sortLabelActive: { fontWeight: "700" },
   content: {
     padding: SPACING.lg,
     paddingTop: SPACING.sm,
@@ -207,11 +274,12 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.xxl,
   },
   rankBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+    gap: 0,
   },
   rankText: {
     fontSize: 13,
