@@ -113,9 +113,9 @@ export function HomeScreen({
           numberOfLines={1}
         >
           {activeSession
-            ? `Register open · ${activeSession.register_name || "Main"} since ${formatTime(activeSession.opened_at)}`
+            ? `Register open · ${activeSession.display_name || activeSession.register_name || "Main"} since ${formatTime(activeSession.opened_at)}`
             : isPreviousSession
-              ? `Last session · ${reportSession?.register_name || "Main"} · ${formatTime(reportSession?.opened_at)}`
+              ? `Last session · ${reportSession?.display_name || reportSession?.register_name || "Main"} · ${formatTime(reportSession?.opened_at)}`
             : loading && !snapshot
               ? "Connecting to live register…"
               : "Register closed · Open a shift for live totals"}

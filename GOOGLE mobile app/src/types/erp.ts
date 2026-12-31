@@ -57,6 +57,7 @@ export interface ErpOrder {
 
 export interface PosSession {
   id: string;
+  display_name?: string;
   register_name?: string;
   opened_by?: string;
   opening_balance?: number;

@@ -48,8 +48,8 @@ export function MoreScreen({
         <ListRow
           palette={palette}
           left={<Ionicons name="cash-outline" size={20} color={palette.accent} />}
-          title="Cash sessions"
-          meta="Register floats & drawer checks"
+          title="Sessions"
+          meta="POS session history & full reports"
           showChevron
           onPress={() => onNavigate("sessions")}
         />

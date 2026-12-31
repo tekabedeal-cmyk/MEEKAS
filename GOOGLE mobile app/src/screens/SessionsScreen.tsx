@@ -19,6 +19,16 @@ import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import * as FileSystem from "expo-file-system/legacy";
 
+function toLocalDayKey(value?: string): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function SessionsScreen({
   palette,
   sessions,
@@ -40,6 +50,9 @@ export function SessionsScreen({
   const orderedSessions = [...sessions].sort((a, b) =>
     new Date(b.opened_at || 0).getTime() - new Date(a.opened_at || 0).getTime()
   );
+  const latestSessionDay = orderedSessions
+    .map((session) => toLocalDayKey(session.opened_at))
+    .find((day): day is string => Boolean(day)) || null;
 
   const openSession = async (session: PosSession) => {
     setSelectedSession(session);
@@ -74,7 +87,7 @@ export function SessionsScreen({
       ];
       const rows = rowsData.map(([label, value]) => `<tr><td>${label}</td><td>${typeof value === "number" ? formatCurrency(value) : value ?? "—"}</td></tr>`).join("");
       const table = (items: Array<[string, string]>) => `<table>${items.map(([name, value]) => `<tr><td>${name}</td><td>${value}</td></tr>`).join("")}</table>`;
-      const html = `<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font-family:Arial,sans-serif;padding:28px;color:#211c16}h1{color:#8e650b}h2{margin-top:24px}table{width:100%;border-collapse:collapse}td{padding:8px;border-bottom:1px solid #ddd}td:last-child{text-align:right;font-weight:bold}</style></head><body><h1>${formatShortDate(selectedSession.opened_at)}</h1><p>MEEKAS POS Session Report · ${selectedSession.register_name || "Main register"} · ${selectedSession.opened_by || "Staff"}</p><p>${formatTime(selectedSession.opened_at)} — ${selectedSession.closed_at ? `${formatTime(selectedSession.closed_at)} · Closed` : "Still open"}</p><h2>Summary and cash control</h2>${table(rowsData.map(([label, value]): [string, string] => [label, typeof value === "number" ? formatCurrency(value) : String(value ?? "—")]))}<h2>Payments</h2>${table(Object.entries(report.payment_method_totals || report.payment_totals || {}).map(([name, amount]): [string, string] => [name, formatCurrency(amount)]))}<h2>Top items</h2>${table((report.top_items || []).map((item): [string, string] => [item.name, `${item.qty} sold · ${formatCurrency(item.revenue)}`]))}<h2>Categories</h2>${table((report.category_totals || []).map((item): [string, string] => [item.category, formatCurrency(item.revenue)]))}<h2>Waiter totals</h2>${table((report.waiter_totals || []).map((item): [string, string] => [item.name, `${item.orders} orders · ${formatCurrency(item.revenue)}`]))}<h2>Created by</h2>${table((report.creator_totals || []).map((item): [string, string] => [item.employee_id || item.user_id || "Unattributed", `${item.orders} orders · ${formatCurrency(item.revenue)}`]))}<h2>Payment processors</h2>${table((report.payment_processor_totals || []).map((item): [string, string] => [item.name || "Unattributed", `${item.payments || 0} payments · ${formatCurrency(item.amount || 0)}`]))}<h2>Order tickets</h2>${table((report.orders || []).map((order): [string, string] => [order.order_ref || `#${order.id}`, `${order.status} · ${formatCurrency(order.total || 0)} · Paid ${formatCurrency(order.paid_total || 0)} · Due ${formatCurrency(order.balance_due || 0)}`]))}<h2>Cash movements</h2>${table((report.cash_movements || []).map((item): [string, string] => [item.reason || item.type || "Movement", `${formatCurrency(item.amount)} ${item.note || ""}`]))}</body></html>`;
+      const html = `<html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font-family:Arial,sans-serif;padding:28px;color:#211c16}h1{color:#8e650b}h2{margin-top:24px}table{width:100%;border-collapse:collapse}td{padding:8px;border-bottom:1px solid #ddd}td:last-child{text-align:right;font-weight:bold}</style></head><body><h1>${formatShortDate(selectedSession.opened_at)}</h1><p>MEEKAS POS Session Report · ${selectedSession.display_name || selectedSession.register_name || "Main register"} · ${selectedSession.opened_by || "Staff"}</p><p>${formatTime(selectedSession.opened_at)} — ${selectedSession.closed_at ? `${formatTime(selectedSession.closed_at)} · Closed` : "Still open"}</p><h2>Summary and cash control</h2>${table(rowsData.map(([label, value]): [string, string] => [label, typeof value === "number" ? formatCurrency(value) : String(value ?? "—")]))}<h2>Payments</h2>${table(Object.entries(report.payment_method_totals || report.payment_totals || {}).map(([name, amount]): [string, string] => [name, formatCurrency(amount)]))}<h2>Top items</h2>${table((report.top_items || []).map((item): [string, string] => [item.name, `${item.qty} sold · ${formatCurrency(item.revenue)}`]))}<h2>Categories</h2>${table((report.category_totals || []).map((item): [string, string] => [item.category, formatCurrency(item.revenue)]))}<h2>Waiter totals</h2>${table((report.waiter_totals || []).map((item): [string, string] => [item.name, `${item.orders} orders · ${formatCurrency(item.revenue)}`]))}<h2>Created by</h2>${table((report.creator_totals || []).map((item): [string, string] => [item.employee_id || item.user_id || "Unattributed", `${item.orders} orders · ${formatCurrency(item.revenue)}`]))}<h2>Payment processors</h2>${table((report.payment_processor_totals || []).map((item): [string, string] => [item.name || "Unattributed", `${item.payments || 0} payments · ${formatCurrency(item.amount || 0)}`]))}<h2>Order tickets</h2>${table((report.orders || []).map((order): [string, string] => [order.order_ref || `#${order.id}`, `${order.status} · ${formatCurrency(order.total || 0)} · Paid ${formatCurrency(order.paid_total || 0)} · Due ${formatCurrency(order.balance_due || 0)}`]))}<h2>Cash movements</h2>${table((report.cash_movements || []).map((item): [string, string] => [item.reason || item.type || "Movement", `${formatCurrency(item.amount)} ${item.note || ""}`]))}</body></html>`;
       const file = await Print.printToFileAsync({ html });
       if (!(await Sharing.isAvailableAsync())) {
         setReportError("PDF was created, but sharing is unavailable on this device.");
@@ -113,11 +126,13 @@ export function SessionsScreen({
             palette={palette}
             icon="cash-outline"
             title="No POS sessions yet"
-            message="Open and closed register shifts will appear here with cash control totals."
+            message="Open and closed POS sessions will appear here with full session reports."
           />
         }
         renderItem={({ item }) => {
-          const isOpen = String(item.status || "").toLowerCase() === "open";
+          const sessionStatus = String(item.status || "").trim().toLowerCase();
+          const isOpen = sessionStatus === "active" || sessionStatus === "open";
+          const isLatestDay = toLocalDayKey(item.opened_at) === latestSessionDay;
           return (
             <Pressable
               onPress={() => openSession(item)}
@@ -125,33 +140,33 @@ export function SessionsScreen({
               style={({ pressed }) => [
                 styles.card,
                 {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
+                  backgroundColor: isLatestDay ? palette.forest : palette.surface,
+                  borderColor: isLatestDay ? palette.forest : palette.border,
                   opacity: pressed ? 0.84 : 1,
                 },
               ]}
             >
               <View style={styles.row}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.title, { color: palette.text }]}>
-                    {item.register_name || "Main register"}
+                  <Text style={[styles.title, { color: isLatestDay ? "#FFFFFF" : palette.text }]}>
+                    {item.display_name || item.register_name || "Main register"}
                   </Text>
-                  <Text style={[styles.meta, { color: palette.muted }]}>
+                  <Text style={[styles.meta, { color: isLatestDay ? "#D8EBDD" : palette.muted }]}>
                   {item.opened_by || "Staff"} · {formatShortDate(item.opened_at)} {formatTime(item.opened_at)}
                   {item.closed_at ? ` · Closed ${formatTime(item.closed_at)}` : ""}
                   </Text>
                 </View>
                 <StatusTag
                   palette={palette}
-                  label={isOpen ? "Open" : "Closed"}
+                  label={isOpen ? "Active" : "Closed"}
                   tone={isOpen ? "ok" : "neutral"}
                 />
               </View>
               <View style={styles.bottomRow}>
-                <Text style={[styles.meta, { color: palette.muted }, TABULAR_NUMS]}>
-                  {isOpen ? "Session in progress" : "Session closed"}
+                <Text style={[styles.meta, { color: isLatestDay ? "#D8EBDD" : palette.muted }, TABULAR_NUMS]}>
+                  {isOpen ? "Active POS session" : "Session closed"}
                 </Text>
-                <Text style={[styles.link, { color: palette.accent }]}>View full report ›</Text>
+                <Text style={[styles.link, { color: isLatestDay ? "#FFFFFF" : palette.accent }]}>View full report ›</Text>
               </View>
             </Pressable>
           );
@@ -179,7 +194,7 @@ export function SessionsScreen({
                   {formatShortDate(selectedSession?.opened_at)}
                 </Text>
                 <Text style={[styles.meta, { color: palette.muted }]}>
-                  {selectedSession?.register_name || "Main register"} · {selectedSession?.opened_by || "Staff"}
+                  {selectedSession?.display_name || selectedSession?.register_name || "Main register"} · {selectedSession?.opened_by || "Staff"}
                 </Text>
                 <Text style={[styles.meta, { color: palette.muted }]}>
                   {formatTime(selectedSession?.opened_at)} — {selectedSession?.closed_at ? `${formatTime(selectedSession.closed_at)} · Closed` : "Still open"}

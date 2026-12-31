@@ -357,6 +357,25 @@ function getActiveSession(store) {
   return store.sessions.find((s) => s.status === "active") || null;
 }
 
+function getPosSessionDisplayName(store, session) {
+  if (!session) return "";
+  const chronological = [...store.sessions].sort((a, b) => {
+    const aTime = Date.parse(a.opened_at || "");
+    const bTime = Date.parse(b.opened_at || "");
+    const aValid = Number.isFinite(aTime);
+    const bValid = Number.isFinite(bTime);
+    if (aValid && bValid && aTime !== bTime) return aTime - bTime;
+    if (aValid !== bValid) return aValid ? 1 : -1;
+    return 0;
+  });
+  const sequence = chronological.findIndex((item) => String(item.id) === String(session.id)) + 1;
+  return `M-POS ${String(Math.max(1, sequence)).padStart(5, "0")}`;
+}
+
+function withPosSessionDisplayName(store, session) {
+  return session ? { ...session, display_name: getPosSessionDisplayName(store, session) } : null;
+}
+
 function getPaymentsForOrder(store, orderId) {
   return store.payments.filter((p) => Number(p.order_id) === Number(orderId));
 }
@@ -455,7 +474,7 @@ function buildSessionReport(store, sessionId) {
   const ticketCount = saleOrders.length;
 
   return {
-    session,
+    session: withPosSessionDisplayName(store, session),
     orders: orders.map((o) => buildOrderWithPayments(store, o)),
     cash_movements: movements,
     summary: {
@@ -1111,16 +1130,17 @@ app.post("/api/notifications/:tenantId", (req, res) => {
 // POS Sessions & Cash Control
 // ---------------------------------------------------------------------------
 app.get("/api/pos/:tenantId/sessions/active", (req, res) => {
-  res.json({ session: getActiveSession(getTenant(req.params.tenantId)) });
+  const store = getTenant(req.params.tenantId);
+  res.json({ session: withPosSessionDisplayName(store, getActiveSession(store)) });
 });
 app.get("/api/pos/:tenantId/sessions", (req, res) => {
   const store = getTenant(req.params.tenantId);
-  res.json({ sessions: [...store.sessions].reverse() });
+  res.json({ sessions: [...store.sessions].reverse().map((session) => withPosSessionDisplayName(store, session)) });
 });
 app.post("/api/pos/:tenantId/sessions/open", (req, res) => {
   const store = getTenant(req.params.tenantId);
   const existing = getActiveSession(store);
-  if (existing) return res.json({ session: existing });
+  if (existing) return res.json({ session: withPosSessionDisplayName(store, existing) });
   const ts = nowIso();
   const session = {
     id: `session-${store.nextSessionSeq++}`,
@@ -1137,7 +1157,7 @@ app.post("/api/pos/:tenantId/sessions/open", (req, res) => {
     closed_at: "",
   };
   store.sessions.push(session);
-  res.status(201).json({ session });
+  res.status(201).json({ session: withPosSessionDisplayName(store, session) });
 });
 app.post("/api/pos/:tenantId/sessions/:sessionId/close", (req, res) => {
   const store = getTenant(req.params.tenantId);
@@ -1151,7 +1171,7 @@ app.post("/api/pos/:tenantId/sessions/:sessionId/close", (req, res) => {
   session.closed_by = req.authUser?.username || "admin";
   session.closed_at = nowIso();
   session.notes = req.body?.notes || session.notes;
-  res.json({ session, report: buildSessionReport(store, session.id) });
+  res.json({ session: withPosSessionDisplayName(store, session), report: buildSessionReport(store, session.id) });
 });
 app.get("/api/pos/:tenantId/sessions/:sessionId/report", (req, res) => {
   const report = buildSessionReport(getTenant(req.params.tenantId), req.params.sessionId);
