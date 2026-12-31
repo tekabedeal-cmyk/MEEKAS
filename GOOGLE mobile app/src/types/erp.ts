@@ -35,6 +35,7 @@ export interface OrderItem {
 export interface ErpOrder {
   id: number | string;
   order_ref?: string;
+  session_ticket_number?: number | string;
   session_id?: string;
   table_number?: string;
   table_name?: string;
@@ -162,10 +163,20 @@ export interface CancellationRequest {
   id: string;
   order_id: number | string;
   line_id?: string;
+  session_id?: string;
+  ticket_number?: number | string;
+  table_number?: string;
+  table_name?: string;
+  waiter_name?: string;
+  item?: Pick<OrderItem, "line_id" | "name" | "qty" | "price" | "category_label" | "is_cancelled">;
+  order?: ErpOrder;
   reason?: string;
   requested_by?: string;
+  requested_by_name?: string;
+  requested_at?: string;
   status: string;
   note?: string;
+  decision_note?: string;
   decided_by?: string;
   decided_at?: string;
   created_at?: string;

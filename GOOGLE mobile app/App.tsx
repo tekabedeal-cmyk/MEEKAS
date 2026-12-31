@@ -15,9 +15,11 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   ApiError,
   decideCancellation,
+  getPosWebSocketUrl,
   getKdsWebSocketUrl,
   loadAdminSnapshot,
   loadCancellationHistory,
+  loadCancellationRequests,
   loadHrData,
   loadKitchenOrders,
   loadPeriodReport,
@@ -119,6 +121,8 @@ function AdminAppShell() {
   const [screen, setScreen] = useState<ScreenKey>("home");
   const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null);
   const snapshotRequestSequence = useRef(0);
+  const cancellationRevision = useRef(0);
+  const cancellationLoadSequence = useRef(0);
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -199,13 +203,19 @@ function AdminAppShell() {
     async (isPull = false) => {
       if (!token) return;
       const requestSequence = ++snapshotRequestSequence.current;
+      const cancellationVersion = cancellationRevision.current;
       if (isPull) setRefreshing(true);
       else setLoadingSnapshot(true);
 
       try {
         const next = await loadAdminSnapshot({ token });
         if (requestSequence === snapshotRequestSequence.current) {
-          setSnapshot(next);
+          setSnapshot((current) => ({
+            ...next,
+            cancellations: cancellationVersion === cancellationRevision.current
+              ? next.cancellations
+              : current?.cancellations || next.cancellations,
+          }));
           setLastUpdated(new Date());
           setSyncError(null);
         }
@@ -284,6 +294,59 @@ function AdminAppShell() {
       if (ws) ws.close();
     };
   }, [token]);
+
+  // Keep cancellation review synchronized with the ERP while its screen is open.
+  useEffect(() => {
+    if (!token || screen !== "cancellations") return;
+    let active = true;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const refreshCancellations = async () => {
+      const requestSequence = ++cancellationLoadSequence.current;
+      try {
+        const cancellations = await loadCancellationRequests({ token });
+        if (!active || requestSequence !== cancellationLoadSequence.current) return;
+        cancellationRevision.current += 1;
+        setSnapshot((current) => current ? { ...current, cancellations } : current);
+      } catch {
+        // Keep the current list visible during a transient outage; retry via poll/reconnect.
+      }
+    };
+
+    const connect = () => {
+      if (!active) return;
+      try {
+        socket = new WebSocket(getPosWebSocketUrl(token));
+        socket.onmessage = (event) => {
+          try {
+            const message = JSON.parse(String(event.data || "{}"));
+            if (["CANCELLATION_REQUESTED", "CANCELLATION_DECIDED"].includes(String(message.event || ""))) {
+              void refreshCancellations();
+            }
+          } catch {
+            // Ignore unrelated or malformed POS socket messages.
+          }
+        };
+        socket.onclose = () => {
+          if (active) reconnectTimer = setTimeout(connect, 4000);
+        };
+        socket.onerror = () => socket?.close();
+      } catch {
+        if (active) reconnectTimer = setTimeout(connect, 4000);
+      }
+    };
+
+    void refreshCancellations();
+    connect();
+    const pollId = setInterval(() => void refreshCancellations(), 20000);
+    return () => {
+      active = false;
+      clearInterval(pollId);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [screen, token]);
 
   // Android hardware Back button navigation stack
   useEffect(() => {
@@ -387,12 +450,23 @@ function AdminAppShell() {
       if (!token) return;
       try {
         await decideCancellation({ token }, requestId, approve, note);
+        cancellationLoadSequence.current += 1;
+        cancellationRevision.current += 1;
         setSnapshot((current) => current ? {
           ...current,
           cancellations: current.cancellations.filter((request) => String(request.id) !== String(requestId)),
         } : current);
-        showToast(approve ? "Cancellation approved" : "Cancellation rejected", "ok");
-        await refreshSnapshot(true);
+        try {
+          const requestSequence = ++cancellationLoadSequence.current;
+          const refreshedCancellations = await loadCancellationRequests({ token });
+          if (requestSequence === cancellationLoadSequence.current) {
+            cancellationRevision.current += 1;
+            setSnapshot((current) => current ? { ...current, cancellations: refreshedCancellations } : current);
+          }
+          showToast(approve ? "Cancellation approved" : "Cancellation rejected", "ok");
+        } catch {
+          showToast("Decision saved. Pull to refresh the cancellation list.", "danger");
+        }
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : "Could not save cancellation decision",
@@ -401,7 +475,7 @@ function AdminAppShell() {
         throw err;
       }
     },
-    [refreshSnapshot, showToast, token]
+    [showToast, token]
   );
 
   const handleAdvanceKds = useCallback(

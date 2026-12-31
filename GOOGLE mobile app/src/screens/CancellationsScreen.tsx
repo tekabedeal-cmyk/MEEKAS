@@ -121,11 +121,13 @@ export function CancellationsScreen({
               <View style={styles.topRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.title, { color: palette.text }]}>
-                    Order #{item.order_id}
+                    {item.item?.name || "Menu item cancellation"} · {item.item?.qty || 1}×
                   </Text>
                   <Text style={[styles.meta, { color: palette.muted }]}>
-                    Requested by {item.requested_by || "Staff"} · {formatShortDate(item.created_at)}{" "}
-                    {formatTime(item.created_at)}
+                    Ticket #{item.ticket_number || item.order?.session_ticket_number || item.order_id} · Table {item.table_name || item.table_number || item.order?.table_name || item.order?.table_number || "Walk-in"}
+                  </Text>
+                  <Text style={[styles.meta, { color: palette.muted }]}>
+                    {item.requested_by || item.waiter_name || item.order?.waiter_name || "Staff"} · {formatShortDate(item.requested_at || item.created_at)} {formatTime(item.requested_at || item.created_at)}
                   </Text>
                 </View>
                 <StatusTag
@@ -156,7 +158,7 @@ export function CancellationsScreen({
                     ]}
                   >
                     <Ionicons name="close-outline" size={18} color={palette.text} />
-                    <Text style={[styles.actionBtnText, { color: palette.text }]}>Reject</Text>
+                    <Text style={[styles.actionBtnText, { color: palette.text }]}>Reject · Keep item</Text>
                   </Pressable>
 
                   <Pressable
@@ -169,7 +171,7 @@ export function CancellationsScreen({
                   >
                     <Ionicons name="checkmark-outline" size={18} color="#FFFFFF" />
                     <Text style={[styles.actionBtnText, { color: "#FFFFFF" }]}>
-                      Approve cancel
+                      Approve · Remove item
                     </Text>
                   </Pressable>
                 </View>
@@ -188,10 +190,10 @@ export function CancellationsScreen({
         }
         message={
           decisionTarget
-            ? `Order #${decisionTarget.req.order_id} requested by ${decisionTarget.req.requested_by || "staff"}.`
+            ? `${decisionTarget.req.item?.qty || 1}× ${decisionTarget.req.item?.name || "requested menu item"} · Ticket #${decisionTarget.req.ticket_number || decisionTarget.req.order?.session_ticket_number || decisionTarget.req.order_id} · Table ${decisionTarget.req.table_name || decisionTarget.req.table_number || decisionTarget.req.order?.table_name || "Walk-in"}. ${decisionTarget.req.reason ? `Reason: ${decisionTarget.req.reason}` : "No reason supplied."}`
             : ""
         }
-        confirmLabel={decisionTarget?.approve ? "Approve cancel" : "Reject request"}
+        confirmLabel={decisionTarget?.approve ? "Approve · Remove item" : "Reject · Keep item"}
         confirmTone={decisionTarget?.approve ? "danger" : "accent"}
         notePlaceholder="Add an audit note for the shift log…"
         onCancel={() => setDecisionTarget(null)}

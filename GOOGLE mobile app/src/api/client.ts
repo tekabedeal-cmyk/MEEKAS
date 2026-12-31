@@ -165,7 +165,7 @@ type CancellationRequestApiRow = Partial<CancellationRequest> & {
     decision_note?: string;
     decided_by_name?: string;
   };
-  order?: { id?: number | string };
+  order?: ErpOrder;
   requested_by_name?: string;
   requested_at?: string;
   decision_note?: string;
@@ -181,15 +181,38 @@ function normalizeCancellationRequests(rows: CancellationRequestApiRow[]): Cance
       ...request,
       id,
       order_id: request.order_id ?? row.order?.id ?? "",
+      order: request.order || row.order,
+      item: request.item,
+      line_id: request.line_id || request.item?.line_id,
+      session_id: request.session_id || "",
+      ticket_number: request.ticket_number || request.order?.session_ticket_number || row.order?.session_ticket_number,
+      table_number: request.table_number || row.order?.table_number || "",
+      table_name: request.table_name || row.table_name || row.order?.table_name || row.order?.table_number || "Walk-in",
+      waiter_name: request.waiter_name || row.waiter_name || row.order?.waiter_name || "",
       reason: request.reason || "",
-      requested_by: request.requested_by || request.requested_by_name || row.requested_by_name || "Staff",
+      requested_by: request.requested_by || request.requested_by_name || row.requested_by_name || row.waiter_name || "Staff",
       status: request.status || "pending",
       note: request.note || request.decision_note || row.decision_note || "",
+      decision_note: request.decision_note || row.decision_note || "",
       decided_by: request.decided_by || request.decided_by_name || row.decided_by_name || "",
       decided_at: request.decided_at || "",
+      requested_at: request.requested_at || row.requested_at || request.created_at || "",
       created_at: request.created_at || request.requested_at || row.requested_at || "",
     }];
   });
+}
+
+export async function loadCancellationRequests(config: ApiConfig): Promise<CancellationRequest[]> {
+  const { baseUrl, tenantId } = resolve(config);
+  const data = await requestJson<{ requests: CancellationRequestApiRow[] }>(
+    `${baseUrl}/api/cancellation-requests/${tenantId}`,
+    { token: config.token }
+  );
+  return normalizeCancellationRequests(data.requests || []);
+}
+
+export function getPosWebSocketUrl(token: string, baseUrl = DEFAULT_API_BASE, tenantId = DEFAULT_TENANT_ID): string {
+  return `${baseUrl.replace(/\/$/, "").replace(/^http/, "ws")}/ws/pos/${encodeURIComponent(tenantId)}?access_token=${encodeURIComponent(token)}`;
 }
 
 export async function loadMessageRecipients(config: ApiConfig): Promise<MessageRecipient[]> {
