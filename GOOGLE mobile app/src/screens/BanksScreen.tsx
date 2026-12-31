@@ -378,25 +378,32 @@ export function BanksScreen({
         }
         renderItem={({ item }) => {
           if ("kind" in item) {
+            const isLatestDay = item.dayKey === paymentDays[0]?.dayKey;
             return (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${method} payments for ${formatShortDate(new Date(`${item.dayKey}T12:00:00`))}`}
                 onPress={() => setSelectedDay(item.dayKey)}
-                style={[styles.dayCard, { backgroundColor: palette.surface, borderColor: palette.border }]}
+                style={[
+                  styles.dayCard,
+                  {
+                    backgroundColor: isLatestDay ? palette.forest : palette.surface,
+                    borderColor: isLatestDay ? palette.forest : palette.border,
+                  },
+                ]}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.dayTitle, { color: palette.text }]}>
+                  <Text style={[styles.dayTitle, { color: isLatestDay ? "#FFFFFF" : palette.text }]}>
                     {formatShortDate(new Date(`${item.dayKey}T12:00:00`))}
                   </Text>
-                  <Text style={[styles.meta, { color: palette.muted }]}>
+                  <Text style={[styles.meta, { color: isLatestDay ? "#D8EBDD" : palette.muted }]}>
                     {item.events.length} payment{item.events.length === 1 ? "" : "s"}
                   </Text>
                 </View>
-                <Text style={[styles.amount, { color: palette.text }, TABULAR_NUMS]}>
+                <Text style={[styles.amount, { color: isLatestDay ? "#FFFFFF" : palette.text }, TABULAR_NUMS]}>
                   {formatCurrency(item.total)}
                 </Text>
-                <Ionicons name="chevron-forward" size={20} color={palette.accent} />
+                <Ionicons name="chevron-forward" size={20} color={isLatestDay ? "#FFFFFF" : palette.accent} />
               </Pressable>
             );
           }

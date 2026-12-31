@@ -151,6 +151,7 @@ export function OrdersScreen({
         }
         renderItem={({ item }) => {
           if ("kind" in item) {
+            const isLatestDay = item.dayKey === daySummaries[0]?.dayKey;
             return (
               <Pressable
                 onPress={() => setSelectedDay(item.dayKey)}
@@ -159,24 +160,24 @@ export function OrdersScreen({
                 style={({ pressed }) => [
                   styles.dayCard,
                   {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.border,
+                    backgroundColor: isLatestDay ? palette.forest : palette.surface,
+                    borderColor: isLatestDay ? palette.forest : palette.border,
                     opacity: pressed ? 0.85 : 1,
                   },
                 ]}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.dayTitle, { color: palette.text }]}>
+                  <Text style={[styles.dayTitle, { color: isLatestDay ? "#FFFFFF" : palette.text }]}>
                     {formatShortDate(new Date(`${item.dayKey}T12:00:00`))}
                   </Text>
-                  <Text style={[styles.meta, { color: palette.muted }]}>
+                  <Text style={[styles.meta, { color: isLatestDay ? "#D8EBDD" : palette.muted }]}>
                     {item.orders.length} order{item.orders.length === 1 ? "" : "s"}
                   </Text>
                 </View>
-                <Text style={[styles.total, { color: palette.text }, TABULAR_NUMS]}>
+                <Text style={[styles.total, { color: isLatestDay ? "#FFFFFF" : palette.text }, TABULAR_NUMS]}>
                   {formatCurrency(item.total)}
                 </Text>
-                <Text style={[styles.dayChevron, { color: palette.accent }]}>›</Text>
+                <Text style={[styles.dayChevron, { color: isLatestDay ? "#FFFFFF" : palette.accent }]}>›</Text>
               </Pressable>
             );
           }

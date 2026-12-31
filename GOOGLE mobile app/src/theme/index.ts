@@ -15,6 +15,7 @@ export interface Palette {
   heroBg: string;
   heroText: string;
   heroMuted: string;
+  forest: string;
   ok: string;
   okSoft: string;
   warn: string;
@@ -38,6 +39,7 @@ export const LIGHT_PALETTE: Palette = {
   heroBg: "#1C1814",
   heroText: "#FAF8F4",
   heroMuted: "rgba(250, 248, 244, 0.72)",
+  forest: "#14532D",
   ok: "#166534",
   okSoft: "#E9F5EE",
   warn: "#92400E",
@@ -61,6 +63,7 @@ export const DARK_PALETTE: Palette = {
   heroBg: "#2E2514",
   heroText: "#F4EFE8",
   heroMuted: "rgba(244, 239, 232, 0.74)",
+  forest: "#14532D",
   ok: "#4ADE80",
   okSoft: "#14261C",
   warn: "#FBBF24",
