@@ -134,6 +134,8 @@ export interface BankTransaction {
   session_id?: string;
   method: string;
   amount: number;
+  received_amount?: number;
+  tip_amount?: number;
   reference?: string;
   status?: string;
   verification_status?: string;
@@ -152,7 +154,11 @@ export interface GroupedBankEvent {
   payment_ids: number[];
   ticket_numbers: string[];
   method: string;
+  /** Sale/bill amount recorded for the payment event. */
   amount: number;
+  /** Exact amount entered as received at the POS. Falls back to amount if absent. */
+  received_amount: number;
+  tip_amount: number;
   reconciliation_status: "received" | "not_received" | "pending";
   table_label: string;
   waiter_name: string;

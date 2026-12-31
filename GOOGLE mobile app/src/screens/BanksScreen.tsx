@@ -99,11 +99,11 @@ export function BanksScreen({
       (transaction) => String(transaction.session_id || "") === String(totalsSessionId)
     );
     return groupBankEvents(sessionTransactions)
-      .filter((event) => event.method.toLowerCase() !== "cash" && event.amount > 0)
+      .filter((event) => event.method.toLowerCase() !== "cash" && event.received_amount > 0)
       .reduce<{ method: string; amount: number }[]>((totals, event) => {
         const existing = totals.find((entry) => entry.method === event.method);
-        if (existing) existing.amount += event.amount;
-        else totals.push({ method: event.method, amount: event.amount });
+        if (existing) existing.amount += event.received_amount;
+        else totals.push({ method: event.method, amount: event.received_amount });
         return totals;
       }, [])
       .sort((a, b) => b.amount - a.amount);
@@ -144,7 +144,7 @@ export function BanksScreen({
     () =>
       activeSessionTransferEvents
         .filter((e) => e.reconciliation_status === "pending")
-        .reduce((sum, e) => sum + e.amount, 0),
+        .reduce((sum, e) => sum + e.received_amount, 0),
     [activeSessionTransferEvents]
   );
 
@@ -184,7 +184,7 @@ export function BanksScreen({
         kind: "day" as const,
         dayKey,
         events: events.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
-        total: events.reduce((sum, event) => sum + event.amount, 0),
+        total: events.reduce((sum, event) => sum + event.received_amount, 0),
       }))
       .sort((a, b) => b.dayKey.localeCompare(a.dayKey));
   }, [transferEvents, method]);
@@ -448,11 +448,15 @@ export function BanksScreen({
                       Tickets: {item.ticket_numbers.join(", ")}
                     </Text>
                   ) : null}
+                  <Text style={[styles.tickets, { color: palette.muted }]} numberOfLines={1}>
+                    Sale {formatCurrency(item.amount)} · Tip {formatCurrency(item.tip_amount)}
+                  </Text>
                 </View>
 
                 <View style={styles.amountCol}>
+                  <Text style={[styles.meta, { color: palette.muted }]}>Received</Text>
                   <Text style={[styles.amount, { color: palette.text }, TABULAR_NUMS]}>
-                    {formatCurrency(item.amount)}
+                    {formatCurrency(item.received_amount)}
                   </Text>
                   {!isCash ? (
                     <StatusTag palette={palette} label={label} tone={tone} />
@@ -507,7 +511,7 @@ export function BanksScreen({
         }
         message={
           pendingAction
-            ? `${pendingAction.event.method} · ${formatCurrency(pendingAction.event.amount)} (${pendingAction.event.payment_ids.length} linked ticket row${pendingAction.event.payment_ids.length === 1 ? "" : "s"}).`
+            ? `${pendingAction.event.method} · Received ${formatCurrency(pendingAction.event.received_amount)} · Sale ${formatCurrency(pendingAction.event.amount)} (${pendingAction.event.payment_ids.length} linked ticket row${pendingAction.event.payment_ids.length === 1 ? "" : "s"}).`
             : ""
         }
         confirmLabel={

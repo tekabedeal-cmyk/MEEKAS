@@ -112,6 +112,8 @@ export function groupBankEvents(payments: BankTransaction[]): GroupedBankEvent[]
       ticket_numbers: string[];
       method: string;
       amount: number;
+      received_amount: number;
+      tip_amount: number;
       allReceived: boolean;
       anyNotReceived: boolean;
       table_label: string;
@@ -136,6 +138,8 @@ export function groupBankEvents(payments: BankTransaction[]): GroupedBankEvent[]
         ticket_numbers: ticket ? [ticket] : [],
         method,
         amount: Number(payment.amount || 0),
+        received_amount: Number(payment.received_amount ?? payment.amount ?? 0),
+        tip_amount: Number(payment.tip_amount || 0),
         allReceived: isReceived,
         anyNotReceived: status === "not_received",
         table_label: String(payment.table_name || payment.table_number || "Walk-in"),
@@ -145,6 +149,11 @@ export function groupBankEvents(payments: BankTransaction[]): GroupedBankEvent[]
     } else {
       existing.payment_ids.push(Number(payment.id));
       existing.amount += Number(payment.amount || 0);
+      existing.received_amount = Math.max(
+        existing.received_amount,
+        Number(payment.received_amount ?? payment.amount ?? 0)
+      );
+      existing.tip_amount = Math.max(existing.tip_amount, Number(payment.tip_amount || 0));
       existing.allReceived = existing.allReceived && isReceived;
       existing.anyNotReceived = existing.anyNotReceived || status === "not_received";
       if (ticket && !existing.ticket_numbers.includes(ticket)) {
@@ -163,6 +172,8 @@ export function groupBankEvents(payments: BankTransaction[]): GroupedBankEvent[]
       ticket_numbers: entry.ticket_numbers,
       method: entry.method,
       amount: Math.round(entry.amount * 100) / 100,
+      received_amount: Math.round(entry.received_amount * 100) / 100,
+      tip_amount: Math.round(entry.tip_amount * 100) / 100,
       reconciliation_status: entry.allReceived
         ? ("received" as const)
         : entry.anyNotReceived

@@ -55,11 +55,17 @@ export function HomeScreen({
     isActiveKitchenStatus(o.status)
   ).length;
 
-  const groupedBanks = groupBankEvents(snapshot?.transactions || []);
+  const activeSessionId = String(activeSession?.id || "");
+  const activeSessionPayments = activeSessionId
+    ? (snapshot?.transactions || []).filter(
+        (transaction) => String(transaction.session_id || "") === activeSessionId
+      )
+    : [];
+  const groupedBanks = groupBankEvents(activeSessionPayments);
   const pendingBankEvents = groupedBanks.filter(
     (e) => e.method.toLowerCase() !== "cash" && e.reconciliation_status === "pending"
   );
-  const pendingBankTotal = pendingBankEvents.reduce((sum, e) => sum + e.amount, 0);
+  const pendingBankTotal = pendingBankEvents.reduce((sum, e) => sum + e.received_amount, 0);
 
   const pendingCancels = (snapshot?.cancellations || []).filter(
     (c) => String(c.status || "pending").toLowerCase() === "pending"
