@@ -75,7 +75,7 @@ export function MoreScreen({
           title="F&B performance"
           meta="Food and beverage sales mix"
           showChevron
-          onPress={() => onNavigate("salesDetails")}
+          onPress={() => onNavigate("foodBeverage")}
         />
         <ListRow
           palette={palette}

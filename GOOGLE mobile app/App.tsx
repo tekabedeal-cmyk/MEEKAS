@@ -50,6 +50,7 @@ import { CancellationsScreen } from "./src/screens/CancellationsScreen";
 import { WaitersScreen } from "./src/screens/WaitersScreen";
 import { SessionsScreen } from "./src/screens/SessionsScreen";
 import { FinancesScreen } from "./src/screens/FinancesScreen";
+import { FoodBeverageScreen } from "./src/screens/FoodBeverageScreen";
 import { SalesDetailsScreen } from "./src/screens/SalesDetailsScreen";
 import { HrScreen } from "./src/screens/HrScreen";
 import { AlertsScreen } from "./src/screens/AlertsScreen";
@@ -90,6 +91,7 @@ const SCREEN_TITLES: Record<ScreenKey, string> = {
   cancellations: "Cancellations",
   sessions: "Cash Sessions",
   finances: "Finances",
+  foodBeverage: "F&B Performance",
   salesDetails: "Sales Details",
   hr: "HR & Attendance",
   alerts: "Alerts",
@@ -659,6 +661,13 @@ function AdminAppShell() {
 
         {screen === "finances" ? (
           <FinancesScreen
+            palette={palette}
+            onLoadPeriod={(period: ReportPeriod) => loadPeriodReport({ token }, period)}
+          />
+        ) : null}
+
+        {screen === "foodBeverage" ? (
+          <FoodBeverageScreen
             palette={palette}
             onLoadPeriod={(period: ReportPeriod) => loadPeriodReport({ token }, period)}
           />

@@ -8,6 +8,7 @@ export type ScreenKey =
   | "cancellations"
   | "sessions"
   | "finances"
+  | "foodBeverage"
   | "salesDetails"
   | "hr"
   | "alerts"
