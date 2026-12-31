@@ -673,6 +673,8 @@ function AdminAppShell() {
             palette={palette}
             transactions={snapshot?.transactions || []}
             activeSessionId={snapshot?.session?.id}
+            latestSessionId={[...(snapshot?.sessions || [])]
+              .sort((a, b) => new Date(b.opened_at || 0).getTime() - new Date(a.opened_at || 0).getTime())[0]?.id}
             cashCollected={snapshot?.sessionReport?.cash_control.cash_sales || 0}
             refreshing={refreshing}
             onRefresh={() => refreshSnapshot(true)}

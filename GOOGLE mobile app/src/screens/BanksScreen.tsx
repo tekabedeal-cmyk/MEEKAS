@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
+  Easing,
   FlatList,
   Image,
   Pressable,
@@ -59,6 +61,7 @@ export function BanksScreen({
   palette,
   transactions,
   activeSessionId,
+  latestSessionId,
   cashCollected,
   refreshing,
   onRefresh,
@@ -67,6 +70,7 @@ export function BanksScreen({
   palette: Palette;
   transactions: BankTransaction[];
   activeSessionId?: string;
+  latestSessionId?: string;
   cashCollected: number;
   refreshing: boolean;
   onRefresh: () => void;
@@ -85,6 +89,43 @@ export function BanksScreen({
   const [busy, setBusy] = useState(false);
 
   const grouped = useMemo(() => groupBankEvents(transactions), [transactions]);
+  const totalsSessionId = activeSessionId || latestSessionId || "";
+  const [totalsSegmentWidth, setTotalsSegmentWidth] = useState(0);
+  const totalsMarquee = useRef(new Animated.Value(0)).current;
+
+  const sessionTransferTotals = useMemo(() => {
+    if (!totalsSessionId) return [];
+    const sessionTransactions = transactions.filter(
+      (transaction) => String(transaction.session_id || "") === String(totalsSessionId)
+    );
+    return groupBankEvents(sessionTransactions)
+      .filter((event) => event.method.toLowerCase() !== "cash" && event.amount > 0)
+      .reduce<{ method: string; amount: number }[]>((totals, event) => {
+        const existing = totals.find((entry) => entry.method === event.method);
+        if (existing) existing.amount += event.amount;
+        else totals.push({ method: event.method, amount: event.amount });
+        return totals;
+      }, [])
+      .sort((a, b) => b.amount - a.amount);
+  }, [latestSessionId, activeSessionId, totalsSessionId, transactions]);
+
+  useEffect(() => {
+    totalsMarquee.stopAnimation();
+    if (!totalsSegmentWidth || !sessionTransferTotals.length) {
+      totalsMarquee.setValue(0);
+      return;
+    }
+    const animation = Animated.loop(
+      Animated.timing(totalsMarquee, {
+        toValue: -totalsSegmentWidth,
+        duration: Math.max(8500, totalsSegmentWidth * 20),
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [sessionTransferTotals.length, totalsMarquee, totalsSegmentWidth, totalsSessionId]);
 
   const transferEvents = useMemo(
     () => grouped.filter((event) => event.method.toLowerCase() !== "cash"),
@@ -191,6 +232,61 @@ export function BanksScreen({
                 value={formatCurrency(activeSessionId ? cashCollected : 0)}
                 meta={activeSessionId ? "Cash payments · active POS session" : "No active POS session"}
               />
+            </View>
+            <View
+              style={[
+                styles.totalsCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+              ]}
+              accessibilityLabel={`${activeSessionId ? "Active" : "Latest"} session transfer totals${sessionTransferTotals.length ? `: ${sessionTransferTotals.map(({ method: bankMethod, amount }) => `${bankMethod} ${formatCurrency(amount)}`).join(", ")}` : ". No transfer payments recorded."}`}
+            >
+              <View style={styles.totalsHeader}>
+                <Text style={[styles.totalsTitle, { color: palette.text }]}>Session transfer totals</Text>
+                <Text style={[styles.totalsMeta, { color: palette.muted }]}>
+                  {activeSessionId ? "Active session" : latestSessionId ? "Latest session" : "No POS session"}
+                </Text>
+              </View>
+              {sessionTransferTotals.length ? (
+                <View style={styles.totalsViewport}>
+                  <Animated.View
+                    style={[styles.totalsTrack, { transform: [{ translateX: totalsMarquee }] }]}
+                  >
+                    {[0, 1].map((copy) => (
+                      <View
+                        key={`session-transfer-totals-${copy}`}
+                        style={styles.totalsSegment}
+                        onLayout={copy === 0 ? (event) => setTotalsSegmentWidth(event.nativeEvent.layout.width) : undefined}
+                        accessibilityElementsHidden={copy === 1}
+                        importantForAccessibility={copy === 1 ? "no-hide-descendants" : "auto"}
+                      >
+                        {sessionTransferTotals.map(({ method: bankMethod, amount }) => {
+                          const logo = BANK_FILTER_ICONS[bankMethod as BankMethodFilter];
+                          return (
+                            <View key={`${copy}-${bankMethod}`} style={styles.totalsItem}>
+                              {logo ? (
+                                <Image source={logo} style={styles.totalsLogo} resizeMode="contain" />
+                              ) : (
+                                <Ionicons
+                                  name={bankMethod === "Card" ? "card-outline" : "business-outline"}
+                                  size={19}
+                                  color={palette.accent}
+                                />
+                              )}
+                              <Text style={[styles.totalsItemText, { color: palette.text }]} numberOfLines={1}>
+                                {bankMethod} · {formatCurrency(amount)}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ))}
+                  </Animated.View>
+                </View>
+              ) : (
+                <Text style={[styles.totalsEmpty, { color: palette.muted }]}>
+                  Transfer totals appear here when payments are recorded.
+                </Text>
+              )}
             </View>
             <ScrollView
               horizontal
@@ -433,6 +529,62 @@ const styles = StyleSheet.create({
   summaryRow: {
     flexDirection: "row",
     gap: SPACING.md,
+  },
+  totalsCard: {
+    borderWidth: 1,
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    overflow: "hidden",
+    gap: SPACING.xs,
+  },
+  totalsHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: SPACING.sm,
+  },
+  totalsTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  totalsMeta: {
+    fontSize: 10,
+    fontWeight: "600",
+  },
+  totalsViewport: {
+    overflow: "hidden",
+    minHeight: 26,
+    justifyContent: "center",
+  },
+  totalsTrack: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+  },
+  totalsSegment: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.lg,
+    paddingRight: SPACING.lg,
+  },
+  totalsItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.xs,
+  },
+  totalsLogo: {
+    width: 20,
+    height: 20,
+  },
+  totalsItemText: {
+    fontSize: 12,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  totalsEmpty: {
+    fontSize: 11,
+    paddingVertical: 5,
   },
   methodFilters: {
     gap: SPACING.sm,
