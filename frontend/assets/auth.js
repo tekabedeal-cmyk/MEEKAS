@@ -217,6 +217,7 @@
         if (management) return true;
         const page = window.location.pathname.split('/').pop() || "index.html";
         if (["", "index.html"].includes(page)) return true;
+        if (page === "messages.html") return true;
         if (page === "kds.html") return roles.has("KITCHEN");
         if (["pos.html", "tables.html"].includes(page)) return roles.has("WAITER") || roles.has("CASHIER");
         return false;

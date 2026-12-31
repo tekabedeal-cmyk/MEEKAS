@@ -221,6 +221,8 @@ from backend.schemas import (
     InventoryItemCreate,
     InventoryItemUpdate,
     KitchenRequisitionCreate,
+    MessageConversationCreate,
+    MessageSend,
     ItemCancellationRequestCreate,
     ItemStatus,
     KitchenPrinterCreate,
@@ -1506,6 +1508,49 @@ def init_db():
                 read_at TEXT NOT NULL DEFAULT ''
             )
             """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS message_conversations (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                conversation_type TEXT NOT NULL DEFAULT 'direct',
+                created_by_user_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS message_participants (
+                tenant_id TEXT NOT NULL,
+                conversation_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                joined_at TEXT NOT NULL,
+                last_read_at TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (tenant_id, conversation_id, user_id),
+                FOREIGN KEY (tenant_id, conversation_id) REFERENCES message_conversations(tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS messages (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                conversation_id TEXT NOT NULL,
+                sender_user_id TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id),
+                FOREIGN KEY (tenant_id, conversation_id) REFERENCES message_conversations(tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_messages_conversation_time ON messages (tenant_id, conversation_id, created_at)"
         )
         connection.execute(
             """
@@ -9336,6 +9381,218 @@ async def get_notifications(tenant_id: str, unread_only: bool = Query(default=Fa
 async def post_notification(tenant_id: str, notification: NotificationCreate, authorization: str = Header(default="")):
     require_system_admin_user(tenant_id, authorization)
     return {"status": "success", "notification": create_notification_record(tenant_id, notification)}
+
+
+def message_participants(tenant_id: str, conversation_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT participant.user_id, app_user.username, app_user.employee_id,
+                   employee.first_name || ' ' || employee.last_name AS employee_name
+            FROM message_participants participant
+            JOIN users app_user ON app_user.tenant_id = participant.tenant_id AND app_user.id = participant.user_id
+            LEFT JOIN employees employee ON employee.tenant_id = app_user.tenant_id AND employee.id = app_user.employee_id
+            WHERE participant.tenant_id = ? AND participant.conversation_id = ?
+            ORDER BY participant.joined_at ASC, participant.user_id ASC
+            """,
+            (tenant_id, conversation_id),
+        ).fetchall()
+    return [
+        {
+            "user_id": row["user_id"],
+            "display_name": (row["employee_name"] or row["username"] or "ERP user").strip(),
+            "employee_id": row["employee_id"] or "",
+        }
+        for row in rows
+    ]
+
+
+def require_message_participant(tenant_id: str, conversation_id: str, user_id: str) -> None:
+    with get_db_connection() as connection:
+        conversation = connection.execute(
+            "SELECT id FROM message_conversations WHERE tenant_id = ? AND id = ?",
+            (tenant_id, conversation_id),
+        ).fetchone()
+        participant = connection.execute(
+            "SELECT 1 FROM message_participants WHERE tenant_id = ? AND conversation_id = ? AND user_id = ?",
+            (tenant_id, conversation_id, user_id),
+        ).fetchone()
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if participant is None:
+        raise HTTPException(status_code=403, detail="You are not a participant in this conversation")
+
+
+def message_conversation_summary(tenant_id: str, conversation_id: str, current_user_id: str) -> dict:
+    participants = message_participants(tenant_id, conversation_id)
+    with get_db_connection() as connection:
+        conversation = connection.execute(
+            "SELECT * FROM message_conversations WHERE tenant_id = ? AND id = ?",
+            (tenant_id, conversation_id),
+        ).fetchone()
+        latest = connection.execute(
+            "SELECT id, sender_user_id, body, created_at FROM messages WHERE tenant_id = ? AND conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 1",
+            (tenant_id, conversation_id),
+        ).fetchone()
+        participant = connection.execute(
+            "SELECT last_read_at FROM message_participants WHERE tenant_id = ? AND conversation_id = ? AND user_id = ?",
+            (tenant_id, conversation_id, current_user_id),
+        ).fetchone()
+        last_read_at = participant["last_read_at"] if participant else ""
+        unread = connection.execute(
+            "SELECT COUNT(*) FROM messages WHERE tenant_id = ? AND conversation_id = ? AND sender_user_id <> ? AND (? = '' OR created_at > ?)",
+            (tenant_id, conversation_id, current_user_id, last_read_at, last_read_at),
+        ).fetchone()[0]
+    other = next((item for item in participants if item["user_id"] != current_user_id), None)
+    return {
+        "id": conversation_id,
+        "current_user_id": current_user_id,
+        "type": conversation["conversation_type"] if conversation else "direct",
+        "participants": participants,
+        "display_name": other["display_name"] if other else "Conversation",
+        "last_message": dict(latest) if latest else None,
+        "unread_count": int(unread or 0),
+        "updated_at": conversation["updated_at"] if conversation else "",
+    }
+
+
+@app.get("/api/messages/{tenant_id}/users")
+async def get_message_recipients(tenant_id: str, authorization: str = Header(default="")):
+    current_user = get_current_user_from_header(tenant_id, authorization)
+    users = list_users(tenant_id, include_inactive=False)
+    recipients = [
+        {
+            "id": user["id"],
+            "display_name": (user.get("employee_name") or user.get("username") or "ERP user").strip(),
+            "employee_id": user.get("employee_id", ""),
+            "roles": user.get("roles", []),
+        }
+        for user in users
+        if user["id"] != current_user["id"]
+    ]
+    return {"users": recipients}
+
+
+@app.get("/api/messages/{tenant_id}/conversations")
+async def get_message_conversations(tenant_id: str, authorization: str = Header(default="")):
+    current_user = get_current_user_from_header(tenant_id, authorization)
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT conversation.id
+            FROM message_conversations conversation
+            JOIN message_participants participant
+              ON participant.tenant_id = conversation.tenant_id AND participant.conversation_id = conversation.id
+            WHERE conversation.tenant_id = ? AND participant.user_id = ?
+            ORDER BY conversation.updated_at DESC, conversation.id DESC
+            """,
+            (tenant_id, current_user["id"]),
+        ).fetchall()
+    return {"conversations": [message_conversation_summary(tenant_id, row["id"], current_user["id"]) for row in rows]}
+
+
+@app.post("/api/messages/{tenant_id}/conversations")
+async def start_message_conversation(tenant_id: str, payload: MessageConversationCreate, authorization: str = Header(default="")):
+    current_user = get_current_user_from_header(tenant_id, authorization)
+    recipient = get_user(tenant_id, payload.recipient_user_id)
+    body = payload.body.strip()
+    if recipient is None or not recipient["is_active"]:
+        raise HTTPException(status_code=404, detail="ERP user not found or inactive")
+    if recipient["id"] == current_user["id"]:
+        raise HTTPException(status_code=400, detail="Choose another ERP user")
+    if not body:
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
+
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        existing = connection.execute(
+            """
+            SELECT conversation.id
+            FROM message_conversations conversation
+            JOIN message_participants sender
+              ON sender.tenant_id = conversation.tenant_id AND sender.conversation_id = conversation.id AND sender.user_id = ?
+            JOIN message_participants recipient
+              ON recipient.tenant_id = conversation.tenant_id AND recipient.conversation_id = conversation.id AND recipient.user_id = ?
+            WHERE conversation.tenant_id = ? AND conversation.conversation_type = 'direct'
+              AND (SELECT COUNT(*) FROM message_participants count_participant WHERE count_participant.tenant_id = conversation.tenant_id AND count_participant.conversation_id = conversation.id) = 2
+            ORDER BY conversation.updated_at DESC LIMIT 1
+            """,
+            (current_user["id"], recipient["id"], tenant_id),
+        ).fetchone()
+        if existing:
+            conversation_id = existing["id"]
+            connection.execute(
+                "INSERT INTO messages (tenant_id, id, conversation_id, sender_user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (tenant_id, secrets.token_hex(12), conversation_id, current_user["id"], body, now),
+            )
+            connection.execute(
+                "UPDATE message_conversations SET updated_at = ? WHERE tenant_id = ? AND id = ?",
+                (now, tenant_id, conversation_id),
+            )
+            connection.execute(
+                "UPDATE message_participants SET last_read_at = ? WHERE tenant_id = ? AND conversation_id = ? AND user_id = ?",
+                (now, tenant_id, conversation_id, current_user["id"]),
+            )
+        else:
+            conversation_id = f"MSG-{secrets.token_hex(8).upper()}"
+            connection.execute(
+                "INSERT INTO message_conversations (tenant_id, id, conversation_type, created_by_user_id, created_at, updated_at) VALUES (?, ?, 'direct', ?, ?, ?)",
+                (tenant_id, conversation_id, current_user["id"], now, now),
+            )
+            connection.execute(
+                "INSERT INTO message_participants (tenant_id, conversation_id, user_id, joined_at, last_read_at) VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, '')",
+                (tenant_id, conversation_id, current_user["id"], now, now, tenant_id, conversation_id, recipient["id"], now),
+            )
+            connection.execute(
+                "INSERT INTO messages (tenant_id, id, conversation_id, sender_user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (tenant_id, secrets.token_hex(12), conversation_id, current_user["id"], body, now),
+            )
+    return {"status": "success", "conversation": message_conversation_summary(tenant_id, conversation_id, current_user["id"])}
+
+
+@app.get("/api/messages/{tenant_id}/conversations/{conversation_id}")
+async def get_message_thread(tenant_id: str, conversation_id: str, authorization: str = Header(default="")):
+    current_user = get_current_user_from_header(tenant_id, authorization)
+    require_message_participant(tenant_id, conversation_id, current_user["id"])
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            "SELECT id, sender_user_id, body, created_at FROM messages WHERE tenant_id = ? AND conversation_id = ? ORDER BY created_at ASC, id ASC LIMIT 200",
+            (tenant_id, conversation_id),
+        ).fetchall()
+        connection.execute(
+            "UPDATE message_participants SET last_read_at = ? WHERE tenant_id = ? AND conversation_id = ? AND user_id = ?",
+            (now, tenant_id, conversation_id, current_user["id"]),
+        )
+    return {
+        "conversation": message_conversation_summary(tenant_id, conversation_id, current_user["id"]),
+        "messages": [dict(row) for row in rows],
+    }
+
+
+@app.post("/api/messages/{tenant_id}/conversations/{conversation_id}/messages")
+async def post_message(tenant_id: str, conversation_id: str, payload: MessageSend, authorization: str = Header(default="")):
+    current_user = get_current_user_from_header(tenant_id, authorization)
+    require_message_participant(tenant_id, conversation_id, current_user["id"])
+    body = payload.body.strip()
+    if not body:
+        raise HTTPException(status_code=422, detail="Message cannot be empty")
+    now = datetime.now(timezone.utc).isoformat()
+    message_id = secrets.token_hex(12)
+    with get_db_connection() as connection:
+        connection.execute(
+            "INSERT INTO messages (tenant_id, id, conversation_id, sender_user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (tenant_id, message_id, conversation_id, current_user["id"], body, now),
+        )
+        connection.execute(
+            "UPDATE message_conversations SET updated_at = ? WHERE tenant_id = ? AND id = ?",
+            (now, tenant_id, conversation_id),
+        )
+        connection.execute(
+            "UPDATE message_participants SET last_read_at = ? WHERE tenant_id = ? AND conversation_id = ? AND user_id = ?",
+            (now, tenant_id, conversation_id, current_user["id"]),
+        )
+    return {"status": "success", "message": {"id": message_id, "conversation_id": conversation_id, "sender_user_id": current_user["id"], "body": body, "created_at": now}}
 
 
 @app.get("/api/kds/{tenant_id}/stations")

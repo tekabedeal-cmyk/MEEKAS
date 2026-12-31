@@ -264,6 +264,15 @@ class NotificationCreate(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class MessageConversationCreate(BaseModel):
+    recipient_user_id: str = Field(min_length=1, max_length=120)
+    body: str = Field(min_length=1, max_length=4000)
+
+
+class MessageSend(BaseModel):
+    body: str = Field(min_length=1, max_length=4000)
+
+
 class OrderItemStatusUpdate(BaseModel):
     status: ItemStatus
 
