@@ -361,6 +361,17 @@ class StockReservationCreate(BaseModel):
     expires_at: str = ""
 
 
+class KitchenRequisitionLine(BaseModel):
+    item_id: str
+    quantity: float = Field(gt=0)
+
+
+class KitchenRequisitionCreate(BaseModel):
+    department: str = Field(min_length=1, max_length=80)
+    note: str = Field(default="", max_length=500)
+    lines: list[KitchenRequisitionLine] = Field(min_length=1, max_length=100)
+
+
 class DepartmentCreate(BaseModel):
     id: str
     name: str

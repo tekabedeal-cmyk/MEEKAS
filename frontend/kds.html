@@ -58,6 +58,7 @@
                 </div>
             </div>
         </div>
+        <button type="button" onclick="openRequisition()" class="ml-3 inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-amber-600 px-3 py-2 text-xs font-black text-white shadow-sm hover:bg-amber-700"><i data-lucide="clipboard-plus" class="h-4 w-4"></i><span>Request*መጠይቅ</span></button>
 
         <nav class="flex items-center bg-slate-100 p-1 rounded-xl border border-gray-200">
             <button id="tab-queued" onclick="switchKdsScreen('queued')" class="px-5 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 transition select-none bg-white text-gray-800 shadow-sm border border-gray-100">
@@ -177,6 +178,13 @@
 
     </div>
 
+    <div id="requisition-modal" hidden class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+        <section class="w-full max-w-xl overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl">
+            <header class="flex items-center justify-between border-b border-gray-100 px-5 py-4"><div><p id="requisition-department" class="text-xs font-black uppercase tracking-widest text-amber-700"></p><h2 class="mt-1 text-lg font-black text-gray-900">Request stock · መጠይቅ</h2></div><button type="button" onclick="closeRequisition()" class="rounded-lg p-2 text-gray-500 hover:bg-gray-100" aria-label="Close"><i data-lucide="x" class="h-5 w-5"></i></button></header>
+            <div class="space-y-3 p-5"><div class="grid grid-cols-[1fr_105px_auto] items-end gap-2"><label class="text-xs font-bold text-gray-600">Inventory item<select id="requisition-item" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm"></select></label><label class="text-xs font-bold text-gray-600">Quantity<input id="requisition-qty" type="number" min="0.001" step="0.001" value="1" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm"></label><button type="button" onclick="addRequisitionLine()" class="rounded-lg bg-slate-900 px-3 py-2.5 text-xs font-black text-white">Add</button></div><div id="requisition-lines" class="max-h-40 space-y-2 overflow-y-auto rounded-xl bg-slate-50 p-2"><p class="px-2 py-3 text-xs text-gray-400">Add items to your request.</p></div><label class="block text-xs font-bold text-gray-600">Note (optional)<textarea id="requisition-note" maxlength="500" rows="2" class="mt-1 w-full rounded-lg border border-gray-200 bg-slate-50 px-3 py-2 text-sm"></textarea></label><p id="requisition-error" class="hidden text-xs font-bold text-red-600"></p><button id="requisition-send" type="button" onclick="sendRequisition()" class="w-full rounded-xl bg-amber-600 px-4 py-3 text-sm font-black text-white hover:bg-amber-700">Send to store · ለመደብር ላክ</button></div>
+        </section>
+    </div>
+
     <script>
         const TENANT_ID = "tenant_001";
         const API_HOST = window.GEZI_API_HOST || window.location.hostname || "127.0.0.1";
@@ -193,6 +201,47 @@
             barista: { label: "Barista", icon: "coffee" },
             coffee: { label: "Traditional coffee", icon: "coffee" },
         };
+        const REQUISITION_DEPARTMENTS = { kitchen: "Main Kitchen", juice: "Juice", cake: "Pastry", barista: "Barista", coffee: "Traditional Coffee" };
+        let requisitionItems = [];
+        let requisitionLines = [];
+        function openRequisition() {
+            const department = REQUISITION_DEPARTMENTS[currentDisplayCategory] || KDS_CATEGORY_META[currentDisplayCategory]?.label || currentDisplayCategory;
+            document.getElementById("requisition-department").innerText = department;
+            document.getElementById("requisition-modal").hidden = false;
+            document.getElementById("requisition-error").classList.add("hidden");
+            GezhiAuth.authFetch(`/api/kitchen-requisitions/${TENANT_ID}/items`).then(data => {
+                requisitionItems = (data.items || []).filter(item => item.is_active !== false);
+                const select = document.getElementById("requisition-item");
+                select.innerHTML = requisitionItems.map(item => `<option value="${String(item.id).replace(/[&<>\"']/g, "")}">${String(item.name || item.id).replace(/[&<>\"']/g, "") } · ${item.unit || "unit"}</option>`).join("");
+            }).catch(() => showRequisitionError("Could not load inventory items. Please retry."));
+            lucide.createIcons();
+        }
+        function closeRequisition() { document.getElementById("requisition-modal").hidden = true; }
+        function showRequisitionError(message) { const node = document.getElementById("requisition-error"); node.innerText = message; node.classList.remove("hidden"); }
+        function addRequisitionLine() {
+            const itemId = document.getElementById("requisition-item").value;
+            const item = requisitionItems.find(entry => String(entry.id) === itemId);
+            const quantity = Number(document.getElementById("requisition-qty").value);
+            if (!item || !(quantity > 0)) return showRequisitionError("Choose an item and enter a quantity greater than zero.");
+            const existing = requisitionLines.find(line => line.item_id === itemId);
+            if (existing) existing.quantity += quantity;
+            else requisitionLines.push({ item_id: itemId, item_name: item.name, unit: item.unit, quantity });
+            renderRequisitionLines();
+        }
+        function renderRequisitionLines() {
+            const node = document.getElementById("requisition-lines");
+            node.innerHTML = requisitionLines.length ? requisitionLines.map((line, index) => `<div class="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-xs"><span class="font-bold">${line.item_name} <span class="font-normal text-gray-500">${line.quantity} ${line.unit}</span></span><button type="button" onclick="requisitionLines.splice(${index},1);renderRequisitionLines()" class="font-black text-red-600">Remove</button></div>`).join("") : '<p class="px-2 py-3 text-xs text-gray-400">Add items to your request.</p>';
+        }
+        async function sendRequisition() {
+            if (!requisitionLines.length) return showRequisitionError("Add at least one item before sending.");
+            const button = document.getElementById("requisition-send");
+            button.disabled = true; button.innerText = "Sending…";
+            try {
+                const payload = await GezhiAuth.authFetch(`/api/kitchen-requisitions/${TENANT_ID}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ department: REQUISITION_DEPARTMENTS[currentDisplayCategory] || KDS_CATEGORY_META[currentDisplayCategory]?.label || currentDisplayCategory, note: document.getElementById("requisition-note").value.trim(), lines: requisitionLines.map(({ item_id, quantity }) => ({ item_id, quantity })) }) });
+                requisitionLines = []; document.getElementById("requisition-note").value = ""; closeRequisition(); alert(`Request ${payload.requisition.id} sent to the store.`);
+            } catch (error) { showRequisitionError(error.message || "Could not send request."); }
+            finally { button.disabled = false; button.innerText = "Send to store · ለመደብር ላክ"; }
+        }
         let socket = null;
         let reconnectTimer = null;
         let reconnectDelay = 2000;

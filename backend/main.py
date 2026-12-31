@@ -220,6 +220,7 @@ from backend.schemas import (
     InventoryAdjustment,
     InventoryItemCreate,
     InventoryItemUpdate,
+    KitchenRequisitionCreate,
     ItemCancellationRequestCreate,
     ItemStatus,
     KitchenPrinterCreate,
@@ -1021,6 +1022,24 @@ def init_db():
                 supplier TEXT NOT NULL DEFAULT '',
                 storage_location TEXT NOT NULL DEFAULT '',
                 is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (tenant_id, id)
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS kitchen_requisitions (
+                tenant_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                department TEXT NOT NULL,
+                requested_by TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
+                lines_json TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'pending',
+                processed_by TEXT NOT NULL DEFAULT '',
+                issued_lines_json TEXT NOT NULL DEFAULT '[]',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (tenant_id, id)
@@ -5845,6 +5864,7 @@ def build_inventory_report(tenant_id: str) -> dict:
         "low_stock": low_items,
         "recipes": recipe_coverage,
         "movements": list_inventory_movements(tenant_id, 20),
+        "requisitions": list_kitchen_requisitions(tenant_id),
     }
 
 
@@ -8022,6 +8042,61 @@ async def close_pos_session_endpoint(tenant_id: str, session_id: str, payload: P
 async def pos_sync_events(tenant_id: str, limit: int = Query(default=50, ge=1, le=200), authorization: str = Header(default="")):
     require_pos_reporting_user(tenant_id, authorization)
     return {"events": list_pos_sync_events(tenant_id, limit)}
+
+
+def list_kitchen_requisitions(tenant_id: str) -> list[dict]:
+    with get_db_connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM kitchen_requisitions WHERE tenant_id = ? ORDER BY created_at DESC, id DESC",
+            (tenant_id,),
+        ).fetchall()
+    items = {item["id"]: item for item in list_inventory_items(tenant_id, include_inactive=True)}
+    result = []
+    for row in rows:
+        record = dict(row)
+        lines = json.loads(record.pop("lines_json") or "[]")
+        record["lines"] = [
+            {**line, "item_name": items.get(line.get("item_id"), {}).get("name", line.get("item_id", "Item")),
+             "unit": items.get(line.get("item_id"), {}).get("unit", line.get("unit", "unit"))}
+            for line in lines
+        ]
+        record["issued_lines"] = json.loads(record.pop("issued_lines_json") or "[]")
+        result.append(record)
+    return result
+
+
+@app.post("/api/kitchen-requisitions/{tenant_id}")
+async def create_kitchen_requisition(tenant_id: str, payload: KitchenRequisitionCreate, authorization: str = Header(default="")):
+    user = require_kitchen_user(tenant_id, authorization)
+    inventory = {item["id"]: item for item in list_inventory_items(tenant_id, include_inactive=False)}
+    lines = []
+    for line in payload.lines:
+        item = inventory.get(line.item_id)
+        if not item:
+            raise HTTPException(status_code=404, detail=f"Inventory item not found: {line.item_id}")
+        lines.append({"item_id": line.item_id, "quantity": line.quantity, "item_name": item["name"], "unit": item["unit"]})
+    now = datetime.now(timezone.utc).isoformat()
+    requisition_id = f"REQ-{secrets.token_hex(4).upper()}"
+    requester = user.get("display_name") or user.get("name") or user.get("username") or user.get("employee_id") or "Kitchen staff"
+    with get_db_connection() as connection:
+        connection.execute(
+            "INSERT INTO kitchen_requisitions (tenant_id,id,department,requested_by,note,lines_json,status,created_at,updated_at) VALUES (?,?,?,?,?,?,'pending',?,?)",
+            (tenant_id, requisition_id, payload.department, str(requester), payload.note, json.dumps(lines), now, now),
+        )
+    return {"status": "success", "requisition": {"id": requisition_id, "department": payload.department, "requested_by": str(requester), "note": payload.note, "lines": lines, "status": "pending", "created_at": now}}
+
+
+@app.get("/api/kitchen-requisitions/{tenant_id}/items")
+async def get_kitchen_requisition_items(tenant_id: str, authorization: str = Header(default="")):
+    require_kitchen_user(tenant_id, authorization)
+    items = list_inventory_items(tenant_id, include_inactive=False)
+    return {"items": [{"id": item["id"], "name": item["name"], "unit": item["unit"]} for item in items]}
+
+
+@app.get("/api/kitchen-requisitions/{tenant_id}")
+async def get_kitchen_requisitions(tenant_id: str, authorization: str = Header(default="")):
+    require_pos_reporting_user(tenant_id, authorization)
+    return {"requisitions": list_kitchen_requisitions(tenant_id)}
 
 
 @app.get("/api/inventory/{tenant_id}")
