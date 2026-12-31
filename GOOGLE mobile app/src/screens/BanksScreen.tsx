@@ -131,12 +131,21 @@ export function BanksScreen({
     () => grouped.filter((event) => event.method.toLowerCase() !== "cash"),
     [grouped]
   );
+  const activeSessionTransferEvents = useMemo(() => {
+    if (!activeSessionId) return [];
+    const sessionTransactions = transactions.filter(
+      (transaction) => String(transaction.session_id || "") === String(activeSessionId)
+    );
+    return groupBankEvents(sessionTransactions).filter(
+      (event) => event.method.toLowerCase() !== "cash"
+    );
+  }, [activeSessionId, transactions]);
   const pendingTotal = useMemo(
     () =>
-      transferEvents
+      activeSessionTransferEvents
         .filter((e) => e.reconciliation_status === "pending")
         .reduce((sum, e) => sum + e.amount, 0),
-    [transferEvents]
+    [activeSessionTransferEvents]
   );
 
   const visibleEvents = useMemo(() => {
