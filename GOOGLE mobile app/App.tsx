@@ -38,6 +38,7 @@ import type {
 } from "./src/types/erp";
 import { storage } from "./src/utils/storage";
 import { formatTime, groupBankEvents, isActiveKitchenStatus } from "./src/utils/business";
+import { buildLiveAlerts } from "./src/utils/alerts";
 import { getPalette, RADIUS, SPACING, type ThemeMode } from "./src/theme";
 import { BottomNav } from "./src/components/BottomNav";
 import { OrderDetailSheet } from "./src/components/OrderDetailSheet";
@@ -513,10 +514,16 @@ function AdminAppShell() {
   // Derived badge counts
   const pendingBankCount = useMemo(
     () =>
-      groupBankEvents(snapshot?.transactions || []).filter(
+      groupBankEvents(
+        snapshot?.session?.id
+          ? (snapshot?.transactions || []).filter(
+              (transaction) => String(transaction.session_id || "") === String(snapshot.session?.id)
+            )
+          : []
+      ).filter(
         (e) => e.method.toLowerCase() !== "cash" && e.reconciliation_status === "pending"
       ).length,
-    [snapshot?.transactions]
+    [snapshot?.transactions, snapshot?.session?.id]
   );
 
   const pendingCancelCount = useMemo(
@@ -532,9 +539,14 @@ function AdminAppShell() {
     [snapshot?.kitchenOrders]
   );
 
-  const unreadAlertsCount = useMemo(
-    () => (snapshot?.notifications || []).filter((n) => !n.is_read).length,
-    [snapshot?.notifications]
+  const activeAlertCount = useMemo(
+    () => buildLiveAlerts({
+      cancellations: snapshot?.cancellations || [],
+      transactions: snapshot?.transactions || [],
+      activeSessionId: snapshot?.session?.id,
+      inventory: snapshot?.inventory || null,
+    }).length,
+    [snapshot?.cancellations, snapshot?.transactions, snapshot?.session?.id, snapshot?.inventory]
   );
 
   const allOrders = useMemo(() => {
@@ -653,6 +665,7 @@ function AdminAppShell() {
             snapshot={snapshot}
             loading={loadingSnapshot}
             refreshing={refreshing}
+            activeAlertCount={activeAlertCount}
             onRefresh={() => refreshSnapshot(true)}
             onNavigate={setScreen}
           />
@@ -698,7 +711,7 @@ function AdminAppShell() {
             palette={palette}
             themeMode={themeMode}
             pendingCancels={pendingCancelCount}
-            unreadAlerts={unreadAlertsCount}
+            activeAlerts={activeAlertCount}
             unreadMessages={(snapshot?.conversations || []).reduce((sum, conversation) => sum + Number(conversation.unread_count || 0), 0)}
             onNavigate={setScreen}
             onToggleTheme={handleToggleTheme}
@@ -772,8 +785,13 @@ function AdminAppShell() {
           <AlertsScreen
             palette={palette}
             notifications={snapshot?.notifications || []}
+            cancellations={snapshot?.cancellations || []}
+            transactions={snapshot?.transactions || []}
+            activeSessionId={snapshot?.session?.id}
+            inventory={snapshot?.inventory || null}
             refreshing={refreshing}
             onRefresh={() => refreshSnapshot(true)}
+            onNavigate={setScreen}
           />
         ) : null}
 

@@ -22,6 +22,7 @@ export function HomeScreen({
   snapshot,
   loading,
   refreshing,
+  activeAlertCount,
   onRefresh,
   onNavigate,
 }: {
@@ -29,6 +30,7 @@ export function HomeScreen({
   snapshot: AdminSnapshot | null;
   loading: boolean;
   refreshing: boolean;
+  activeAlertCount: number;
   onRefresh: () => void;
   onNavigate: (screen: ScreenKey) => void;
 }) {
@@ -70,7 +72,6 @@ export function HomeScreen({
   const pendingCancels = (snapshot?.cancellations || []).filter(
     (c) => String(c.status || "pending").toLowerCase() === "pending"
   );
-  const unreadAlerts = (snapshot?.notifications || []).filter((n) => !n.is_read).length;
   const unreadMessages = (snapshot?.conversations || []).reduce((sum, conversation) => sum + Number(conversation.unread_count || 0), 0);
 
   const needsAction = pendingCancels.length > 0 || pendingBankEvents.length > 0;
@@ -81,7 +82,7 @@ export function HomeScreen({
     { key: "finances", label: "Finances", icon: "stats-chart-outline" },
     { key: "salesDetails", label: "Sales", icon: "calendar-outline" },
     { key: "hr", label: "HR", icon: "id-card-outline" },
-    { key: "alerts", label: "Alerts", icon: "notifications-outline", badge: unreadAlerts },
+    { key: "alerts", label: "Alerts", icon: "notifications-outline", badge: activeAlertCount },
   ];
 
   return (

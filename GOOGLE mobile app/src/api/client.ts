@@ -121,7 +121,7 @@ export async function loadAdminSnapshot(config: ApiConfig): Promise<AdminSnapsho
       safeRequest(requestJson<PosReport>(`${baseUrl}/api/reports/pos/${tenantId}?period=daily`, { token }), {}),
       safeRequest(requestJson<{ session: PosSession | null }>(`${baseUrl}/api/pos/${tenantId}/sessions/active`, { token }), { session: null }),
       safeRequest(requestJson<{ sessions: PosSession[] }>(`${baseUrl}/api/pos/${tenantId}/sessions`, { token }), { sessions: [] }),
-      safeRequest(requestJson<{ notifications: NotificationItem[] }>(`${baseUrl}/api/notifications/${tenantId}?unread_only=true`, { token }), { notifications: [] }),
+      safeRequest(requestJson<{ notifications: NotificationItem[] }>(`${baseUrl}/api/notifications/${tenantId}`, { token }), { notifications: [] }),
       safeRequest(requestJson<{ conversations: MessageConversation[] }>(`${baseUrl}/api/messages/${tenantId}/conversations`, { token }), { conversations: [] }),
       safeRequest(requestJson<{ requests: CancellationRequestApiRow[] }>(`${baseUrl}/api/cancellation-requests/${tenantId}`, { token }), { requests: [] }),
       safeRequest(requestJson<{ transactions: BankTransaction[] }>(`${baseUrl}/api/reports/transactions/${tenantId}`, { token }), { transactions: [] }),

@@ -9,7 +9,7 @@ export function MoreScreen({
   palette,
   themeMode,
   pendingCancels,
-  unreadAlerts,
+  activeAlerts,
   unreadMessages,
   onNavigate,
   onToggleTheme,
@@ -18,7 +18,7 @@ export function MoreScreen({
   palette: Palette;
   themeMode: ThemeMode;
   pendingCancels: number;
-  unreadAlerts: number;
+  activeAlerts: number;
   unreadMessages: number;
   onNavigate: (screen: ScreenKey) => void;
   onToggleTheme: () => void;
@@ -106,8 +106,8 @@ export function MoreScreen({
           palette={palette}
           left={<Ionicons name="notifications-outline" size={20} color={palette.accent} />}
           title="Alerts"
-          meta="Unread shift notifications"
-          badgeCount={unreadAlerts}
+          meta="Current ERP issues needing attention"
+          badgeCount={activeAlerts}
           showChevron
           isLast
           onPress={() => onNavigate("alerts")}
