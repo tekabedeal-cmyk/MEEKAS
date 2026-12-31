@@ -116,6 +116,7 @@ function AdminAppShell() {
 
   const [screen, setScreen] = useState<ScreenKey>("home");
   const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null);
+  const snapshotRequestSequence = useRef(0);
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -195,15 +196,19 @@ function AdminAppShell() {
   const refreshSnapshot = useCallback(
     async (isPull = false) => {
       if (!token) return;
+      const requestSequence = ++snapshotRequestSequence.current;
       if (isPull) setRefreshing(true);
       else setLoadingSnapshot(true);
 
       try {
         const next = await loadAdminSnapshot({ token });
-        setSnapshot(next);
-        setLastUpdated(new Date());
-        setSyncError(null);
+        if (requestSequence === snapshotRequestSequence.current) {
+          setSnapshot(next);
+          setLastUpdated(new Date());
+          setSyncError(null);
+        }
       } catch (err) {
+        if (requestSequence !== snapshotRequestSequence.current) return;
         if (err instanceof ApiError && err.status === 401) {
           showToast("Session expired. Please sign in again.", "danger");
           await handleSignOut();
@@ -211,8 +216,10 @@ function AdminAppShell() {
         }
         setSyncError(err instanceof Error ? err.message : "Could not reach ERP server.");
       } finally {
-        setLoadingSnapshot(false);
-        setRefreshing(false);
+        if (requestSequence === snapshotRequestSequence.current) {
+          setLoadingSnapshot(false);
+          setRefreshing(false);
+        }
       }
     },
     [handleSignOut, showToast, token]
@@ -383,7 +390,7 @@ function AdminAppShell() {
           cancellations: current.cancellations.filter((request) => String(request.id) !== String(requestId)),
         } : current);
         showToast(approve ? "Cancellation approved" : "Cancellation rejected", "ok");
-        void refreshSnapshot(false);
+        await refreshSnapshot(true);
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : "Could not save cancellation decision",

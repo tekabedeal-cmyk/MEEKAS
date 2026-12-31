@@ -123,11 +123,13 @@ export async function loadAdminSnapshot(config: ApiConfig): Promise<AdminSnapsho
       safeRequest(requestJson<{ sessions: PosSession[] }>(`${baseUrl}/api/pos/${tenantId}/sessions`, { token }), { sessions: [] }),
       safeRequest(requestJson<{ notifications: NotificationItem[] }>(`${baseUrl}/api/notifications/${tenantId}?unread_only=true`, { token }), { notifications: [] }),
       safeRequest(requestJson<{ conversations: MessageConversation[] }>(`${baseUrl}/api/messages/${tenantId}/conversations`, { token }), { conversations: [] }),
-      safeRequest(requestJson<{ requests: CancellationRequest[] }>(`${baseUrl}/api/cancellation-requests/${tenantId}`, { token }), { requests: [] }),
+      safeRequest(requestJson<{ requests: CancellationRequestApiRow[] }>(`${baseUrl}/api/cancellation-requests/${tenantId}`, { token }), { requests: [] }),
       safeRequest(requestJson<{ transactions: BankTransaction[] }>(`${baseUrl}/api/reports/transactions/${tenantId}`, { token }), { transactions: [] }),
       safeRequest(requestJson<{ orders: ErpOrder[] }>(`${baseUrl}/api/kds/${tenantId}/orders`, { token }), { orders: [] }),
       safeRequest(requestJson<InventoryReport>(`${baseUrl}/api/inventory/${tenantId}/report`, { token }), null),
     ]);
+
+  const cancellations = normalizeCancellationRequests(cancelsRes.requests || []);
 
   let sessionReport: SessionReport | null = null;
   const latestSession = [...(sessionsRes.sessions || [])].sort(
@@ -149,11 +151,45 @@ export async function loadAdminSnapshot(config: ApiConfig): Promise<AdminSnapsho
     sessions: sessionsRes.sessions || [],
     notifications: notificationsRes.notifications || [],
     conversations: conversationsRes.conversations || [],
-    cancellations: cancelsRes.requests || [],
+    cancellations,
     transactions: txRes.transactions || [],
     kitchenOrders: kdsRes.orders || [],
     inventory: inventoryRes,
   };
+}
+
+type CancellationRequestApiRow = Partial<CancellationRequest> & {
+  request?: Partial<CancellationRequest> & {
+    requested_by_name?: string;
+    requested_at?: string;
+    decision_note?: string;
+    decided_by_name?: string;
+  };
+  order?: { id?: number | string };
+  requested_by_name?: string;
+  requested_at?: string;
+  decision_note?: string;
+  decided_by_name?: string;
+};
+
+function normalizeCancellationRequests(rows: CancellationRequestApiRow[]): CancellationRequest[] {
+  return rows.flatMap((row) => {
+    const request = row.request || row;
+    const id = String(request.id || "");
+    if (!id) return [];
+    return [{
+      ...request,
+      id,
+      order_id: request.order_id ?? row.order?.id ?? "",
+      reason: request.reason || "",
+      requested_by: request.requested_by || request.requested_by_name || row.requested_by_name || "Staff",
+      status: request.status || "pending",
+      note: request.note || request.decision_note || row.decision_note || "",
+      decided_by: request.decided_by || request.decided_by_name || row.decided_by_name || "",
+      decided_at: request.decided_at || "",
+      created_at: request.created_at || request.requested_at || row.requested_at || "",
+    }];
+  });
 }
 
 export async function loadMessageRecipients(config: ApiConfig): Promise<MessageRecipient[]> {
@@ -251,11 +287,11 @@ export async function reconcileBankTransaction(
 
 export async function loadCancellationHistory(config: ApiConfig, days = 7): Promise<CancellationRequest[]> {
   const { baseUrl, tenantId } = resolve(config);
-  const data = await requestJson<{ requests: CancellationRequest[] }>(
+  const data = await requestJson<{ requests: CancellationRequestApiRow[] }>(
     `${baseUrl}/api/cancellation-requests/${tenantId}/history?days=${days}`,
     { token: config.token }
   );
-  return data.requests || [];
+  return normalizeCancellationRequests(data.requests || []);
 }
 
 export async function decideCancellation(
