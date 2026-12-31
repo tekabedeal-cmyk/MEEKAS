@@ -265,6 +265,7 @@ export interface AdminSnapshot {
   transactions: BankTransaction[];
   kitchenOrders: ErpOrder[];
   inventory: InventoryReport | null;
+  syncWarnings?: string[];
 }
 
 export interface InventoryReport {

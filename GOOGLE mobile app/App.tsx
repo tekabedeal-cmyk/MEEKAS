@@ -18,6 +18,7 @@ import {
   getPosWebSocketUrl,
   getKdsWebSocketUrl,
   loadAdminSnapshot,
+  loadLatestSessionReport,
   loadCancellationHistory,
   loadCancellationRequests,
   loadHrData,
@@ -121,7 +122,10 @@ function AdminAppShell() {
 
   const [screen, setScreen] = useState<ScreenKey>("home");
   const [snapshot, setSnapshot] = useState<AdminSnapshot | null>(null);
+  const snapshotRef = useRef<AdminSnapshot | null>(null);
+  snapshotRef.current = snapshot;
   const snapshotRequestSequence = useRef(0);
+  const snapshotRefreshInFlight = useRef<Promise<void> | null>(null);
   const cancellationRevision = useRef(0);
   const cancellationLoadSequence = useRef(0);
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
@@ -201,39 +205,66 @@ function AdminAppShell() {
   }, []);
 
   const refreshSnapshot = useCallback(
-    async (isPull = false) => {
-      if (!token) return;
+    (isPull = false): Promise<void> => {
+      if (!token) return Promise.resolve();
+      if (snapshotRefreshInFlight.current) {
+        if (isPull) setRefreshing(true);
+        return snapshotRefreshInFlight.current;
+      }
       const requestSequence = ++snapshotRequestSequence.current;
       const cancellationVersion = cancellationRevision.current;
       if (isPull) setRefreshing(true);
       else setLoadingSnapshot(true);
 
-      try {
-        const next = await loadAdminSnapshot({ token });
-        if (requestSequence === snapshotRequestSequence.current) {
-          setSnapshot((current) => ({
-            ...next,
-            cancellations: cancellationVersion === cancellationRevision.current
-              ? next.cancellations
-              : current?.cancellations || next.cancellations,
-          }));
-          setLastUpdated(new Date());
-          setSyncError(null);
+      let refreshTask: Promise<void>;
+      refreshTask = (async () => {
+        try {
+          const next = await loadAdminSnapshot({ token }, snapshotRef.current || undefined);
+          if (requestSequence === snapshotRequestSequence.current) {
+            setSnapshot((current) => ({
+              ...next,
+              cancellations: cancellationVersion === cancellationRevision.current
+                ? next.cancellations
+                : current?.cancellations || next.cancellations,
+            }));
+            if (next.syncWarnings?.length) {
+              setSyncError(`Some data could not refresh (${next.syncWarnings.join(", ")}). Showing the last available data.`);
+            } else {
+              setLastUpdated(new Date());
+              setSyncError(null);
+            }
+            void loadLatestSessionReport({ token }, next.session, next.sessions)
+              .then((sessionReport) => {
+                if (requestSequence === snapshotRequestSequence.current) {
+                  setSnapshot((current) => current ? { ...current, sessionReport } : current);
+                }
+              })
+              .catch(() => {
+                if (requestSequence === snapshotRequestSequence.current) {
+                  setSyncError("Session report could not refresh. Showing the last available data.");
+                }
+              });
+          }
+        } catch (err) {
+          if (requestSequence !== snapshotRequestSequence.current) return;
+          if (err instanceof ApiError && err.status === 401) {
+            showToast("Session expired. Please sign in again.", "danger");
+            await handleSignOut();
+            return;
+          }
+          setSyncError(err instanceof Error ? err.message : "Could not reach ERP server.");
+        } finally {
+          if (requestSequence === snapshotRequestSequence.current) {
+            setLoadingSnapshot(false);
+            setRefreshing(false);
+          }
+          if (snapshotRefreshInFlight.current === refreshTask) {
+            snapshotRefreshInFlight.current = null;
+          }
         }
-      } catch (err) {
-        if (requestSequence !== snapshotRequestSequence.current) return;
-        if (err instanceof ApiError && err.status === 401) {
-          showToast("Session expired. Please sign in again.", "danger");
-          await handleSignOut();
-          return;
-        }
-        setSyncError(err instanceof Error ? err.message : "Could not reach ERP server.");
-      } finally {
-        if (requestSequence === snapshotRequestSequence.current) {
-          setLoadingSnapshot(false);
-          setRefreshing(false);
-        }
-      }
+      })();
+      snapshotRefreshInFlight.current = refreshTask;
+      return refreshTask;
     },
     [handleSignOut, showToast, token]
   );

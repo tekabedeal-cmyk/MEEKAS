@@ -103,51 +103,46 @@ export async function loginWithPin(pin: string, baseUrl = DEFAULT_API_BASE, tena
   });
 }
 
-export async function loadAdminSnapshot(config: ApiConfig): Promise<AdminSnapshot> {
+export async function loadAdminSnapshot(config: ApiConfig, previous?: AdminSnapshot): Promise<AdminSnapshot> {
   const { baseUrl, tenantId } = resolve(config);
   const { token } = config;
-  const safeRequest = async <T,>(request: Promise<T>, fallback: T): Promise<T> => {
+  const syncWarnings: string[] = [];
+  const safeRequest = async <T,>(request: Promise<T>, fallback: T, label: string): Promise<T> => {
     try {
       return await request;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error;
+      syncWarnings.push(label);
       return fallback;
     }
   };
 
   const [report, waiterReport, activeRes, sessionsRes, notificationsRes, conversationsRes, cancelsRes, txRes, kdsRes, inventoryRes] =
     await Promise.all([
-      safeRequest(requestJson<PosReport>(`${baseUrl}/api/reports/pos/${tenantId}`, { token }), {}),
-      safeRequest(requestJson<PosReport>(`${baseUrl}/api/reports/pos/${tenantId}?period=daily`, { token }), {}),
-      safeRequest(requestJson<{ session: PosSession | null }>(`${baseUrl}/api/pos/${tenantId}/sessions/active`, { token }), { session: null }),
-      safeRequest(requestJson<{ sessions: PosSession[] }>(`${baseUrl}/api/pos/${tenantId}/sessions`, { token }), { sessions: [] }),
-      safeRequest(requestJson<{ notifications: NotificationItem[] }>(`${baseUrl}/api/notifications/${tenantId}`, { token }), { notifications: [] }),
-      safeRequest(requestJson<{ conversations: MessageConversation[] }>(`${baseUrl}/api/messages/${tenantId}/conversations`, { token }), { conversations: [] }),
-      safeRequest(requestJson<{ requests: CancellationRequestApiRow[] }>(`${baseUrl}/api/cancellation-requests/${tenantId}`, { token }), { requests: [] }),
-      safeRequest(requestJson<{ transactions: BankTransaction[] }>(`${baseUrl}/api/reports/transactions/${tenantId}`, { token }), { transactions: [] }),
-      safeRequest(requestJson<{ orders: ErpOrder[] }>(`${baseUrl}/api/kds/${tenantId}/orders`, { token }), { orders: [] }),
-      safeRequest(requestJson<InventoryReport>(`${baseUrl}/api/inventory/${tenantId}/report`, { token }), null),
+      safeRequest(requestJson<PosReport>(`${baseUrl}/api/reports/pos/${tenantId}`, { token }), previous?.report || {}, "POS report"),
+      safeRequest(requestJson<PosReport>(`${baseUrl}/api/reports/pos/${tenantId}?period=daily`, { token }), previous?.waiterReport || {}, "Daily POS report"),
+      safeRequest(requestJson<{ session: PosSession | null }>(`${baseUrl}/api/pos/${tenantId}/sessions/active`, { token }), { session: previous?.session || null }, "Active session"),
+      safeRequest(requestJson<{ sessions: PosSession[] }>(`${baseUrl}/api/pos/${tenantId}/sessions`, { token }), { sessions: previous?.sessions || [] }, "Session history"),
+      safeRequest(requestJson<{ notifications: NotificationItem[] }>(`${baseUrl}/api/notifications/${tenantId}`, { token }), { notifications: previous?.notifications || [] }, "Alerts"),
+      safeRequest(requestJson<{ conversations: MessageConversation[] }>(`${baseUrl}/api/messages/${tenantId}/conversations`, { token }), { conversations: previous?.conversations || [] }, "Messages"),
+      safeRequest(requestJson<{ requests: CancellationRequestApiRow[] }>(`${baseUrl}/api/cancellation-requests/${tenantId}`, { token }), { requests: previous?.cancellations || [] }, "Cancellations"),
+      safeRequest(requestJson<{ transactions: BankTransaction[] }>(`${baseUrl}/api/reports/transactions/${tenantId}`, { token }), { transactions: previous?.transactions || [] }, "Payments"),
+      safeRequest(requestJson<{ orders: ErpOrder[] }>(`${baseUrl}/api/kds/${tenantId}/orders`, { token }), { orders: previous?.kitchenOrders || [] }, "Kitchen orders"),
+      safeRequest(requestJson<InventoryReport>(`${baseUrl}/api/inventory/${tenantId}/report`, { token }), previous?.inventory || null, "Inventory"),
     ]);
 
   const cancellations = normalizeCancellationRequests(cancelsRes.requests || []);
 
-  let sessionReport: SessionReport | null = null;
   const latestSession = [...(sessionsRes.sessions || [])].sort(
     (a, b) => new Date(b.opened_at || 0).getTime() - new Date(a.opened_at || 0).getTime()
   )[0];
   const reportSession = activeRes.session || latestSession || null;
-  if (reportSession?.id) {
-    sessionReport = await safeRequest(requestJson<SessionReport>(
-      `${baseUrl}/api/pos/${tenantId}/sessions/${encodeURIComponent(reportSession.id)}/report`,
-      { token }
-    ), null);
-  }
 
   return {
     report,
     waiterReport,
     session: activeRes.session || null,
-    sessionReport,
+    sessionReport: previous?.sessionReport?.session?.id === reportSession?.id ? previous.sessionReport : null,
     sessions: sessionsRes.sessions || [],
     notifications: notificationsRes.notifications || [],
     conversations: conversationsRes.conversations || [],
@@ -155,7 +150,20 @@ export async function loadAdminSnapshot(config: ApiConfig): Promise<AdminSnapsho
     transactions: txRes.transactions || [],
     kitchenOrders: kdsRes.orders || [],
     inventory: inventoryRes,
+    syncWarnings,
   };
+}
+
+export async function loadLatestSessionReport(
+  config: ApiConfig,
+  activeSession: PosSession | null,
+  sessions: PosSession[]
+): Promise<SessionReport | null> {
+  const latestSession = [...sessions].sort(
+    (a, b) => new Date(b.opened_at || 0).getTime() - new Date(a.opened_at || 0).getTime()
+  )[0];
+  const session = activeSession || latestSession;
+  return session?.id ? loadPosSessionReport(config, session.id) : null;
 }
 
 type CancellationRequestApiRow = Partial<CancellationRequest> & {
