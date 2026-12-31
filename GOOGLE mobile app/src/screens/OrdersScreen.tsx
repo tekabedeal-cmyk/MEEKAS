@@ -3,10 +3,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "rea
 import type { ErpOrder } from "../types/erp";
 import { calculateOrderTotal, formatCurrency, formatShortDate, formatTime } from "../utils/business";
 import { RADIUS, SPACING, TABULAR_NUMS, type Palette } from "../theme";
-import { EmptyState, FilterBar, StatusTag } from "../components/ui";
-
-const ORDER_FILTERS = ["all", "queued", "preparing", "ready", "completed"] as const;
-type OrderFilter = (typeof ORDER_FILTERS)[number];
+import { EmptyState, StatusTag } from "../components/ui";
 
 interface OrderDaySummary {
   kind: "day";
@@ -44,7 +41,6 @@ export function OrdersScreen({
   onRefresh: () => void;
   onSelectOrder: (order: ErpOrder) => void;
 }) {
-  const [filter, setFilter] = useState<OrderFilter>("all");
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
@@ -55,12 +51,11 @@ export function OrdersScreen({
     start.setDate(start.getDate() - 6);
     return orders
       .filter((order) => {
-        if (filter !== "all" && String(order.status || "").toLowerCase() !== filter) return false;
         const created = new Date(String(order.created_at || ""));
         return !Number.isNaN(created.getTime()) && created >= start && created <= end;
       })
       .sort((a, b) => Date.parse(String(b.created_at || "")) - Date.parse(String(a.created_at || "")));
-  }, [filter, orders]);
+  }, [orders]);
 
   const daySummaries = useMemo<OrderDaySummary[]>(() => {
     if (selectedDay) return [];
@@ -93,16 +88,6 @@ export function OrdersScreen({
   return (
     <View style={styles.container}>
       <View style={styles.filterWrap}>
-        <FilterBar
-          palette={palette}
-          options={ORDER_FILTERS}
-          value={filter}
-          onChange={(nextFilter) => {
-            setFilter(nextFilter);
-            setSelectedDay(null);
-          }}
-          formatLabel={(option) => option === "queued" ? "To cook" : option.charAt(0).toUpperCase() + option.slice(1)}
-        />
         {selectedDay ? (
           <Pressable
             accessibilityRole="button"
@@ -143,9 +128,7 @@ export function OrdersScreen({
             message={
               selectedDay
                 ? "No orders were recorded for this day."
-                : filter === "all"
-                  ? "No orders were recorded in the last 7 days."
-                  : `No ${filter} orders were recorded in the last 7 days.`
+                : "No orders were recorded in the last 7 days."
             }
           />
         }
